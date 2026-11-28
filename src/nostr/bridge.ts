@@ -202,8 +202,15 @@ export async function publishSigned(
   pubkey?: string,
 ): Promise<PublishResult> {
   // A read asked from now on never joins one asked before this write: it must be able to see it (THE-19).
+  // Counted again once the relay answered, so a read made after the write never joins one sent while it was on the way.
   writes += 1
-  const { status, text } = await bridgePost(relayUrl, '/events', event, token, pubkey)
+  let posted: Awaited<ReturnType<typeof bridgePost>>
+  try {
+    posted = await bridgePost(relayUrl, '/events', event, token, pubkey)
+  } finally {
+    writes += 1
+  }
+  const { status, text } = posted
   const result = isRelayBusyResponse(status, text)
     ? { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status }
     : parsePublishResponse(status, text)

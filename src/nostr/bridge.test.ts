@@ -107,6 +107,20 @@ describe('the same read asked again while its answer is on the way (THE-19)', ()
     expect(reads()).toBe(2)
   })
 
+  it('a read made after a write is sent again, never joined to one sent while the write was on the way', async () => {
+    const write = publishSigned('https://relay', { id: 'w', kind: 9 } as never, 'token', ME)
+    const during = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    for (let i = 0; i < 40 && answer.length < 2; i++) await Promise.resolve()
+    const theWrite = posts.findIndex((body) => body.includes('"id":"w"'))
+    answer.splice(theWrite, 1)[0]()
+    await write
+    const after = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    await settle()
+    await settle()
+    await Promise.all([during, after])
+    expect(reads()).toBe(2)
+  })
+
   it('a refused answer does not stand: the next ask reads again', async () => {
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
       posts.push(init.body)
