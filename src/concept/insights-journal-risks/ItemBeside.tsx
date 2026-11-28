@@ -12,7 +12,8 @@
  * under the kit's labelled divider, as Thread's replies are; the box at the foot, 12px in, as Thread's box is.
  */
 import { IconArrowLeft, IconTrash, IconX } from '@tabler/icons-react'
-import { Divider, IconButton, MetaText, Panel } from '@estiva-app/ui'
+import { Divider, IconButton, Panel } from '@estiva-app/ui'
+import { Quiet } from './PanelParts'
 import { formatTimestamp } from '@/api'
 import { ReplyCard } from '@/components/ReplyCard'
 import { ConversationBox } from '@/components/ui/ConversationBox'
@@ -116,7 +117,7 @@ export function ItemBeside({ item, deleted, onBack, onClose }: { item: Item; del
           {talk.length ? (
             talk.map((c) => <ReplyCard key={c.id} messageId={c.id} authorName={c.author.name} authorBot={c.author.bot} timestamp={formatTimestamp(NOW - agoMs(c.ago), NOW)} createdAtMs={NOW - agoMs(c.ago)} body={c.text} canEditAndDelete={false} />)
           ) : (
-            <MetaText tone="muted">No comments yet</MetaText>
+            <Quiet>No comments yet</Quiet>
           )}
         </div>
       </Panel>

@@ -7,7 +7,8 @@
  */
 import { useState, type ReactNode } from 'react'
 import { IconArchive, IconExternalLink, IconHourglass, IconSparkles, IconUsers } from '@tabler/icons-react'
-import { Button, Card, Chip, Link, LinkPickers, MetaText, SectionHeader, Select, cn } from '@estiva-app/ui'
+import { Button, Card, Link, LinkPickers, Select, cn } from '@estiva-app/ui'
+import { PanelSection, Quiet } from './PanelParts'
 import { STATUSES, type Status } from './MarkAs'
 import { AcceptReject, ItemTag, JournalExtras, SourceAsMarked, acceptedStatus } from './ItemParts'
 import { DecideDialog, InsightVisual, QuestionOptions, SeverityMark, needs, waited } from './ItemKinds'
@@ -73,7 +74,7 @@ export function HighlightNotice({ icon, title, children, action }: { icon: React
  */
 function LoopChange({ change }: { change: NonNullable<Item['changed']> }) {
   const [undone, setUndone] = useState(false)
-  if (undone) return <MetaText tone="muted">Undone: it is back as it was.</MetaText>
+  if (undone) return <Quiet>Undone: it is back as it was.</Quiet>
   return (
     <HighlightNotice
       icon={<IconSparkles size={16} stroke={1.5} />}
@@ -113,26 +114,24 @@ function Archived({ left, onRestore }: { left: number; onRestore: () => void }) 
 export function ItemUses({ item }: { item: Item }) {
   const uses = usesOf(item)
   return (
-    <div className="flex flex-col gap-1">
-      {/* The kit's SectionHeader brings its own 8px in; the wrapper takes it back, so "Used" lines up with the panel's words. */}
-      <div className="-mx-2">
-        <SectionHeader title="Used" {...(uses.length ? { count: uses.length } : {})} hover="none" />
-      </div>
+    <PanelSection title="Used" count={uses.length}>
       {uses.length ? (
-        uses.map((u) => (
-          <span key={u.what} className="flex min-w-0 flex-col text-body-2">
-            <Link href="#" variant="quiet">
-              {u.what}
-            </Link>
-            <MetaText tone="muted">
-              {u.by} · {u.where} · {ago(u.days)}
-            </MetaText>
-          </span>
-        ))
+        <div className="flex flex-col gap-2">
+          {uses.map((u) => (
+            <span key={u.what} className="flex min-w-0 flex-col gap-0.5 text-body-2">
+              <Link href="#" variant="quiet">
+                {u.what}
+              </Link>
+              <Quiet>
+                {u.by} · {u.where} · {ago(u.days)}
+              </Quiet>
+            </span>
+          ))}
+        </div>
       ) : (
-        <MetaText tone="muted">Not used yet</MetaText>
+        <Quiet>Not used yet</Quiet>
       )}
-    </div>
+    </PanelSection>
   )
 }
 
@@ -161,7 +160,7 @@ export function ItemWords({ item }: { item: Item }) {
   const quote = item.visual?.kind === 'quote'
   return (
     <>
-      {item.summary && !quote && !(item.word === 'Update' && item.details) && <span className="text-body-2 text-text-primary">{item.summary}</span>}
+      {item.summary && !quote && !(item.word === 'Update' && item.details) && <span className="text-body-2 text-text-secondary">{item.summary}</span>}
       {item.details && <span className="whitespace-pre-line text-body-2 text-text-secondary">{item.details}</span>}
     </>
   )
@@ -193,10 +192,10 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
         <div className="flex flex-col gap-1">
           {title}
           <span className="min-w-0 truncate">
-            <MetaText tone="muted">
+            <Quiet>
               Suggested by {item.markedBy.name}, {item.at}
               {item.acceptedBy && status !== 'proposed' ? ` · added by ${item.acceptedBy.name}` : ''}
-            </MetaText>
+            </Quiet>
           </span>
         </div>
         {words}
@@ -205,16 +204,9 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
             status={{ value: status, options: STATUSES[item.type], onChange: (v) => setStatus(v as Status) }}
             {...(person ? { owner: { value: who, options: people, onChange: setWho }, ownerLabel: person.label } : {})}
           />
-          {item.type === 'insight' && (
-            <span className="w-32">
-              <Select size="small" ariaLabel="Category" placeholder="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
-            </span>
-          )}
-          {item.type === 'risk' && item.word !== 'Blocker' && (
-            <span className="w-32">
-              <Select size="small" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />
-            </span>
-          )}
+          {/* The kit's small Select on the wash, at its own width: the status beside it is drawn the same (LinkPickers). */}
+          {item.type === 'insight' && <Select size="small" fill="wash" className="w-auto" ariaLabel="Category" placeholder="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />}
+          {item.type === 'risk' && item.word !== 'Blocker' && <Select size="small" fill="wash" className="w-auto" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />}
         </div>
       </div>
       {/* What it asks of you, while it is Proposed: one notice, its way forward in it. */}
@@ -232,14 +224,14 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
       )}
       {archived && <Archived left={left} onRestore={() => setRestored(true)} />}
       {item.changed && <LoopChange change={item.changed} />}
-      {/* Its details, as label and value. */}
-      <div className="flex flex-col gap-1">
-        <div className="-mx-2">
-          <SectionHeader title="Details" hover="none" />
-        </div>
+      {/* Its details, as label and value, under the kit's section header. */}
+      <PanelSection title="Details">
         <div className="flex flex-col">
           <DetailRow label="Team">
-            <Chip label={item.team} leadingIcon={<IconUsers size={12} stroke={1.5} aria-hidden />} href="#" />
+            <span className="flex min-w-0 items-center gap-1.5 text-body-2 text-text-primary">
+              <IconUsers size={14} stroke={1.5} className="shrink-0 text-text-secondary" aria-hidden />
+              <span className="truncate">{item.team}</span>
+            </span>
           </DetailRow>
           <DetailRow label="About">
             <span className="min-w-0 truncate text-body-2 text-text-primary">{item.about ? item.about.title : 'the team’s own'}</span>
@@ -254,7 +246,7 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
             </DetailRow>
           )}
         </div>
-      </div>
+      </PanelSection>
     </div>
   )
 }
@@ -267,7 +259,7 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
   const [open, setOpen] = useState(deciding)
   if (item.decidedIn)
     return (
-      <Card fill="inset" className="flex flex-col gap-0.5 px-3 py-2">
+      <Card fill="inset" className="flex flex-col gap-0.5 px-4 py-3">
         <span className="text-body-2 text-text-muted">Decided, in the Journal</span>
         <Link href="#" variant="quiet">
           {item.decidedIn}
@@ -275,7 +267,7 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
       </Card>
     )
   return (
-    <Card fill="inset" className="flex items-center justify-between gap-3 px-3 py-2">
+    <Card fill="inset" className="flex items-center justify-between gap-3 px-4 py-3">
       <span className="text-body-2 font-medium text-text-primary">{needs(item, me)}</span>
       {item.step === 'decide' && item.decider?.key === me && (
         <Button variant="primary" size="small" onClick={() => setOpen(true)}>
@@ -295,7 +287,7 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
 /** A Blocker's wait: what stops, and who has to act, for how long. */
 function BlockerWait({ item }: { item: Item }) {
   return (
-    <Card fill="inset" className="flex flex-col gap-1 px-3 py-2">
+    <Card fill="inset" className="flex flex-col gap-1 px-4 py-3">
       {item.blocks && (
         <span className="text-body-2">
           <span className="text-text-muted">Stops: </span>
@@ -319,7 +311,7 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
       {item.word === 'Question' && item.status !== 'proposed' && <QuestionPhase item={item} me={me} onDecide={onDecide} deciding={deciding} />}
       {item.word === 'Blocker' && item.status !== 'proposed' && <BlockerWait item={item} />}
       {item.visual && (
-        <Card fill="inset" className="flex flex-col p-3">
+        <Card fill="inset" className="flex flex-col px-4 py-3">
           <InsightVisual visual={item.visual} />
         </Card>
       )}
@@ -333,24 +325,21 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
             <QuestionOptions options={item.options} full />
           </div>
         ) : (
-          <MetaText tone="muted">No options yet.</MetaText>
+          <Quiet>No options yet.</Quiet>
         ))}
       {/* A tool's insight: its chart or quote is the source, so a link to it, not a copy as marked. */}
       {tool && item.source ? (
-        <MetaText tone="muted">
+        <Quiet>
           <span className="inline-flex items-center gap-1">
             {item.source.app} · {item.source.place}
             {!quote && ' · Updated 5 min ago'}
             <IconExternalLink size={12} stroke={1.5} />
           </span>
-        </MetaText>
+        </Quiet>
       ) : item.decision ? null : (
-        <div className="flex flex-col gap-1">
-          <div className="-mx-2">
-            <SectionHeader title="Source" hover="none" />
-          </div>
+        <PanelSection title="Source">
           <SourceAsMarked source={item.source} />
-        </div>
+        </PanelSection>
       )}
       <ItemUses item={item} />
     </div>

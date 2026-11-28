@@ -5,7 +5,8 @@
  */
 import { useState } from 'react'
 import { IconAlertSquareRoundedFilled, IconCircleCheckFilled, IconAntennaBars3, IconAntennaBars4, IconAntennaBars5, IconTrendingDown, IconTrendingUp } from '@tabler/icons-react'
-import { AvatarGroup, Card, Field, FormDialog, MetaText, Textarea, WithTooltip, cn } from '@estiva-app/ui'
+import { AvatarGroup, Card, Field, FormDialog, Textarea, WithTooltip, cn } from '@estiva-app/ui'
+import { Quiet } from './PanelParts'
 import type { Item, Severity, Visual } from './fixtures'
 
 /** A chart's range over it, as an analytics tool labels its tiles ("LAST 12 WEEKS"), and the latest value on the right. */
@@ -22,8 +23,8 @@ function ChartHead({ range, now }: { range: string; now?: string }) {
 function ChartEnds({ labels }: { labels: [string, string] }) {
   return (
     <div className="flex justify-between">
-      <MetaText tone="muted">{labels[0]}</MetaText>
-      <MetaText tone="muted">{labels[1]}</MetaText>
+      <Quiet>{labels[0]}</Quiet>
+      <Quiet>{labels[1]}</Quiet>
     </div>
   )
 }
@@ -49,9 +50,9 @@ export function InsightVisual({ visual }: { visual: Visual }) {
       <figure className="flex flex-1 flex-col justify-center gap-2 py-1">
         <blockquote className="text-body-1 font-normal leading-snug text-text-primary">“{visual.quote}”</blockquote>
         <figcaption>
-          <MetaText tone="muted">
+          <Quiet>
             {visual.customer}, {visual.company}
-          </MetaText>
+          </Quiet>
         </figcaption>
       </figure>
     )
@@ -77,7 +78,7 @@ export function InsightVisual({ visual }: { visual: Visual }) {
         {visual.marker && <line x1={x(visual.marker.at) - (visual.kind === 'bars' ? 300 / n / 2 : 0)} x2={x(visual.marker.at) - (visual.kind === 'bars' ? 300 / n / 2 : 0)} y1={0} y2={100} stroke="currentColor" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" className="text-text-muted" />}
       </svg>
       <ChartEnds labels={visual.labels} />
-      {visual.marker && <MetaText tone="muted">┆ {visual.marker.label}</MetaText>}
+      {visual.marker && <Quiet>┆ {visual.marker.label}</Quiet>}
     </div>
   )
 }
