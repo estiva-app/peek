@@ -6,8 +6,8 @@
  * unchanged into Leaf.
  */
 import { useState, type ReactNode } from 'react'
-import { IconArchive, IconExternalLink, IconSparkles, IconUsers } from '@tabler/icons-react'
-import { Button, Card, Chip, Link, LinkPickers, MetaText, SectionHeader, Select } from '@estiva-app/ui'
+import { IconArchive, IconExternalLink, IconHourglass, IconSparkles, IconUsers } from '@tabler/icons-react'
+import { Button, Card, Chip, Link, LinkPickers, MetaText, SectionHeader, Select, cn } from '@estiva-app/ui'
 import { STATUSES, type Status } from './MarkAs'
 import { AcceptReject, ItemTag, JournalExtras, SourceAsMarked, acceptedStatus } from './ItemParts'
 import { DecideDialog, InsightVisual, QuestionOptions, SeverityMark, needs, waited } from './ItemKinds'
@@ -146,12 +146,36 @@ export function ItemIdentity({ item }: { item: Item }) {
   )
 }
 
+/** One row of an item's details: its label, quiet, in a fixed column, and the value beside it — a list the reader scans. */
+function DetailRow({ label, top = false, children }: { label: string; top?: boolean; children: ReactNode }) {
+  return (
+    <div className={cn('flex min-h-8 gap-3', top ? 'items-start py-1.5' : 'items-center')}>
+      <span className="w-16 shrink-0 text-caption text-text-muted">{label}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+    </div>
+  )
+}
+
+/** An item's words under its title: its summary, then its details (Update's measures stand for its summary). */
+export function ItemWords({ item }: { item: Item }) {
+  const quote = item.visual?.kind === 'quote'
+  return (
+    <>
+      {item.summary && !quote && !(item.word === 'Update' && item.details) && <span className="text-body-2 text-text-primary">{item.summary}</span>}
+      {item.details && <span className="whitespace-pre-line text-body-2 text-text-secondary">{item.details}</span>}
+    </>
+  )
+}
+
 /**
- * An item's fields, each where the list showed it: the status with its type's words; the person a kind turns on (who
- * decided a Decision, who decides a Question, who a Blocker waits on); an Insight's category; a Concern's or a
- * Question's severity. Then one quiet line of where it lives and who marked it.
+ * An item's head and fields, in the order a reader needs them (Katerina, 29 Nov: a layout, spacing and hierarchy):
+ * - what it is: its title, who suggested it and when (a byline), its words, and its pickers — the status with its type's
+ *   words, the person a kind turns on, an Insight's category, a Concern's or a Question's severity;
+ * - what it asks of you, while it is Proposed: when it fades, and Add or Reject — or whom it waits for;
+ * - its details as label and value: its team, what it is about, and why an agent marked it.
+ * Archived, a loop's change: the notice, in the one notice look. Jan's words throughout.
  */
-export function ItemFields({ item, me = 'miky' }: { item: Item; me?: string }) {
+export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; title: ReactNode; words?: ReactNode; me?: string }) {
   const [status, setStatus] = useState<Status>(item.status)
   const person = item.word === 'Decision' ? { p: item.decidedBy, label: 'Decided by' } : item.word === 'Question' ? { p: item.decider, label: 'Decides' } : item.word === 'Blocker' ? { p: item.waitingOn, label: 'Waiting on' } : undefined
   const [who, setWho] = useState(person?.p?.key)
@@ -163,63 +187,74 @@ export function ItemFields({ item, me = 'miky' }: { item: Item; me?: string }) {
   const left = leftOf(item, restored)
   const archived = status === 'proposed' && left <= 0
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <LinkPickers
-          status={{ value: status, options: STATUSES[item.type], onChange: (v) => setStatus(v as Status) }}
-          {...(person ? { owner: { value: who, options: people, onChange: setWho }, ownerLabel: person.label } : {})}
-        />
-        {item.type === 'insight' && (
-          <span className="w-32">
-            <Select size="small" ariaLabel="Category" placeholder="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
-          </span>
-        )}
-        {item.type === 'risk' && item.word !== 'Blocker' && (
-          <span className="w-32">
-            <Select size="small" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />
-          </span>
-        )}
-        {/* Whoever may answer a suggested item gets the button here too, not only in the list (review, 17 Nov). */}
-        {status === 'proposed' && !waitingOn && !archived && (
-          <span className="flex">
-            <AcceptReject onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />
-          </span>
-        )}
-      </div>
-      {/* Where it lives: its team as the one chip, as Peek's header has it, and what it is about; then one quiet line of
-          who added it and when it fades (Katerina, 29 Nov, point 7; Jan's words). */}
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="flex min-w-0 items-center gap-2">
-          <Chip label={item.team} leadingIcon={<IconUsers size={12} stroke={1.5} aria-hidden />} href="#" />
+    <div className="flex flex-col gap-6">
+      {/* What it is. */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          {title}
           <span className="min-w-0 truncate">
-            <MetaText tone="muted">{item.about ? item.about.title : 'the team’s own'}</MetaText>
-          </span>
-        </span>
-        {/* Two short quiet lines, never one long one: MetaText keeps to one line, as a time does. */}
-        <span className="min-w-0 truncate">
-          <MetaText tone="muted">
-            Suggested by {item.markedBy.name}, {item.at}
-            {item.acceptedBy && status !== 'proposed' ? ` · added by ${item.acceptedBy.name}` : ''}
-          </MetaText>
-        </span>
-        {status === 'proposed' && left > 0 && (
-          <span className="min-w-0 truncate">
-            <MetaText tone="muted">Fades in {left} days unless used or added</MetaText>
-          </span>
-        )}
-        {/* Why the AI marked it, in its own words: the black box opened (Miky, 19 Nov). */}
-        {item.why && (
-          <span className="min-w-0">
             <MetaText tone="muted">
-              <IconSparkles size={12} stroke={1.5} className="mr-1 inline" />
-              {item.why}
+              Suggested by {item.markedBy.name}, {item.at}
+              {item.acceptedBy && status !== 'proposed' ? ` · added by ${item.acceptedBy.name}` : ''}
             </MetaText>
           </span>
-        )}
+        </div>
+        {words}
+        <div className="flex flex-wrap items-center gap-2">
+          <LinkPickers
+            status={{ value: status, options: STATUSES[item.type], onChange: (v) => setStatus(v as Status) }}
+            {...(person ? { owner: { value: who, options: people, onChange: setWho }, ownerLabel: person.label } : {})}
+          />
+          {item.type === 'insight' && (
+            <span className="w-32">
+              <Select size="small" ariaLabel="Category" placeholder="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
+            </span>
+          )}
+          {item.type === 'risk' && item.word !== 'Blocker' && (
+            <span className="w-32">
+              <Select size="small" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />
+            </span>
+          )}
+        </div>
       </div>
-      {item.changed && <LoopChange change={item.changed} />}
-      {waitingOn && <MetaText tone="muted">Waiting for {waitingOn} to add it</MetaText>}
+      {/* What it asks of you, while it is Proposed: one notice, its way forward in it. */}
+      {status === 'proposed' && !archived && (
+        <HighlightNotice icon={<IconHourglass size={16} stroke={1.5} />} title={`Fades in ${left} days unless used or added`}>
+          {waitingOn ? (
+            <span className="text-caption text-text-muted">Waiting for {waitingOn} to add it</span>
+          ) : (
+            // Whoever may answer a suggested item answers it here too, not only in the list (review, 17 Nov).
+            <span className="mt-2 flex">
+              <AcceptReject onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />
+            </span>
+          )}
+        </HighlightNotice>
+      )}
       {archived && <Archived left={left} onRestore={() => setRestored(true)} />}
+      {item.changed && <LoopChange change={item.changed} />}
+      {/* Its details, as label and value. */}
+      <div className="flex flex-col gap-1">
+        <div className="-mx-2">
+          <SectionHeader title="Details" hover="none" />
+        </div>
+        <div className="flex flex-col">
+          <DetailRow label="Team">
+            <Chip label={item.team} leadingIcon={<IconUsers size={12} stroke={1.5} aria-hidden />} href="#" />
+          </DetailRow>
+          <DetailRow label="About">
+            <span className="min-w-0 truncate text-body-2 text-text-primary">{item.about ? item.about.title : 'the team’s own'}</span>
+          </DetailRow>
+          {/* Why the AI marked it, in its own words: the black box opened (Miky, 19 Nov). */}
+          {item.why && (
+            <DetailRow label="Why" top>
+              <span className="flex min-w-0 items-start gap-1.5 text-body-2 text-text-secondary">
+                <IconSparkles size={14} stroke={1.5} className="mt-0.5 shrink-0 text-text-muted" />
+                {item.why}
+              </span>
+            </DetailRow>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -280,7 +315,7 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
   const tool = fromTool(item)
   const quote = item.visual?.kind === 'quote'
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-6">
       {item.word === 'Question' && item.status !== 'proposed' && <QuestionPhase item={item} me={me} onDecide={onDecide} deciding={deciding} />}
       {item.word === 'Blocker' && item.status !== 'proposed' && <BlockerWait item={item} />}
       {item.visual && (
@@ -310,7 +345,12 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
           </span>
         </MetaText>
       ) : item.decision ? null : (
-        <SourceAsMarked source={item.source} />
+        <div className="flex flex-col gap-1">
+          <div className="-mx-2">
+            <SectionHeader title="Source" hover="none" />
+          </div>
+          <SourceAsMarked source={item.source} />
+        </div>
       )}
       <ItemUses item={item} />
     </div>

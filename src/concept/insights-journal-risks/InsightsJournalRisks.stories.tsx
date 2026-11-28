@@ -2,6 +2,8 @@
  * CONCEPT — Insights, Journal and Risks in Peek (prototype issue 009bc509; concept/insights-journal-risks). Peek's real
  * frame, Topics column and message card; Mark as… comes in through the card's one concept-only hook. Never merged.
  */
+import { AppProvider } from '@estiva-app/ui'
+import { avatarFor } from '@/data/peopleData'
 import { userEvent, within } from 'storybook/test'
 import { ToastProvider } from '@/lib/toast'
 import type { Meta, StoryObj } from '@storybook/react-vite'
@@ -43,6 +45,9 @@ const FRIDAY: StoryMessage[] = [
 const universal = (marks: Record<string, StoryMessage['mark']> = {}) =>
   [sidebar, belongs, names, teamsAndTopics, whatIsNew].map((m) => ({ ...m, mark: marks[m.id] }))
 
+/** The two people of these stories with a face: Peek's sample portraits (say which, and they change). */
+const CONCEPT_PICTURES: Record<string, string | undefined> = { Katerina: avatarFor('Amie Miles'), Miky: avatarFor('Jake Walter') }
+
 /** A story that opens what it is about when it loads (finding 26: a story opens itself). */
 const openMenuOn = (words: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
   const [message] = await within(canvasElement).findAllByText((content) => content.startsWith(words))
@@ -63,7 +68,10 @@ const meta = {
           <PeekDataProvider>
             <LastSelectionProvider>
               <ToastProvider>
-                <Story />
+                {/* Photos, not initials (Katerina, 29 Nov): two of Peek's sample portraits, by name, for every face. */}
+                <AppProvider pictureFor={(name) => CONCEPT_PICTURES[name] ?? avatarFor(name)}>
+                  <Story />
+                </AppProvider>
               </ToastProvider>
             </LastSelectionProvider>
           </PeekDataProvider>

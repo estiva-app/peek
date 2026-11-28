@@ -294,9 +294,9 @@ export function SourceAsMarked({ source }: { source?: Source }) {
   if (!source)
     return <MetaText tone="muted">Typed by hand — no message, comment or block behind it.</MetaText>
   return (
-    <figure className="flex flex-col gap-2 rounded-lg border border-border-default p-3">
+    <Card fill="inset" className="flex flex-col gap-2 p-3">
       {/* Two lines beside the avatar and an icon to open it, so it fits the 384px panel (it was cramped on one line). */}
-      <figcaption className="flex items-start gap-2">
+      <div className="flex items-start gap-2">
         <span className="mt-0.5 flex shrink-0">
           <Avatar name={source.author.name} size={20} />
         </span>
@@ -315,7 +315,7 @@ export function SourceAsMarked({ source }: { source?: Source }) {
             <IconExternalLink size={16} stroke={1.5} />
           </IconButton>
         )}
-      </figcaption>
+      </div>
       {/* An item points, never copies (record #448): a deleted source shows that it was deleted, and no words. */}
       {source.gone ? (
         <MetaText tone="muted">
@@ -332,6 +332,6 @@ export function SourceAsMarked({ source }: { source?: Source }) {
       ) : (
         <MetaText tone="muted">As marked</MetaText>
       )}
-    </figure>
+    </Card>
   )
 }

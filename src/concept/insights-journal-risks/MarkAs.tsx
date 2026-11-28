@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { IconAlertTriangle, IconBarrierBlock, IconBulb, IconHelpCircle, IconHighlight, IconNotebook, IconSquareCheck, IconX } from '@tabler/icons-react'
-import { Button, Card, EditableText, IconButton, Kbd, Link, MenuItem, MenuSeparator, MenuSub, MetaText, Tooltip, WithTooltip, cn, useToast, type ChipType, type PickerOption } from '@estiva-app/ui'
+import { Button, Card, EditableText, IconButton, Kbd, Link, MenuItem, MenuSeparator, MenuSub, Tooltip, WithTooltip, cn, useToast, type ChipType, type PickerOption } from '@estiva-app/ui'
 
 /**
  * TRIAL (Miky, 19 Nov, to judge on this prototype; no record yet): a fourth type, To-do (a light task anyone marks, made
@@ -257,16 +257,26 @@ export function MarkedNotice({ word, team, about, title, onTitle, onOpen, onClos
     <div className="fixed bottom-4 left-4 z-[100] w-[28rem]">
       <Card>
         <div className="flex flex-col gap-2 p-3">
+          {/* As the kit's toast says it (Katerina, 29 Nov): its line in body-2, not mono; Open its outlined button. */}
           <div className="flex items-center gap-2">
-            <span style={wordTone(word)}>{wordIcon(word)}</span>
-            <MetaText>{isUnsorted(word) ? `Highlighted in ${where}` : `Marked as ${word} in ${where}`}</MetaText>
-            <span className="ml-auto flex items-center gap-1">
-              <Button variant="muted" size="small" onClick={() => (onOpen?.(), onClose?.())}>Open</Button>
-              <IconButton tooltip="Close" onClick={onClose}><IconX size={16} /></IconButton>
+            <span className="flex shrink-0" style={wordTone(word)}>
+              {wordIcon(word, 14)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-body-2 text-text-primary">{isUnsorted(word) ? `Highlighted in ${where}` : `Marked as ${word} in ${where}`}</span>
+            <span className="flex shrink-0 items-center gap-1">
+              <Button variant="outlined" size="small" onClick={() => (onOpen?.(), onClose?.())}>
+                Open
+              </Button>
+              <IconButton tooltip="Close" onClick={onClose}>
+                <IconX size={16} />
+              </IconButton>
             </span>
           </div>
-          <EditableText label="Title" value={title} placeholder="Title" onCommit={(t) => (onTitle?.(t.trim() || title), true)} />
-          <MetaText tone="muted">The title is kept in the item. The rest stays with the source.</MetaText>
+          {/* The title at the box's own size, 14px: EditableText takes the size around it. */}
+          <span className="text-body-2">
+            <EditableText label="Title" value={title} placeholder="Title" onCommit={(t) => (onTitle?.(t.trim() || title), true)} />
+          </span>
+          <span className="text-caption text-text-muted">The title is kept in the item. The rest stays with the source.</span>
         </div>
       </Card>
     </div>

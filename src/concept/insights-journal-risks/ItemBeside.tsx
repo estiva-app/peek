@@ -2,17 +2,21 @@
  * CONCEPT — a marked message's item opened in Peek (Miky, 19 Nov: option A). Its label opens it in the 384px column a
  * thread opens in, as Leaf opens it in the comments' place and Ship beside its list: one rule in the three apps. Opened
  * from a reply inside a thread, it takes the thread's place and ← brings the thread back; ✕ closes the column.
- * The item is the same detail Leaf and Ship draw (ItemDetail, copied unchanged), then its own conversation drawn the
- * way Peek draws one, with its own box: the talk that shapes the item, apart from the message's thread
+ * The item is the same detail Leaf and Ship draw (ItemDetail), then its own conversation drawn the way Peek draws one,
+ * with its own box: the talk that shapes the item, apart from the message's thread
  * (record a-conversation-is-one-shared-thing-and-only-its-colours-are-the-apps).
+ *
+ * The layout (Katerina, 29 Nov: "a layout, appropriate spacing, visual hierarchy"), on the rhythm of Peek's own side
+ * panels — Thread and Overview: 16px in from the column's edges; the item first (its title, who suggested it, its
+ * words, its pickers), then what it asks of you, then its details, its source and its uses, 24px apart; its comments
+ * under the kit's labelled divider, as Thread's replies are; the box at the foot, 12px in, as Thread's box is.
  */
-import { IconArrowLeft, IconX } from '@tabler/icons-react'
-import { IconTrash } from '@tabler/icons-react'
+import { IconArrowLeft, IconTrash, IconX } from '@tabler/icons-react'
 import { Divider, IconButton, MetaText, Panel } from '@estiva-app/ui'
 import { formatTimestamp } from '@/api'
 import { ReplyCard } from '@/components/ReplyCard'
 import { ConversationBox } from '@/components/ui/ConversationBox'
-import { HighlightNotice, ItemContent, ItemFields, fromTool } from './ItemDetail'
+import { HighlightNotice, ItemContent, ItemFields, ItemWords, fromTool } from './ItemDetail'
 import { NOW } from './messages'
 import { MarkChip } from './MarkAs'
 import { CLAUDE, ITEMS, KATERINA, MIKY, PROJECT, TEAM, type Item, type Person } from './fixtures'
@@ -58,21 +62,14 @@ const agoMs = (ago: string) => parseInt(ago, 10) * ({ m: 60_000, h: 3_600_000, d
 /** The item in the thread's column: ← back to the thread it was opened from, what it is, the item, then its talk. */
 export function ItemBeside({ item, deleted, onBack, onClose }: { item: Item; deleted?: { by: Person; reason?: string }; onBack?: () => void; onClose: () => void }) {
   const talk = talkOn(item)
-  // A deleted highlight (Miky, 19 Nov): gone from the thread and every list, and from what agents read; its marker and
-  // its message's author open it from Activity, read only, with who deleted it and why.
-  const note = deleted && (
-    <HighlightNotice icon={<IconTrash size={16} stroke={1.5} />} title={`Deleted by ${deleted.by.name} today`}>
-      {deleted.reason && <span className="text-body-2 text-text-secondary">“{deleted.reason}”</span>}
-      <span className="text-caption text-text-muted">{`Nobody else sees it any more, and agents no longer read it. Only you and ${deleted.by.name} can open it.`}</span>
-    </HighlightNotice>
-  )
+  const title = <span className="text-h4 text-text-primary">{item.title}</span>
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Panel
-        // The box stays at the panel's foot, as the Thread panel's does (Katerina, 29 Nov, point 7).
+        // The box stays at the panel's foot, 12px in, as the Thread panel's does (Katerina, 29 Nov).
         footer={
           !deleted && (
-            <div className="px-4 pb-4">
+            <div className="p-3">
               <ConversationBox kind="reply" onSend={async () => ({ accepted: true })} contextLabel={`Comment on this ${item.word}`} />
             </div>
           )
@@ -94,21 +91,33 @@ export function ItemBeside({ item, deleted, onBack, onClose }: { item: Item; del
           </IconButton>
         }
       >
-        <div className="flex flex-col gap-3 px-4 pb-4 pt-6">
-            {note}
-            <span className="text-h4 text-text-primary">{item.title}</span>
-            {!deleted && <ItemFields key={item.id} item={item} />}
-            <ItemContent key={`${item.id}-${item.status}`} item={item} />
+        <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
+          {deleted ? (
+            <>
+              {/* A deleted highlight (Miky, 19 Nov): gone from the thread and every list, and from what agents read; its
+                  marker and its message's author open it from Activity, read only, with who deleted it and why. */}
+              <HighlightNotice icon={<IconTrash size={16} stroke={1.5} />} title={`Deleted by ${deleted.by.name} today`}>
+                {deleted.reason && <span className="text-body-2 text-text-secondary">“{deleted.reason}”</span>}
+                <span className="text-caption text-text-muted">{`Nobody else sees it any more, and agents no longer read it. Only you and ${deleted.by.name} can open it.`}</span>
+              </HighlightNotice>
+              <div className="flex flex-col gap-3">
+                {title}
+                <ItemWords item={item} />
+              </div>
+            </>
+          ) : (
+            <ItemFields key={item.id} item={item} title={title} words={<ItemWords item={item} />} />
+          )}
+          <ItemContent key={`${item.id}-${item.status}`} item={item} words={false} />
         </div>
-        <Divider />
-        <div className="flex flex-col gap-1 px-2 py-3">
-            {talk.length ? (
-              talk.map((c) => <ReplyCard key={c.id} messageId={c.id} authorName={c.author.name} timestamp={formatTimestamp(NOW - agoMs(c.ago), NOW)} createdAtMs={NOW - agoMs(c.ago)} body={c.text} canEditAndDelete={false} />)
-            ) : (
-              <span className="px-2">
-                <MetaText tone="muted">No comments yet</MetaText>
-              </span>
-            )}
+        {/* Its comments, as the Thread panel opens its replies: the kit's labelled divider, then the cards 8px apart. */}
+        <Divider look="section" label={talk.length ? `Comments · ${talk.length}` : 'Comments'} className="px-4 py-2" />
+        <div className="flex flex-col gap-2 px-4 pb-4">
+          {talk.length ? (
+            talk.map((c) => <ReplyCard key={c.id} messageId={c.id} authorName={c.author.name} authorBot={c.author.bot} timestamp={formatTimestamp(NOW - agoMs(c.ago), NOW)} createdAtMs={NOW - agoMs(c.ago)} body={c.text} canEditAndDelete={false} />)
+          ) : (
+            <MetaText tone="muted">No comments yet</MetaText>
+          )}
         </div>
       </Panel>
     </div>
