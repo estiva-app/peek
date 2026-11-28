@@ -32,6 +32,13 @@ export const QUERY_ONLY = ['text', 'search']
  */
 export const isList = (filter: Record<string, unknown>) => 'fields' in filter
 
+/**
+ * A list the copy holds any of is caught up: the relay compares it against each file's current changes, so a file
+ * that did not change costs nothing, where asking it sends the file and every change it carries again. A team's
+ * listing asks dozens of lists of a few files each, 150 KB in full as Miky on 28 Nov (THE-19).
+ */
+export const LIST_SMALLEST_HELD = 1
+
 export interface CatchUpFromCopyOptions {
   relayUrl: string
   reconcile(filter: SnapshotFilter, held: readonly { id: string; created_at: number }[]): Promise<ReconcileOutcome>
@@ -144,8 +151,9 @@ export async function catchUpFromCopy(
     }
     const tags = Object.keys(filter).filter((key) => key.startsWith('#'))
     const limit = typeof filter.limit === 'number' ? filter.limit : Infinity
-    // Lists are never packed: their union is another list, which the copy never answered.
-    if (tags.length === 1 && judged.length < limit && !isList(filter)) {
+    // A list is packed only with lists of its shape, one per few files (`#d`): the copy holds their union from the
+    // lists it answered (platform 0.15.1), and a team's listing asks one list per file it shows (THE-19).
+    if (tags.length === 1 && (isList(filter) ? tags[0] === '#d' : judged.length < limit)) {
       const [tag] = tags
       const { [tag]: _values, limit: _limit, ...base } = filter
       const entries = Object.entries(base).map(([name, value]): [string, unknown] => [name, Array.isArray(value) ? [...value].sort() : value])
@@ -157,27 +165,33 @@ export async function catchUpFromCopy(
     } else loose.push({ filter, held: judged.length })
   }
   const packed: { filter: SnapshotFilter; members: Record<string, unknown>[] }[] = []
+  const packedLists: { filter: SnapshotFilter; members: Record<string, unknown>[] }[] = []
   for (const pack of packs.values()) {
-    if (pack.members.length === 1) loose.push({ filter: pack.members[0], held: pack.held })
-    else if (pack.held < smallest) for (const member of pack.members) loose.push({ filter: member, held: 0 })
-    else {
-      const values = [...new Set(pack.members.flatMap((member) => member[pack.tag] as unknown[]))]
-      // At most what the members ask together: one file that grew by thousands while away is asked by its window,
-      // not fetched whole through the union.
-      const limits = pack.members.map((member) => member.limit)
-      const limit = limits.every((each) => typeof each === 'number') ? (limits as number[]).reduce((a, b) => a + b, 0) : undefined
-      const filter = { ...pack.base, [pack.tag]: values, ...(limit !== undefined ? { limit } : {}) } as SnapshotFilter
-      packed.push({ filter, members: pack.members })
+    const list = isList(pack.base)
+    if (pack.members.length === 1) {
+      loose.push({ filter: pack.members[0], held: pack.held })
+      continue
     }
+    const values = [...new Set(pack.members.flatMap((member) => member[pack.tag] as unknown[]))]
+    // At most what the members ask together: one file that grew by thousands while away is asked by its window,
+    // not fetched whole through the union. A list's members each ask at least their files, so the union is whole.
+    const limits = pack.members.map((member) => member.limit)
+    const limit = limits.every((each) => typeof each === 'number') ? (limits as number[]).reduce((a, b) => a + b, 0) : undefined
+    const filter = { ...pack.base, [pack.tag]: values, ...(limit !== undefined ? { limit } : {}) } as SnapshotFilter
+    // A list's union is judged as the copy holds it: what the lists it answered hold for these files.
+    const held = list ? (copy.held(filter)?.length ?? 0) : pack.held
+    // Not enough to catch up together: each as it was put, a list by what the copy holds for it alone.
+    if (held < (list ? LIST_SMALLEST_HELD : smallest)) for (const member of pack.members) loose.push({ filter: member, held: list ? (copy.held(member as SnapshotFilter)?.length ?? 0) : 0 })
+    else (list ? packedLists : packed).push({ filter, members: pack.members })
   }
   for (const { filter, held } of loose) {
-    if (held >= smallest) singles.push(filter as SnapshotFilter)
+    if (held >= (isList(filter) ? LIST_SMALLEST_HELD : smallest)) singles.push(filter as SnapshotFilter)
     else {
       plain.push(filter)
       plainHeld.push(held)
     }
   }
-  if (singles.length === 0 && packed.length === 0) return null
+  if (singles.length === 0 && packed.length === 0 && packedLists.length === 0) return null
   // A relay without NIP-77 is asked as before, each question as it was put.
   const speaks = await Promise.resolve()
     .then(() => (options.speaksNip77 ?? (() => relaySpeaks(options.relayUrl)))())
@@ -225,7 +239,11 @@ export async function catchUpFromCopy(
     throw error
   }
   const caught: Promise<Answer> = singles.length
-    ? catchUp(copy, singles, relay).then((result) => (tally(result), { ok: true, events: result.events }), failedAs)
+    ? // Each was judged above, a list by its own floor: the package's own floor would ask small lists plainly again.
+      catchUp(copy, singles, relay, { smallestHeld: LIST_SMALLEST_HELD }).then(
+        (result) => (tally(result), { ok: true, events: result.events }),
+        failedAs,
+      )
     : Promise.resolve({ ok: true, events: [] })
   const members = packed.flatMap((pack) => pack.members)
   const caughtPacks: Promise<Answer> = packed.length
@@ -251,7 +269,17 @@ export async function catchUpFromCopy(
         return { ok: true, events: out }
       }, failedAs)
     : Promise.resolve({ ok: true, events: [] })
-  const answers = await Promise.all([asked, caught, caughtPacks])
+  // A packed list's answer is the union's, which is each member's answer together: a list's `limit` cannot cut it.
+  // One the relay would not compare was asked whole by the union, so the copy holds it whole either way.
+  const caughtLists: Promise<Answer> = packedLists.length
+    ? catchUp(
+        copy,
+        packedLists.map((pack) => pack.filter),
+        relay,
+        { smallestHeld: LIST_SMALLEST_HELD },
+      ).then((result) => (tally(result), { ok: true, events: result.events }), failedAs)
+    : Promise.resolve({ ok: true, events: [] })
+  const answers = await Promise.all([asked, caught, caughtPacks, caughtLists])
   const failed = answers.find((answer) => !answer.ok)
   if (failed) return failed
   const seen = new Set<string>()

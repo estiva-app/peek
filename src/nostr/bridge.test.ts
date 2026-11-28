@@ -16,11 +16,115 @@ vi.mock('@/lib/failureReports', () => ({
 }))
 const signatures = vi.hoisted(() => ({ count: 0 }))
 
-import { publishSigned, queryRelay, queryRelayTimes, setSocketReader, type SocketReader } from './bridge'
+import { publishSigned, queryRelay, queryRelayTimes, resetReadsOnTheWayForTests, setSocketReader, type SocketReader } from './bridge'
 import { describeRelayFailure, RelayReadError } from './relayRead'
 
 const ME = 'a'.repeat(64)
 type Answer = { ok: boolean; events: never[] }
+
+beforeEach(() => resetReadsOnTheWayForTests())
+
+/*
+  A team opened from the Desk asked one file list five times within a second, and its times read twice 2 ms apart,
+  162 KB each (THE-19): the screens that each draw a part of it ask the same question at once.
+*/
+describe('the same read asked again while its answer is on the way (THE-19)', () => {
+  const EVENT = { id: 'e1', kind: 9 }
+  let posts: string[]
+  let answer: (() => void)[]
+
+  beforeEach(() => {
+    setSocketReader(null)
+    posts = []
+    answer = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: { body: string }) => {
+        posts.push(init.body)
+        await new Promise<void>((resolve) => answer.push(resolve))
+        return new Response(JSON.stringify(init.body.includes('times') ? { times: [] } : [EVENT]), { status: 200 })
+      }),
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  const settle = async () => {
+    for (let i = 0; i < 20 && answer.length === 0; i++) await Promise.resolve()
+    answer.splice(0).forEach((resolve) => resolve())
+  }
+
+  it('is sent once, and both readers get the whole answer', async () => {
+    const first = queryRelay('https://relay', [{ kinds: [9], '#h': ['team'] }], 'token', ME)
+    const second = queryRelay('https://relay', [{ kinds: [9], '#h': ['team'] }], 'token', ME)
+    await settle()
+    await expect(first).resolves.toMatchObject({ ok: true, events: [EVENT] })
+    await expect(second).resolves.toMatchObject({ ok: true, events: [EVENT] })
+    expect(posts).toHaveLength(1)
+  })
+
+  const reads = () => posts.filter((body) => body.includes('"kinds":[9]}]')).length
+
+  it('is sent again once its answer came: a read before a write must see what is there now', async () => {
+    const first = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    await settle()
+    await first
+    const again = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    await settle()
+    await again
+    expect(reads()).toBe(2)
+  })
+
+  it('a fetch by id is answered by its answer for 15 s after it came, and sent again after that', async () => {
+    const fetches = () => posts.filter((body) => body.includes('"ids"')).length
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const first = queryRelay('https://relay', [{ ids: ['e1'] }], 'token', ME)
+      await settle()
+      await first
+      vi.setSystemTime(Date.now() + 14_000)
+      await expect(queryRelay('https://relay', [{ ids: ['e1'] }], 'token', ME)).resolves.toMatchObject({ events: [EVENT] })
+      expect(fetches()).toBe(1)
+      vi.setSystemTime(Date.now() + 2_000)
+      const later = queryRelay('https://relay', [{ ids: ['e1'] }], 'token', ME)
+      await settle()
+      await later
+      expect(fetches()).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('is sent again when asked after a write from this tab, which it must be able to see', async () => {
+    const before = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    await settle()
+    await before
+    const write = publishSigned('https://relay', { id: 'w', kind: 9 } as never, 'token', ME)
+    const afterWrite = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    await settle()
+    await settle()
+    await Promise.all([write, afterWrite])
+    expect(reads()).toBe(2)
+  })
+
+  it('a refused answer does not stand: the next ask reads again', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+      posts.push(init.body)
+      return new Response(JSON.stringify({ error: 'restricted: not a member' }), { status: 403 })
+    }))
+    await queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    await queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    expect(reads()).toBe(2)
+  })
+
+  it('a times read naming the same files in another order is sent once for both', async () => {
+    const first = queryRelayTimes('https://relay', [{ fields: 'times', kinds: [30842], '#d': ['a', 'b'] }], 'token', ME)
+    const second = queryRelayTimes('https://relay', [{ '#d': ['b', 'a'], kinds: [30842], fields: 'times' }], 'token', ME)
+    await settle()
+    await Promise.all([first, second])
+    expect(posts).toHaveLength(1)
+  })
+})
 
 /*
   A read the loader sends over HTTP cannot be taken back once it is on the wire,

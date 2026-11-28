@@ -201,6 +201,8 @@ export async function publishSigned(
   token: string,
   pubkey?: string,
 ): Promise<PublishResult> {
+  // A read asked from now on never joins one asked before this write: it must be able to see it (THE-19).
+  writes += 1
   const { status, text } = await bridgePost(relayUrl, '/events', event, token, pubkey)
   const result = isRelayBusyResponse(status, text)
     ? { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status }
@@ -227,7 +229,7 @@ export async function publishSigned(
  * reads are viewer-driven in the first place: there is no backend identity that
  * can see anything.
  */
-export async function queryRelay(
+export function queryRelay(
   relayUrl: string,
   filters: Record<string, unknown>[],
   token: string,
@@ -238,6 +240,95 @@ export async function queryRelay(
    */
   lane: QueryLane | (() => QueryLane) = 'click',
 ): Promise<{ ok: boolean; events: SignedEvent[]; reason?: string }> {
+  // The same question asked again while its answer is on the way joins it (THE-19): a team opened from the Desk asked
+  // one file list five times within a second, from the screens that each draw a part of it.
+  const asked = typeof lane === 'function' ? lane() : lane
+  return sharedWhileAsked(readsOnTheWay, [relayUrl, pubkey, asked], filters, () => askRelay(relayUrl, filters, token, pubkey, lane)).then(
+    (answer) => ({ ...answer, events: [...answer.events] }),
+  )
+}
+
+/** Writes published from this tab, so a read asked after one never joins a read asked before it. */
+let writes = 0
+
+/**
+ * How long a fetch by id stands for the same ids asked again: an event never changes, and two catch-ups a few seconds
+ * apart fetched the same 19, 37 KB twice, as Miky on 28 Nov (THE-19). Any other answer is shared only while it is on
+ * the way: a read before a write must see what is there now.
+ */
+export const ANSWER_STANDS_MS = 15_000
+
+interface Shared<T> {
+  answer: Promise<T>
+  /** When the answer stops standing: never while it is on the way. */
+  until: number
+}
+
+/**
+ * `ask()` once for every caller asking the same `question` while its answer is on the way, and for
+ * {@link ANSWER_STANDS_MS} after it came when `stands` says it may (a refusal is asked again). Never across a write
+ * from this tab.
+ */
+function sharedWhileAsked<T>(
+  onTheWay: Map<string, Shared<T>>,
+  question: unknown[],
+  filters: Record<string, unknown>[],
+  ask: () => Promise<T>,
+  stands: (answer: T) => boolean = () => false,
+): Promise<T> {
+  // Asked of the same files in another order is the same question: a team's listing and its times read each named
+  // them in the order they arrived (THE-19). A filter's lists and the filters themselves are sets on the relay.
+  const asked = filters
+    .map((filter) =>
+      JSON.stringify(
+        Object.keys(filter)
+          .sort()
+          .map((name) => {
+            const value = filter[name]
+            return [name, Array.isArray(value) ? value.map((each) => JSON.stringify(each)).sort() : value]
+          }),
+      ),
+    )
+    .sort()
+  const key = JSON.stringify([writes, ...question, asked])
+  const now = Date.now()
+  const joined = onTheWay.get(key)
+  if (joined && joined.until > now) return joined.answer
+  // Answers that stopped standing, and those from before a write, go once there are more than a page asks.
+  if (onTheWay.size > 500) for (const [old, entry] of onTheWay) if (entry.until <= now || !old.startsWith(`[${writes},`)) onTheWay.delete(old)
+  const entry: Shared<T> = { answer: ask(), until: Infinity }
+  onTheWay.set(key, entry)
+  const forget = () => {
+    if (onTheWay.get(key) === entry) onTheWay.delete(key)
+  }
+  entry.answer.then((answer) => {
+    if (stands(answer)) entry.until = Date.now() + ANSWER_STANDS_MS
+    else forget()
+  }, forget)
+  return entry.answer
+}
+
+type Answered = { ok: boolean; events: SignedEvent[]; reason?: string }
+const byIds = (filters: Record<string, unknown>[]) => filters.every((filter) => Object.keys(filter).every((key) => key === 'ids'))
+const readsOnTheWay = new Map<string, Shared<Answered>>()
+const timesOnTheWay = new Map<string, Shared<FileTimes[]>>()
+/** The plain reads a read asks the relay, a catch-up's fetches among them: shared apart from whole reads' answers. */
+const plainOnTheWay = new Map<string, Shared<Answered>>()
+
+/** A test's reads left unanswered are not the next test's to join (a read on the wire ends within 15 s, never here). */
+export function resetReadsOnTheWayForTests(): void {
+  readsOnTheWay.clear()
+  timesOnTheWay.clear()
+  plainOnTheWay.clear()
+}
+
+async function askRelay(
+  relayUrl: string,
+  filters: Record<string, unknown>[],
+  token: string,
+  pubkey: string | undefined,
+  lane: QueryLane | (() => QueryLane),
+): Promise<{ ok: boolean; events: SignedEvent[]; reason?: string }> {
   const laneNow = typeof lane === 'function' ? lane : () => lane
   const asked = laneNow()
   if (!socketReader && asked === 'ahead') return { ok: false, events: [], reason: 'ahead: no socket reader' }
@@ -245,7 +336,13 @@ export async function queryRelay(
   if (click) clickReads.open += 1
   let answer: { ok: boolean; events: SignedEvent[]; reason?: string } | null
   let kept = false
-  const ask = async (asking: Record<string, unknown>[]) => {
+  // A catch-up's own reads too: two catch-ups at once fetched the same 19 events by id, 37 KB twice (THE-19).
+  const ask = (asking: Record<string, unknown>[]) =>
+    sharedWhileAsked(plainOnTheWay, [relayUrl, pubkey, asked], asking, () => askOnce(asking), (answer) => answer.ok && byIds(asking)).then((answer) => ({
+      ...answer,
+      events: [...answer.events],
+    }))
+  const askOnce = async (asking: Record<string, unknown>[]) => {
     let answered = socketReader ? await socketReader(relayUrl, asking, pubkey, { lane: asked }) : null
     // Answered over the socket: that ends a silent relay as an HTTP answer does (5cd7579f).
     if (answered) recordReadAnswered(answered.ok)
@@ -332,12 +429,17 @@ export async function queryRelayWithMatches(
  * changes. Over HTTP, for the order of topics, only where NIP-11 says `file_list.times`. A busy, refused or
  * not-a-times answer throws {@link RelayReadError}, as {@link queryRelay}'s callers throw for a failed read.
  */
-export async function queryRelayTimes(
+export function queryRelayTimes(
   relayUrl: string,
   filters: Record<string, unknown>[],
   token: string,
   pubkey?: string,
 ): Promise<FileTimes[]> {
+  // Asked twice within milliseconds by a team's listing, 162 KB each (THE-19): the second joins the first.
+  return sharedWhileAsked(timesOnTheWay, [relayUrl, pubkey], filters, () => askTimes(relayUrl, filters, token, pubkey)).then((rows) => [...rows])
+}
+
+async function askTimes(relayUrl: string, filters: Record<string, unknown>[], token: string, pubkey?: string): Promise<FileTimes[]> {
   const { status, text } = await bridgePost(relayUrl, '/query', filters, token, pubkey)
   if (isRelayBusyResponse(status, text)) throw new RelayReadError(RELAY_BUSY_MESSAGE)
   try {
