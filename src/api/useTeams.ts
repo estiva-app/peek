@@ -108,9 +108,9 @@ function load(key: string, ids: readonly string[], chats: readonly string[], aga
   const current = reading
   if (current && readingKey === key && !again) return current
   const mine = ++started
-  // Nothing drawn for these teams yet (a reopen): the copy's, at once, while the relay read catches it up (10912967).
-  // Drawn as stale (`at: 0`), and never over the relay's answer.
-  if (held.key !== key || !held.read) {
+  // No teams drawn yet in this tab (a reopen): the copy's, at once, while the relay read catches it up (10912967).
+  // Drawn as stale (`at: 0`), and never over the relay's answer. Not on a new set of teams: the last read's stay drawn.
+  if (!held.read) {
     readTeamsFromCopy(ids, chats, RELAY_URL, token)
       .then((read) => {
         if (read && mine === started && !(held.key === key && held.at > 0)) put({ key, read, at: 0, failed: false })

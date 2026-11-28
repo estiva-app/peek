@@ -125,6 +125,18 @@ describe('a reopen, where the Desk and the rail ask for the teams at once (THE-6
     expect(hook.result.current.teams?.[0].isMember).toBe(true)
   })
 
+  it('a new set of teams keeps the last read drawn, never the copy’s, while it is read (10912967)', async () => {
+    copyHolds.on = true
+    const NEW = '44444444-4444-4444-8444-444444444444'
+    const hook = renderHook(() => useTeams())
+    await act(async () => reads[0].resolve(rosterOf(ME)))
+    listed.folders = [FOLDER, { id: NEW, name: 'Launch', hasState: true, channel: `39000:${RELAY}:${NEW}`, admins: [] }]
+    hook.rerender()
+    expect(reads).toHaveLength(2)
+    expect(fromCopy).toHaveLength(1)
+    expect(hook.result.current.teams?.map((team) => team.id)).toEqual([TEAM])
+  })
+
   it('never draws the copy over the relay’s answer when the copy is slower (10912967)', async () => {
     copyHolds.on = true
     const hook = renderHook(() => useTeams())
