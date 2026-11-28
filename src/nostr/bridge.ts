@@ -71,7 +71,7 @@ import { heardRefusal } from '@/lib/failureReports'
 import { heardFailure } from '@/lib/heardFailures'
 import { relayBudget } from './relayBudget'
 import { RelayReadError } from './relayRead'
-import { copyToCatchUp, keepRelayAnswer } from './deviceCopy'
+import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
 import { catchUpFromCopy } from './catchUpFromCopy'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
@@ -267,15 +267,18 @@ export async function queryRelay(
   }
   try {
     // A question the copy already holds is brought up to date with NIP-77, fetching only what changed (THE-6).
-    // A file's first page is a click waiting on one round trip, so it is asked as before.
+    // A first read too (the Desk's teams, rosters and team listing, a file's first page): the screen draws it from the
+    // copy while the catch-up runs, and a question the copy does not hold is asked as before, past the pacer (10912967).
+    // Only on a copy a visit before left: on the open that first fills it, a first read is asked as before.
     const reader = socketReader
     // A reader that cannot compare now (paused for quota longer than a catch-up waits, another person's socket) asks
     // as before: falling back through the catch-up would send a pack's whole union over HTTP just when the relay said
     // to back off. A short pause is waited out by the catch-up itself (THE-15).
-    const copy =
-      asked !== 'first' && reader?.reconcile && pubkey && (reader.canReconcile?.(relayUrl, pubkey) ?? true)
+    const held =
+      reader?.reconcile && pubkey && (reader.canReconcile?.(relayUrl, pubkey) ?? true)
         ? await copyToCatchUp(relayUrl, pubkey)
         : null
+    const copy = held && (asked !== 'first' || copyKeptBeforeOpen()) ? held : null
     answer =
       copy && reader?.reconcile && pubkey
         ? await catchUpFromCopy(copy, filters, {

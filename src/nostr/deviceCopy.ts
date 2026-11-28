@@ -130,8 +130,27 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
   current = { scope, snapshot }
   // For the speed kit's reopen leg: how long the copy took to read, against when the Desk drew from it (THE-6).
   markCopy('peek-copy-read')
-  void snapshot.ready.then(() => markCopy('peek-copy-ready'), () => undefined)
+  keptBeforeOpen = false
+  void snapshot.ready.then(
+    () => {
+      if (current?.snapshot === snapshot) keptBeforeOpen = snapshot.size() > 0
+      markCopy('peek-copy-ready')
+    },
+    () => undefined,
+  )
   return snapshot
+}
+
+/** Whether the copy held anything when this page loaded it: a reopen, not the open that first fills it. */
+let keptBeforeOpen = false
+
+/**
+ * Whether this page found a copy a visit before it left (10912967). While the first open fills an empty copy, a first
+ * read caught up from it meets a copy other reads are filling halfway: the reopen after it then fetched ~750 events
+ * back (2.4 MB against 1.9 as Miky, 28 Nov). Read once {@link copyToCatchUp} has answered.
+ */
+export function copyKeptBeforeOpen(): boolean {
+  return keptBeforeOpen
 }
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
