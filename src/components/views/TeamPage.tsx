@@ -139,7 +139,8 @@ export function TeamPage({
   */
   const pageDot = useTeamPageDot(team, places, { chatHref: teamChatPath(team.id), chatWhere: `# ${chatLabel(team)}` })
   // Each place's dot, orange when reactions to you are all that is new there (ACT-7), as their rows in the column have it.
-  const { unread, tones } = useConversationBadges(places, { reactions: true })
+  // Held, as the page's dot holds the same set: one read for both, where the page asked its own again (THE-19).
+  const { unread, tones } = useConversationBadges(places, { hold: true, reactions: true })
   const teams = useMemo(() => [team], [team])
   const chatNews = useTeamChatNews(teams, { reactions: true })
   const facts = useTopicFacts(places)
