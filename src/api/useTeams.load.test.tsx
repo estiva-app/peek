@@ -18,9 +18,14 @@ const FOLDER: FolderSummary = { id: TEAM, name: 'Steer', hasState: true, channel
 
 /** Each read the hook starts, answered by the test when it chooses. */
 const reads = vi.hoisted(() => [] as { resolve: (read: TeamsRead) => void; reject: (error: Error) => void }[])
+/** The copy on the device's answer: none unless a test leaves one. */
+const fromCopy = vi.hoisted(() => [] as { resolve: (read: TeamsRead | null) => void; reject: (error: Error) => void }[])
+const copyHolds = vi.hoisted(() => ({ on: false }))
 vi.mock('@/nostr/teams', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/nostr/teams')>()),
   readTeamsAsViewer: () => new Promise<TeamsRead>((resolve, reject) => reads.push({ resolve, reject })),
+  readTeamsFromCopy: () =>
+    copyHolds.on ? new Promise<TeamsRead | null>((resolve, reject) => fromCopy.push({ resolve, reject })) : Promise.reject(new Error('not in the copy')),
 }))
 vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: '1'.repeat(64) }) }))
 vi.mock('./relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
@@ -36,6 +41,8 @@ const rosterOf = (...people: string[]): TeamsRead => ({
 
 beforeEach(() => {
   reads.length = 0
+  fromCopy.length = 0
+  copyHolds.on = false
   listed.folders = null
   resetTeamsForTests()
 })
@@ -105,5 +112,25 @@ describe('a reopen, where the Desk and the rail ask for the teams at once (THE-6
     await act(async () => reads[0].resolve(rosterOf(ME)))
     expect(desk.result.current.teams?.[0].isMember).toBe(true)
     expect(rail.result.current.teams?.[0].isMember).toBe(true)
+  })
+
+  it('draws the teams from the copy on the device while the relay catches it up, then the relay’s answer (10912967)', async () => {
+    copyHolds.on = true
+    const hook = renderHook(() => useTeams())
+    expect(hook.result.current.teams).toBeNull()
+    expect(fromCopy).toHaveLength(1)
+    await act(async () => fromCopy[0].resolve(rosterOf()))
+    expect(hook.result.current.teams?.[0].isMember).toBe(false)
+    await act(async () => reads[0].resolve(rosterOf(ME)))
+    expect(hook.result.current.teams?.[0].isMember).toBe(true)
+  })
+
+  it('never draws the copy over the relay’s answer when the copy is slower (10912967)', async () => {
+    copyHolds.on = true
+    const hook = renderHook(() => useTeams())
+    expect(fromCopy).toHaveLength(1)
+    await act(async () => reads[0].resolve(rosterOf(ME)))
+    await act(async () => fromCopy[0].resolve(rosterOf()))
+    expect(hook.result.current.teams?.[0].isMember).toBe(true)
   })
 })

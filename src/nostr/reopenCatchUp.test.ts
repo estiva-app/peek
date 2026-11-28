@@ -168,6 +168,36 @@ describe('reopening Peek asks the relay only for what changed (THE-6)', () => {
     expect(posted).toEqual([perFile])
     expect(answer.events).toHaveLength(20)
   })
+
+  it('catches up what a screen draws first (the Desk’s teams and rosters) when the copy holds it, not asking it again in full (10912967)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ supported_nips: [1, 11, 77] }))))
+    const teams = Array.from({ length: 30 }, (_, i) => `team-${i}`)
+    const rosters = [{ kinds: [39002], '#d': teams }]
+    const held = teams.map((team, i) => ({ ...message(i), kind: 39002, tags: [['d', team]] }))
+    await copyLeftHolding(rosters, held)
+    const { client, reqs, reconciled } = liveRelay(held)
+    readOver(client)
+
+    const answer = await queryRelay('https://relay', rosters, 'token', ME, 'first')
+
+    expect(reconciled).toEqual(rosters)
+    expect(reqs).toEqual([])
+    expect(answer.events).toHaveLength(30)
+  })
+
+  it('asks a first read the copy has never answered in one REQ, as before (10912967)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ supported_nips: [1, 11, 77] }))))
+    await copyLeftHolding([], [])
+    const room = [{ kinds: [9], '#h': [ROOM] }]
+    const { client, reqs, reconciled } = liveRelay([message(1)])
+    readOver(client)
+
+    const answer = await queryRelay('https://relay', room, 'token', ME, 'first')
+
+    expect(reconciled).toEqual([])
+    expect(reqs).toEqual([room])
+    expect(answer.events).toHaveLength(1)
+  })
 })
 
 describe('the socket sends a catch-up as the relay meters it (THE-6)', () => {
