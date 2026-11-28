@@ -23,7 +23,8 @@
  *     the uuid is here and a Folder's otherwise (a team, since FOL-35 is
  *     deferred to Teams).
  */
-import { filePath, identifierFromRef } from './objectUrl'
+import { identifierFromRef } from '@estiva-app/interop'
+import { filePath } from './objectUrl'
 
 type LegacyTopic = {
   /** Convex `seedKey`, what `/topics/<id>` carried. */
@@ -68,7 +69,7 @@ const byChannel = new Map(LEGACY_TOPICS.map((t) => [t.channel, t]))
 const byId = new Map(LEGACY_TOPICS.map((t) => [t.id, t]))
 
 const destinationOf = (topic: LegacyTopic): string =>
-  'file' in topic ? filePath(topic.file, topic.title) : `/app/teams/${topic.team}`
+  'file' in topic ? (filePath(topic.file, topic.title) ?? '/app/desk') : `/app/teams/${topic.team}`
 
 /** The topic a channel uuid belonged to, or undefined for any other channel. */
 export function legacyTopicByChannel(channel: string): LegacyTopic | undefined {
@@ -87,10 +88,11 @@ export function channelDestination(channel: string): string {
 /**
  * Where an old topic route's parameter lands, or null when it names nothing.
  *
- * A trailing uuid is a channel's, and a uuid this table does not hold is still
- * a channel — a team's, reached through a `39000:` reference — so it lands on
- * that Folder. Anything else is a `seedKey`, and one this table does not hold
- * was never a production topic.
+ * A trailing uuid (a `<slug>-<uuid>` ref) is a channel's, and a uuid this table
+ * does not hold is still a channel — a team's — so it lands on that Folder. A
+ * whole `39000:<pubkey>:<uuid>` address names nothing since LIN-8, like every
+ * old long link. Anything else is a `seedKey`, and one this table does not
+ * hold was never a production topic.
  */
 export function legacyTopicDestination(ref: string): string | null {
   const topic = legacyTopicOf(ref)

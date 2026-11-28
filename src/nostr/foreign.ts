@@ -23,6 +23,7 @@ import type { ReadLane } from '@estiva-app/platform'
 import type { StoredToken } from '@/auth/estivaId'
 import { declaredKinds, rememberRouteWords, routeWordsOf, type RouteWords } from '@/lib/objectUrl'
 import { DELETED_FIELD } from '@/lib/fileControls'
+import { listsFile } from '@/lib/listing'
 import { isStartConversation, type CreatableKindRead } from '@/lib/liveAction'
 import { BLOCK_ANCHOR_TAG, KIND, parseProfile, QUOTE_TAG, type SignedEvent } from '@estiva-app/protocol'
 
@@ -31,9 +32,10 @@ export const KIND_TOPIC = 39000
 /** NIP-29 channel message — what a Peek message is on the wire. */
 const KIND_MESSAGE = 9
 import { publishSigned, queryRelay, queryRelayTimes, queryRelayWithMatches, signViaEstivaId, type QueryLane } from './bridge'
+import { readFromCopy } from './deviceCopy'
 import { readFrom, type ReadSource } from './readFrom'
 import { MAX_FILTERS_PER_REQ } from './socketRead'
-import { RelayReadError } from './relayRead'
+import { RelayReadError, waitingOut } from './relayRead'
 import { rootOf } from './channelStreams'
 import { dmChannelFilters, dmChannelsOf, dmConversationsOf, dmPeopleOf, KIND_CHANNEL_MEMBERS, unnamedDmsOf } from './dms'
 import { profilesOf } from './workspacePeople'
@@ -46,6 +48,7 @@ import {
   type UnsignedEvent,
   RELAY_BUSY_MESSAGE,
   toRenderTree,
+  FILE_KINDS,
 } from '@estiva-app/protocol'
 import { SignRefused, SignerTokenExpired } from '@estiva-app/identity'
 import {
@@ -68,6 +71,7 @@ import {
   resolveForeignObject,
   resolveForeignObjects,
   resolveManifest,
+  readAllManifests,
   projectEvents,
   resolveActingManifest,
   resolveParents,
@@ -108,6 +112,9 @@ import {
   readTopicActivity,
   archiveImpact,
   createLoadQuery,
+  withTimes,
+  catchingUpLists,
+  type TimesFn,
   type ArchiveImpact,
   type ArchiveReadOptions,
   type FolderRef,
@@ -117,26 +124,14 @@ import {
   type LinkReader,
   type OwnPlace,
   openFile,
+  listsField,
   prevOf,
   writeChange,
-  isSwitchRefusal,
-  type WriteChangeArgs,
+  createFile,
   TEXT_FIELD,
 } from '@estiva-app/interop'
-import {
-  forgetProjectFields,
-  inOrderTypes,
-  listReadOffered,
-  listReadOption,
-  projectFields,
-  PROJECT_KIND,
-  timesOffered,
-  withOpenRead,
-} from './projectFields'
+import { DOCUMENT_KIND, ISSUE_KIND, PROJECT_KIND, searchedKinds, TOPIC_KIND } from './projectFields'
 import type { ReferenceCandidate } from '@estiva-app/conversation'
-
-/** A project change the relay refused for naming no change it follows, said in Peek's words (ALO-8). */
-const NOT_SAVED_RELOAD = 'This was not saved. Reload and try again.'
 
 export interface ActResult {
   ok: boolean
@@ -165,15 +160,37 @@ const fail = (reason: string): ActResult => ({ ok: false, reason })
 export function firstReadQuery(relayUrl: string, token: StoredToken): QueryFn {
   const first = viewerQuery(relayUrl, token, 'first')
   const click = viewerQuery(relayUrl, token)
-  return (filters) => (filters.length <= MAX_FILTERS_PER_REQ ? first : click)(filters)
+  return withTimes((filters) => (filters.length <= MAX_FILTERS_PER_REQ ? first : click)(filters), timesAsViewer(relayUrl, token))
+}
+
+/**
+ * The relay's times read (SPEC §6.13, `"fields": "times"`) as this viewer. It rides on every query Peek hands interop
+ * (`withTimes`), so a file the list read leaves out, a deleted one, is read by its current changes and still says who
+ * deleted it, never by every change it ever had (aa0ddf0c).
+ */
+function timesAsViewer(relayUrl: string, token: StoredToken): TimesFn {
+  return (filters) => waitingOut(() => queryRelayTimes(relayUrl, filters, token.accessToken, token.pubkey))
 }
 
 export function viewerQuery(relayUrl: string, token: StoredToken, lane: QueryLane | (() => QueryLane) = 'click'): QueryFn {
-  return async (filters) => {
-    const result = await queryRelay(relayUrl, filters, token.accessToken, token.pubkey, lane)
-    if (!result.ok) throw new RelayReadError(result.reason ?? 'unknown')
-    return result.events
-  }
+  // A read loaded ahead is nobody's wait; one the person has joined since (a lane that now answers `click`) is.
+  const asked = () => (typeof lane === 'function' ? lane() : lane) !== 'ahead'
+  // A list read asked again is caught up from the copy (`queryRelay`, platform 0.14), so a Folder finds its projects in
+  // the workspace project list rather than by the relay's own `#buzz-channel` tag (THE-11, SPEC §6.13).
+  return catchingUpLists(
+    withTimes(
+      (filters) =>
+        waitingOut(
+          async () => {
+            const result = await queryRelay(relayUrl, filters, token.accessToken, token.pubkey, lane)
+            if (!result.ok) throw new RelayReadError(result.reason ?? 'unknown')
+            return result.events
+          },
+          { waits: asked },
+        ),
+      timesAsViewer(relayUrl, token),
+    ),
+  )
 }
 
 /** The pacer lane a read from `source` waits in: `ahead` for Desk's loader (PEE-5), every other relay read a click's. */
@@ -196,12 +213,16 @@ export function folderLoadAsViewer(relayUrl: string, token: StoredToken, source:
  * cannot answer throws, as a refused one does: the copy is a head start, and
  * what it does not hold the relay answers.
  */
-function copyQuery(relayUrl: string, token: StoredToken): QueryFn {
-  return async (filters) => {
+export function copyQuery(relayUrl: string, token: StoredToken): QueryFn {
+  // No times read: the copy paints without a round trip, offline too. A deleted file or parent reads as not the
+  // copy's there, and the relay read that follows it answers it by its current changes (aa0ddf0c). Marked as the relay
+  // query is, so a listing asks the same reads of both (THE-11). A list read (`fields`) the copy holds is answered by
+  // its last answer, so a reopen's listing, and the teams read after it, start from the copy (THE-13).
+  return catchingUpLists(async (filters) => {
     const result = await readFrom('copy', relayUrl, filters, token.accessToken, token.pubkey)
     if (!result.ok) throw new RelayReadError(result.reason ?? 'unknown')
     return result.events
-  }
+  })
 }
 
 /**
@@ -287,10 +308,14 @@ export function forgetUrlShapes(): void {
 
 function urlManifests(query: QueryFn): Promise<SignedEvent[]> {
   if (manifestsRead) return manifestsRead
-  const read = query([{ kinds: [31990], limit: 100 }]).then((found) => {
-    // The same read answers which words Peek routes (FOL-39); `filePath` reads
-    // the registry in render, where it cannot await this.
-    rememberRouteWords(routeWordsOf(found.flatMap((manifest) => urlPatternsOf(manifest))))
+  // The same sweep every resolve reads its manifests from (`manifests`, THE-4): one question for the session where
+  // a reopen asked it five times.
+  const read = readAllManifests(query, manifests).then((answer) => {
+    const found = [...answer]
+    // The same read answers which words Peek writes and routes (FOL-39, LIN-3);
+    // `filePath` reads the registry in render, where it cannot await this. An
+    // empty read is asked again (below), so it is not remembered as the words.
+    if (found.length > 0) rememberRouteWords(routeWordsOf(found))
     return found
   })
   manifestsRead = read
@@ -328,7 +353,10 @@ export function linkReaderAsViewer(relayUrl: string, token: StoredToken): LinkRe
     return links.reader
   }
   // Each read goes with the newest token handed in.
-  const query: QueryFn = (filters) => viewerQuery(relayUrl, current.token)(filters)
+  const query: QueryFn = withTimes(
+    (filters) => viewerQuery(relayUrl, current.token)(filters),
+    (filters) => timesAsViewer(relayUrl, current.token)(filters),
+  )
   // No retries of the reader's own: `askLinks` (src/api/foreign.ts) rests a failed link and says when to ask again.
   const current = { viewer, token, reader: linkReader({ query, manifests: () => urlManifests(query), retries: 0 }) }
   links = current
@@ -341,7 +369,7 @@ export function linkReaderAsViewer(relayUrl: string, token: StoredToken): LinkRe
  * after it. Throws for an outage the way every viewer read does.
  */
 export async function routeWordsAsViewer(relayUrl: string, token: StoredToken): Promise<RouteWords> {
-  return routeWordsOf(await urlShapes(viewerQuery(relayUrl, token)))
+  return routeWordsOf(await urlManifests(viewerQuery(relayUrl, token)))
 }
 
 /**
@@ -368,7 +396,7 @@ export async function fileAddressAsViewer(
   token: StoredToken,
 ): Promise<string | null> {
   const query = viewerQuery(relayUrl, token)
-  const words = routeWordsOf(await urlShapes(query))
+  const words = routeWordsOf(await urlManifests(query))
   const kinds = words.byWord[word.toLowerCase()] ?? declaredKinds(words)
   // Asks for two: a `d` two authors (or two kinds) hold names nothing (§13.1, OPT-19), as the pasted-link readers
   // below — `limit: 1` would open whichever answered first, so a member who published the same `(kind, d)` later
@@ -412,8 +440,8 @@ export function linkTagsAsViewer(
   token: StoredToken,
   options: { edit?: boolean; waitMs?: number } = {},
 ): Promise<string[][]> {
-  // A file the relay keeps in order is named by its id (SPEC §6.4): a mention or a block link of a project.
-  return inOrderOption().then((inOrder) => linkReaderAsViewer(relayUrl, token).tagsFor(toRenderTree(body, 'marker'), own, { ...options, ...inOrder }))
+  // A file of a base type is named by its id as well (SPEC §6.4): a mention or a block link of a project.
+  return linkReaderAsViewer(relayUrl, token).tagsFor(toRenderTree(body, 'marker'), own, options)
 }
 
 /**
@@ -482,7 +510,7 @@ export async function resolveObjectAsViewer(
         )
       if (!value) return null
       if (!value.includes(':')) return await resolveForeignEvent(value, query, cachedPeople(query), manifests)
-      return await resolveForeignObject(value, query, cachedPeople(query), 0, manifests, await withOpenRead(options))
+      return await resolveForeignObject(value, query, cachedPeople(query), 0, manifests, options)
     }
     /*
       A message is an event, not an address (RIC-11).
@@ -499,9 +527,9 @@ export async function resolveObjectAsViewer(
     if (isEventReference(reference)) {
       return await resolveForeignEvent(reference, query, cachedPeople(query), manifests)
     }
-    // A file is opened by the relay's open read where it offers one: its current fields and text, not its history (ALO-6, ALO-13).
+    // A file is opened by the relay's open read: its current fields and text, not its history (ALO-6, ALO-13).
     // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/opening-a-file-reads-its-current-text-not-its-history.md
-    return await resolveForeignObject(reference, query, cachedPeople(query), 0, manifests, await withOpenRead(options))
+    return await resolveForeignObject(reference, query, cachedPeople(query), 0, manifests, options)
   } catch (error) {
     if (error instanceof RelayReadError && lane !== 'ahead') return null
     throw error
@@ -585,20 +613,15 @@ export async function resolveObjectFromCopy(
  */
 export async function searchFileReferencesAsViewer(text: string, relayUrl: string, token: StoredToken): Promise<ReferenceCandidate[]> {
   /*
-    Projects, once switched, are read by the list read and found by a word in their current fields, as Ship's and
-    Leaf's `[` find them (ALO-6); a deleted one is in no answer.
+    Files are read by the list read and found by a word in their current fields, as Ship's and Leaf's `[` find them;
+    a deleted one is in no answer. A page by a word of its current title, summary or text.
     why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/search-finds-a-file-by-the-words-of-its-current-fields.md
   */
-  const fields = await projectFields()
-  const byFields = fields?.search
-    ? { kinds: [PROJECT_KIND], query: (filters: Record<string, unknown>[]) => queryRelayWithMatches(relayUrl, filters, token.accessToken, token.pubkey) }
+  const searched = await searchedKinds()
+  const byFields = searched.length
+    ? { kinds: [...searched], query: (filters: Record<string, unknown>[]) => queryRelayWithMatches(relayUrl, filters, token.accessToken, token.pubkey) }
     : undefined
-  const inOrder = fields ? await inOrderOption() : {}
-  return searchFileReferences(text, viewerQuery(relayUrl, token), {
-    cache: manifests,
-    ...(fields ? { listRead: true, ...inOrder } : {}),
-    ...(byFields ? { byFields } : {}),
-  })
+  return searchFileReferences(text, viewerQuery(relayUrl, token), { cache: manifests, ...(byFields ? { byFields } : {}) })
 }
 
 /**
@@ -614,14 +637,11 @@ export async function fileCandidatesAsViewer(
   token: StoredToken,
 ): Promise<ReferenceCandidate[]> {
   const query = viewerQuery(relayUrl, token)
-  // Once switched, projects are read by the list read: a deleted one is in no list (ALO-6). A card picked from here
-  // names a project the relay keeps in order by its id.
-  const listRead = await listReadOption()
-  const inOrder = listRead.listRead ? await inOrderOption() : {}
+  // Files are read by the list read: a deleted one is in no list. A card picked from here names its file by its id.
   // A deleted file is offered nowhere (SPEC §6.5).
-  if (!('addresses' in files)) return fileCandidates(files.filter(live), tier, query, { cache: manifests, ...listRead, ...inOrder })
-  const objects = await resolveForeignRoots(files.addresses, query, manifests, listRead.listRead ? listRead : undefined)
-  return fileCandidates(objects.filter(live), tier, query, { cache: manifests, at: files.at, ...listRead, ...inOrder })
+  if (!('addresses' in files)) return fileCandidates(files.filter(live), tier, query, { cache: manifests })
+  const objects = await resolveForeignRoots(files.addresses, query, manifests)
+  return fileCandidates(objects.filter(live), tier, query, { cache: manifests, at: files.at })
 }
 
 /**
@@ -678,10 +698,9 @@ export async function resolveObjectsAsViewer(
     return Object.fromEntries(Object.entries(all).map(([reference, object]) => [reference, drawOnly(object)]))
   }
   const query = viewerQuery(relayUrl, token)
-  // Every card on the screen in one read still; a project once switched by the open read (ALO-6).
-  const opening = addresses.length ? await withOpenRead(options) : options
+  // Every card on the screen in one read still, each file by the open read.
   const [pooled, singles] = await Promise.all([
-    addresses.length ? resolveForeignObjects(addresses, query, cachedPeople(query), manifests, opening) : {},
+    addresses.length ? resolveForeignObjects(addresses, query, cachedPeople(query), manifests, options) : {},
     Promise.all(
       references
         .filter(single)
@@ -771,9 +790,7 @@ export async function resolveRootsAsViewer(
     const byAddress = new Map(objects.map((object) => [object.address, drawOnly(object)]))
     return Object.fromEntries(asked.flatMap(([reference, address]) => (byAddress.has(address) ? [[reference, byAddress.get(address)!]] : [])))
   }
-  // The list read as the full read takes it: offered is enough with `archivedWith` (`withOpenRead`), else once switched.
-  const listRead = (options?.archivedWith ? await listReadOffered() : (await listReadOption()).listRead) ? { listRead: true } : {}
-  const objects = await resolveForeignRoots(addresses, viewerQuery(relayUrl, token), manifests, { ...options, ...listRead })
+  const objects = await resolveForeignRoots(addresses, viewerQuery(relayUrl, token), manifests, options)
   const byAddress = new Map(objects.map((object) => [object.address, object]))
   return Object.fromEntries(references.map((reference) => [reference, byAddress.get(addressOf(reference) ?? '') ?? null]))
 }
@@ -795,10 +812,8 @@ export async function resolveParentsAsViewer(
   token: StoredToken,
   lane: ReadLane = 'click',
 ): Promise<Record<string, string | null>> {
-  // Each file by the list read as soon as the relay offers it, switched or not: its current values, not every change
-  // (ALO-15). why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-relay-advertises-the-list-read-apart-from-the-switch.md
-  const listRead = await listReadOffered()
-  return resolveParents(references, viewerQuery(relayUrl, token, lane), manifests, listRead ? { listRead } : undefined)
+  // Each file by the list read: its current values, not every change (ALO-15).
+  return resolveParents(references, viewerQuery(relayUrl, token, lane), manifests)
 }
 
 /** `nostr:nevent1…`, `nostr:note1…`, or a bare 64-hex event id. */
@@ -821,8 +836,15 @@ export function isEventReference(reference: string): boolean {
  * `null` when the relay serves no channel record this viewer can read, which
  * is a real answer: a mention then falls back to the bracket form, exactly as
  * a person with no key is still mentioned by name.
+ *
+ * Since the key never changes, a copy on the device that holds a channel record
+ * answers it with no read (THE-6). On a reopen the read waited behind the
+ * relay's request allowance for about six seconds, and the reactions to you
+ * waited on it, so a Desk row's orange dot came last.
  */
 export async function relaySigningKeyAsViewer(relayUrl: string, token: StoredToken): Promise<string | null> {
+  const [held] = (await readFromCopy(relayUrl, [{ kinds: [KIND_TOPIC], limit: 1 }], token.pubkey).catch(() => null)) ?? []
+  if (held?.kind === KIND_TOPIC && held.pubkey) return held.pubkey
   const query = viewerQuery(relayUrl, token)
   try {
     const [record] = await query([{ kinds: [KIND_TOPIC], limit: 1 }])
@@ -999,12 +1021,12 @@ export async function topicFilesAsViewer(
 }
 
 /**
- * The whole list, in the topic's order, each with its place and look (TOPI-5): interop sorts them. Once the relay
- * offers it, by the list read. Files this viewer cannot read are in it, with no address: a move is planned on all of
- * them, so a file only others can see keeps its place.
+ * The whole list, in the topic's order, each with its place and look (TOPI-5): interop sorts them, by the list read.
+ * Files this viewer cannot read are in it, with no address: a move is planned on all of them, so a file only others
+ * can see keeps its place.
  */
 export async function topicListAsViewer(topic: string, relayUrl: string, token: StoredToken): Promise<ListedFile[]> {
-  return topicList(viewerQuery(relayUrl, token), topic, await listReadOption())
+  return topicList(viewerQuery(relayUrl, token), topic)
 }
 
 /**
@@ -1031,6 +1053,14 @@ export async function arrangeTopicAsViewer(
     console.warn('[nostr] arranging a topic failed:', error)
     return { ok: false }
   }
+}
+
+/**
+ * The change Undo's listing follows (SPEC §6.14): the file's entry on the topic as the relay has it now, which is
+ * the Remove being undone. `null` when it could not be read, and nothing is put back.
+ */
+export async function listsPrevAsViewer(topic: string, file: string, relayUrl: string, token: StoredToken): Promise<string | null> {
+  return (await currentPrev(viewerQuery(relayUrl, token), pointerOf(topic), listsField(file))) ?? null
 }
 
 /** Put one change on the relay as the viewer, signed: Undo's listing again before its move (TOPI-5). */
@@ -1082,10 +1112,9 @@ export async function topicListsAsViewer(topics: readonly string[], relayUrl: st
  * **Throws {@link RelayReadError} when the read failed.**
  */
 export async function topicActivityAsViewer(topics: readonly ActivityTopic[], relayUrl: string, token: StoredToken): Promise<TopicActivity> {
-  // Where the relay offers it, listed files' changes and the files under them are learnt as times, not read whole.
+  // Listed files' changes and the files under them are learnt as times, not read whole.
   // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-relay-may-answer-when-a-file-changed-without-the-change.md
-  const times = (await timesOffered()) ? { times: (filters: Record<string, unknown>[]) => queryRelayTimes(relayUrl, filters, token.accessToken, token.pubkey) } : {}
-  return readTopicActivity(viewerQuery(relayUrl, token), topics, times)
+  return readTopicActivity(viewerQuery(relayUrl, token), topics, { times: timesAsViewer(relayUrl, token) })
 }
 
 /**
@@ -1101,13 +1130,44 @@ export async function setTopicFileAsViewer(
   token: StoredToken,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const plan = args.listed ? planListInTopic : planRemoveFromTopic
-  const result = await publishInOrder(
-    plan(token.pubkey, Date.now(), { topic: { address: args.topic, folder: args.folder }, file: args.file }),
-    relayUrl,
-    token,
-  )
-  if (result.ok) return { ok: true }
-  return { ok: false, reason: result.reason ?? (args.listed ? 'The relay refused to add the file.' : 'The relay refused to remove the file.') }
+  /*
+    Topics are kept in order (SPEC §6.14): the entry follows the file's current entry on this topic, or the topic's
+    first record for a file never listed, read now. Each file is its own field, so two people adding different files
+    never clash, and a stale entry is written again after the newer one.
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-file-type-is-kept-in-order-and-a-delete-only-marks-the-file.md
+  */
+  const query = viewerQuery(relayUrl, token)
+  const pointer = pointerOf(args.topic)
+  const field = listsField(args.file)
+  const prev = await currentPrev(query, pointer, field)
+  if (!prev) return { ok: false, reason: 'The topic could not be read just now, so nothing was changed. Try again.' }
+  const written = await writeChange({
+    field,
+    value: args.listed ? 'true' : 'false',
+    prev,
+    build: (input) => plan(token.pubkey, input.createdAtMs, { topic: { address: args.topic, folder: args.folder }, file: args.file, prev: input.prev })[0]!,
+    sign: (event) => signViaEstivaId(event, token.accessToken, token.pubkey),
+    publish: (event) => publishSigned(relayUrl, event, token.accessToken, token.pubkey),
+    query,
+    current: async (asked) => (await openFile(query, pointer, { text: false }))?.fields[asked]?.event,
+  }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
+  if (written.ok) return { ok: true }
+  return { ok: false, reason: 'refused' in written ? written.refused : 'The topic changed at the same time. Try again.' }
+}
+
+/** `<kind>:<pubkey>:<d>` as the pointer interop opens a file by. */
+function pointerOf(address: string): { kind: number; pubkey: string; d: string } {
+  const [kind, author, ...d] = address.split(':')
+  return { kind: Number(kind), pubkey: author!, d: d.join(':') }
+}
+
+/**
+ * The change a new value of `field` follows (SPEC §6.13): the field's current change, or the file's first record
+ * when it never changed, read now by the open read without the text. Undefined when the file cannot be read.
+ */
+async function currentPrev(query: QueryFn, pointer: { kind: number; pubkey: string; d: string }, field: string): Promise<string | undefined> {
+  const opened = await openFile(query, pointer, { text: false }).catch(() => undefined)
+  return opened ? (opened.fields[field]?.id ?? opened.root.id) : undefined
 }
 
 /** {@link folderDeletableOf} as the viewer — whether Delete may be offered (FOL-9). */
@@ -1206,7 +1266,7 @@ export async function moveFileAsViewer(
   const lists = (folder: FolderRef) => {
     const listing = listings.get(folder.id) ?? []
     return (
-      (!!file.address && !!folder.addresses?.includes(file.address)) ||
+      (!!file.address && listsFile(folder, file.address)) ||
       listing.some((listed) => listed.ref === file.ref || (!!file.address && listed.address === file.address)) ||
       listedBeneath(listing, file).length > 0
     )
@@ -1221,8 +1281,6 @@ export async function moveFileAsViewer(
     to,
     listings,
     ...(keepSpace ? { keepSpace } : {}),
-    // A moved project is named by its id once the relay keeps projects in order (ALO-6, SPEC §3.3).
-    ...(await inOrderOption()),
   })
   if (!plan.ok) {
     return {
@@ -1320,37 +1378,42 @@ export async function resolveFolderContentsAsViewer(
     return { ...contents, files: contents.files.filter(live).map((file) => drawOnly(file)!) }
   }
   const query = read ?? folderLoadAsViewer(relayUrl, token, source)
-  // Once switched, each project by the relay's list read: its current fields, not its history (ALO-6).
+  // Each file by the relay's list read: its current fields, not its history (ALO-6).
   // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-its-fields-each-kept-in-order-by-the-relay.md
-  const { listRead } = await listReadOption()
-  const contents = await resolveFolderContents(folder, query, cachedPeople(query), manifests, listRead ? { ...options, listRead } : options)
+  const contents = await resolveFolderContents(folder, query, cachedPeople(query), manifests, options)
   return contents.files.every(live) ? contents : { ...contents, files: contents.files.filter(live) }
 }
 
 /**
- * Every deleted project the viewer can see, newest deleted first, each with its team, who deleted it and when (SPEC
- * §6.5, ALO-6; Miky, 6 Nov): Archive's Deleted tab, one list across teams. Projects are stored workspace-wide (§3.1),
- * so two reads find them all, whatever the number of teams: every project's first record, and the relay's list read,
- * which leaves a deleted one out (§6.13). Only the projects the second misses are read whole, and kept when their
- * `deleted` folds to set — a project whose changes this reader cannot read is missed too, and is not deleted.
+ * Every deleted project and issue the viewer can see, newest deleted first, each with its team, who deleted it and
+ * when (SPEC §6.5, ALO-6, ISS-6; Miky, 6 Nov): Archive's Deleted tab, one list across teams. Both are stored
+ * workspace-wide (§3.1), so two reads find them all, whatever the number of teams: every first record, and the relay's
+ * list read, which leaves a deleted one out (§6.13). Only the files the second misses are read whole, and kept when
+ * their `deleted` folds to set — a file whose changes this reader cannot read is missed too, and is not deleted.
  * Measured on production, 6 Nov, as QA-1: 160 projects, 214 KB + 403 KB, then 22 read whole for 147 KB; ~3 s.
  *
- * `null` where the relay has no list read: there, finding them means reading every project's whole history.
+ * Issues, many times more, are found as Ship finds them (SPEC §6.5, "Finding a team's deleted files"): the times read
+ * of issues, page by page, then only the issues a row says had their `deleted` field changed are read whole. Their
+ * list read would cost every issue's current changes, about 5 MB as Miky on 19 Nov (ISS-6). Where the relay has no
+ * times read, no issue is listed here.
+ *
+ * Topics and pages are found with the issues, in the same times read: each is deleted by the same field. One deleted
+ * for good before every relay kept them in order (a NIP-09 delete) has no `deleted` change, and is offered nowhere.
  *
  * **Throws {@link RelayReadError} when a read failed.**
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-its-fields-each-kept-in-order-by-the-relay.md
  */
-export async function deletedProjectsAsViewer(relayUrl: string, token: StoredToken): Promise<ForeignObject[] | null> {
-  if (!(await listReadOffered())) return null
+export async function deletedProjectsAsViewer(relayUrl: string, token: StoredToken): Promise<ForeignObject[]> {
   const query = folderLoadAsViewer(relayUrl, token, 'relay')
-  const [roots, listed] = await Promise.all([
+  const [roots, listed, issues] = await Promise.all([
     query([{ kinds: [PROJECT_KIND] }]),
     query([{ fields: 'newest', kinds: [PROJECT_KIND] }]),
+    deletedFileCandidates(relayUrl, token),
   ])
   const addressOf = (e: { kind: number; pubkey: string; tags: string[][] }) =>
     `${e.kind}:${e.pubkey}:${e.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`
   const live = new Set(listed.filter((e) => e.kind === PROJECT_KIND).map(addressOf))
-  const missed = [...new Set(roots.filter((e) => e.kind === PROJECT_KIND).map(addressOf))].filter((address) => !live.has(address))
+  const missed = [...new Set(roots.filter((e) => e.kind === PROJECT_KIND).map(addressOf)), ...issues].filter((address) => !live.has(address))
   if (!missed.length) return []
   const objects = await resolveForeignObjects(missed, query, cachedPeople(query), manifests)
   return missed
@@ -1361,9 +1424,39 @@ export async function deletedProjectsAsViewer(relayUrl: string, token: StoredTok
     .sort((a, b) => b.deleted!.at - a.deleted!.at)
 }
 
+/** A page of the times read: the relay answers at most this many rows, and the next page starts at the oldest one. */
+const TIMES_PAGE = 500
+
+/**
+ * The addresses of the issues whose `deleted` field anyone ever changed, from the times read of every issue the viewer
+ * can read, page by page until its cursor stops (SPEC §6.5, §6.13), as Ship's `deletedIssueEvents` finds them. A
+ * restored issue is among them: reading it whole says it is not deleted. Topics and pages with them (ALL-5): deleted
+ * by the same field, and found the same way.
+ */
+async function deletedFileCandidates(relayUrl: string, token: StoredToken): Promise<string[]> {
+  const kinds = [ISSUE_KIND, TOPIC_KIND, DOCUMENT_KIND]
+  const named = new Set<string>()
+  let until: number | undefined
+  for (;;) {
+    const page = await waitingOut(() =>
+      queryRelayTimes(
+        relayUrl,
+        [{ fields: 'times', kinds, limit: TIMES_PAGE, ...(until !== undefined ? { until } : {}) }],
+        token.accessToken,
+        token.pubkey,
+      ),
+    )
+    for (const row of page) if (row.changes.some((change) => change.fields.includes(DELETED_FIELD))) named.add(row.a)
+    const oldest = Math.min(...page.map((row) => row.created_at))
+    if (page.length === 0 || oldest === until) break
+    until = oldest
+  }
+  return [...named]
+}
+
 /**
  * Not deleted (SPEC §6.5): a deleted file stays listed in its Folder, and every reader hides it from lists and search
- * — the list read leaves it out, and with the switch off it is folded with `deleted` set, so it is left out here. A
+ * — the list read leaves it out, and a file read by its changes is folded with `deleted` set, so it is left out here. A
  * link or a card to it still opens, and says who deleted it.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-its-fields-each-kept-in-order-by-the-relay.md
  */
@@ -1549,15 +1642,14 @@ export async function listFoldersAsViewer(
 ): Promise<FolderSummary[]> {
   // From the copy, it throws when the copy has not seen the listing's reads (PEE-4).
   if (source === 'copy') return listFolders(copyQuery(relayUrl, token))
-  // Once switched, the projects it names by the relay's list read (ALO-6).
-  const { listRead } = await listReadOption()
+  // The projects it names by the relay's list read (ALO-6).
   /*
     The navigation's own listing (no load given) is the first thing every screen draws, Teams' text waits on it, and
     its first reads are a REQ each: the first-page lane, rather than behind a second's twelve frames of other reads
     (ALO-14: they went out 1.0–1.4 s after they were asked). Its wider reads take a slot (`firstReadQuery`).
   */
   const query = read ?? (source === 'relay' ? createLoadQuery(firstReadQuery(relayUrl, token)) : folderLoadAsViewer(relayUrl, token, source))
-  return listRead ? listFolders(query, { listRead }) : listFolders(query)
+  return listFolders(query)
 }
 
 /**
@@ -1567,6 +1659,9 @@ export async function listFoldersAsViewer(
  * names a file *inside* that Folder rather than the Folder itself: the page
  * lands on the Folder and opens that file's conversation beside it.
  */
+/** The file kinds `FilePage` draws, which a reference opens on: a topic, a page, a project and an issue. */
+const PEEK_DRAWS: readonly number[] = [KIND_BARE_FILE, 30842, 30850, 30851]
+
 export type ReferencePlace = {
   folder: string
   file?: string
@@ -1613,7 +1708,11 @@ export type ReferencePlace = {
  *   trio — and the thread it is in is `rootOf`, so the place is the file with
  *   that thread open and the comment to land on.
  *
- * Returns null for anything else — a Ship project's `naddr` is a perfectly good
+ * A page, a project and an issue open the same way as a bare file (LIN-3):
+ * `FilePage` draws them too.
+ *
+ * Returns null for anything else — a named file, which Peek's file view does
+ * not draw, or another app's object that is not a file: a perfectly good
  * reference that Peek has nowhere to open, and saying so beats redirecting
  * somewhere arbitrary.
  */
@@ -1635,9 +1734,16 @@ export async function placeForReferenceAsViewer(
     if (pointer.kind === KIND_TOPIC) {
       return pointer.identifier ? { folder: pointer.identifier } : null
     }
-    if (pointer.kind === KIND_BARE_FILE && pointer.identifier) {
+    /*
+      Every file Peek draws, not only a bare one (LIN-3): a page, a project and
+      an issue have their page in Peek too (`FilePage`, at their word's link),
+      and before the manifests are read their link is `/o/<naddr>` (SPEC §7.7
+      rule 3). A named file (30852) Peek's file view does not draw, so it stays
+      "nothing Peek can open" rather than a page that cannot read it.
+    */
+    if (PEEK_DRAWS.includes(pointer.kind) && pointer.identifier) {
       const [file] = await viewerQuery(relayUrl, token)([
-        { kinds: [KIND_BARE_FILE], authors: [pointer.pubkey], '#d': [pointer.identifier], limit: 1 },
+        { kinds: [pointer.kind], authors: [pointer.pubkey], '#d': [pointer.identifier], limit: 1 },
       ])
       const folder = file ? folderOf(file) : null
       return folder ? { folder, file: pointerToAddress(pointer) } : null
@@ -1896,8 +2002,6 @@ export async function buildCommentAsViewer(
     replyTo: args.replyTo,
     pubkey: token.pubkey,
     createdAtMs: Date.now(),
-    // A project kept in order is named by its id as well (SPEC §6.4).
-    ...(await inOrderOption()),
   })
   if (typeof built === 'string') return { ok: false, reason: built }
   return { ok: true, event: transform(built[0]) }
@@ -1972,16 +2076,12 @@ export async function applyActionAsViewer(
      */
     declaredBy?: string
     /**
-     * The change this one follows, as the caller read the file (`prevOf`), for a project read by its fields whose
-     * open read no longer answers it — a deleted one, restored from its card (ALO-6). A fresh read wins when there
-     * is one; with the switch off it is never sent.
+     * The change this one follows, as the caller read the file (`prevOf`), for a file whose open read no longer
+     * answers it — a deleted one, restored from its card (ALO-6). A fresh read wins when there is one.
      */
     prev?: string
-    /**
-     * For a project's text: the text the caller loaded and edited from. Used only when the change is written again
-     * after the relay switched (ALO-8), so words saved since are merged onto, never written over.
-     */
-    base?: WriteChangeArgs['base']
+    /** A Restore (ALL-5): a Delete declared as a `kind:5` is then written as the `deleted` change set back to empty. */
+    restores?: true
   },
   relayUrl: string,
   token: StoredToken,
@@ -1998,8 +2098,6 @@ export async function applyActionAsViewer(
    * A reply's parent is not this seam's: that is `replyTo`.
    */
   transform?: (event: UnsignedActionEvent) => UnsignedActionEvent,
-  /** Set on the one write again after the relay's switch refusal (ALO-8), so it is never tried a third time. */
-  afterSwitch = false,
 ): Promise<
   ActResult & {
     created?: string
@@ -2008,6 +2106,10 @@ export async function applyActionAsViewer(
     listed?: true
     /** The root was accepted and a Folder command after it was refused — the relay's words. */
     incomplete?: string
+    /** A new issue was made and its text, the change after its first record, did not land (ISS-6). */
+    textNotSaved?: true
+    /** A Delete declared as a `kind:5` was written as the file's `deleted` change (ALL-5): nothing is to be unlisted. */
+    marked?: true
   }
 > {
   let pointer
@@ -2036,20 +2138,30 @@ export async function applyActionAsViewer(
     )
   }
 
-  const declared = resolved.manifest.actions?.find((action) => action.id === args.actionId)
+  const found = resolved.manifest.actions?.find((action) => action.id === args.actionId)
   /*
-    A change to a project read by its fields (ALO-6, SPEC §6.2): written after
-    the change it follows, through interop's `writeChange`. The relay's open
-    read answers the first record and each field's current change in one go, so
-    it stands in for the root read below and hands over the `prev` too.
+    A Delete declared as a `kind:5` on a file (SPEC §7.3, §6.5): the relay refuses the `kind:5` on every file, and the
+    delete is the file's `deleted` change, `true` to delete and empty to restore, after the change it follows. Read
+    here as that change, so it is written like any other field: nothing is taken off a team's list, and Restore brings
+    back exactly what was there.
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-file-type-is-kept-in-order-and-a-delete-only-marks-the-file.md
+  */
+  const marks = found?.emits.kind === KIND.DELETION && typeof args.value === 'string' && FILE_KINDS.includes(pointer.kind)
+  const declared = found && marks ? { ...found, emits: { kind: KIND_CHANGE, field: DELETED_FIELD }, input: { type: 'string' as const } } : found
+  const manifest =
+    found && marks ? { ...resolved.manifest, actions: (resolved.manifest.actions ?? []).map((action) => (action === found ? declared! : action)) } : resolved.manifest
+  /*
+    A change to a file (SPEC §6.2, §6.13): written after the change it follows, through interop's `writeChange`. The
+    relay's open read answers the first record and each field's current change in one go, so it stands in for the
+    root read below and hands over the `prev` too.
     why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-its-fields-each-kept-in-order-by-the-relay.md
   */
   const changedField =
     declared?.emits.field && declared.emits.kind !== KIND.DELETION && typeof args.value === 'string' ? declared.emits.field : undefined
-  const fields = changedField && pointer.kind === PROJECT_KIND ? await projectFields() : undefined
+  const inOrderWrite = !!changedField && FILE_KINDS.includes(pointer.kind)
   const open = async (field: string) =>
-    openFile(query, { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: field === TEXT_FIELD && !!fields?.text })
-  const opened = fields && changedField ? await open(changedField).catch(() => undefined) : undefined
+    openFile(query, { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: field === TEXT_FIELD })
+  const opened = inOrderWrite && changedField ? await open(changedField).catch(() => undefined) : undefined
 
   // The Folder has to come off the object itself: it is required on the event
   // about to be published, and asking the user for it would be absurd.
@@ -2086,7 +2198,11 @@ export async function applyActionAsViewer(
   const me = (v: string) => (v === '@me' ? token.pubkey : v)
   const value =
     typeof args.value === 'string'
-      ? me(args.value)
+      ? // A Delete read as the `deleted` change deletes whatever its caller passed: a confirm carries no value, and
+        // the empty one would be a restore. Only a Restore writes the empty value.
+        marks && !args.restores
+        ? 'true'
+        : me(args.value)
       : Object.fromEntries(Object.entries(args.value).map(([k, v]) => [k, me(v)]))
 
   /*
@@ -2148,14 +2264,10 @@ export async function applyActionAsViewer(
     }
   }
 
-  /*
-    The types the relay keeps in order (NIP-11): a comment, a Folder command
-    and a reference to a project then name it by its id as well (SPEC §6.4).
-    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-named-by-its-id-in-a-capital-and-small-tag.md
-  */
-  const inOrder = await inOrderTypes()
+  // A comment, a Folder command and a reference to a file name it by its id as well (SPEC §6.4): interop's builders do.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-named-by-its-id-in-a-capital-and-small-tag.md
   const common = {
-    manifest: resolved.manifest,
+    manifest,
     kind: pointer.kind,
     address,
     objectAuthor: pointer.pubkey,
@@ -2165,11 +2277,10 @@ export async function applyActionAsViewer(
     replyTo: args.replyTo,
     ...(args.note ? { note: args.note } : {}),
     pubkey: token.pubkey,
-    ...(inOrder.length > 0 ? { inOrder } : {}),
     ...listing,
   }
 
-  if (fields && changedField && typeof value === 'string') {
+  if (inOrderWrite && changedField && typeof value === 'string') {
     // The field's current change as the relay just answered it, else the record's id for its first change; for a
     // project the open read no longer answers (a deleted one), the change its card was read with.
     const prev = opened
@@ -2180,13 +2291,12 @@ export async function applyActionAsViewer(
           (file) => (file && !file.unreachable ? prevOf(file, changedField) : undefined),
           () => undefined,
         )))
-    if (!prev) return fail('That project could not be read just now, so nothing was changed. Reload and try again.')
+    if (!prev) return fail(`That ${FILE_NOUN[pointer.kind] ?? 'file'} could not be read just now, so nothing was changed. Reload and try again.`)
     const written = await writeChange({
       field: changedField,
       value,
       ...(args.contentFormat ? { format: args.contentFormat } : {}),
       prev,
-      ...(afterSwitch && args.base ? { base: args.base } : {}),
       // The manifest decides the change's shape: `buildActionEvents` bound to this action, the same tags each try.
       build: (input) => {
         const one = buildActionEvents({ ...common, value: input.value, contentFormat: input.format ?? args.contentFormat, prev: input.prev, createdAtMs: input.createdAtMs })
@@ -2198,11 +2308,115 @@ export async function applyActionAsViewer(
       query,
       current: async (field) => (await open(field))?.fields[field]?.event,
     })
-    if (written.ok) return { ok: true, id: written.id }
+    if (written.ok) return { ok: true, id: written.id, ...(marks ? { marked: true as const } : {}) }
     // Said of the field changed: a crossed title or status is not "this text".
     const what = changedField === TEXT_FIELD ? 'this text' : 'this'
     if (!('refused' in written)) return fail(`Someone changed ${what} at the same time. Reload and try again.`)
-    return fail(isSwitchRefusal(written.refused) ? NOT_SAVED_RELOAD : written.refused)
+    return fail(written.refused)
+  }
+
+  /*
+    A new issue (ISS-6, SPEC §6.1): its first record carries no text, and the text it was filed with is its first
+    change, after the record — interop's `createFile`. A text that did not land leaves the issue made and says so,
+    never "created" with its words lost.
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-new-files-text-is-its-first-change.md
+  */
+  /*
+    A new project is the same (KIN-11): the relay refuses a project's first record carrying text
+    (`text-is-a-change`), so a description typed into New project goes out as its first change too, and the
+    team listing follows once the project exists.
+  */
+  /*
+    And a Leaf document made from ⌘K (KIN-9): its text, the ⌘K answer, is its first change too, by Leaf's declared
+    `describe`.
+  */
+  const fileKind = declared?.emits.kind
+  if ((fileKind === ISSUE_KIND || fileKind === PROJECT_KIND || fileKind === DOCUMENT_KIND) && typeof value !== 'string' && newId) {
+    const noun = fileKind === ISSUE_KIND ? 'an issue' : fileKind === PROJECT_KIND ? 'a project' : 'a document'
+    const { [TEXT_FIELD]: text = '', ...rest } = value
+    const first = buildActionEvents({ ...common, value: rest, createdAtMs: Date.now() })
+    if (typeof first === 'string') return fail(first)
+    const [root, ...commands] = first
+    const file = { kind: fileKind, pubkey: token.pubkey, d: newId }
+    const textOf = (manifest: typeof resolved.manifest) =>
+      manifest.actions?.find(
+        (candidate) =>
+          candidate.emits.field === TEXT_FIELD &&
+          // Only a file change (`kind:1851`): Peek signs nothing else as a new file's text, whatever a listing names.
+          candidate.emits.kind === KIND_CHANGE &&
+          [candidate.appliesTo].flat().includes(String(fileKind)),
+      )
+    // A creation borrowed on a team (New project) comes with only itself (interop's resolveActingManifest), so its
+    // text action is read from its app's whole manifest, and only from the same app that offered the creation.
+    let textManifest = resolved.manifest
+    let textAction = textOf(textManifest)
+    if (text && !textAction) {
+      const owner = await resolveManifest({ kind: fileKind, pubkey: token.pubkey, identifier: newId, relays: [] }, query, manifests).catch(() => null)
+      if (owner && owner.address === resolved.address) {
+        textManifest = owner.manifest
+        textAction = textOf(textManifest)
+      }
+    }
+    if (text && !textAction) {
+      // A newer manifest by another key for this kind is not the one that offered the creation: read that one by its
+      // address instead, so a planted manifest cannot stop every document with text (KIN-9).
+      const [, author, d] = resolved.address.split(':')
+      const events = await query([{ kinds: [31990], authors: [author], '#d': [d] }]).catch(() => [])
+      const newest = events.filter((e) => e.pubkey === author).sort((a, b) => b.created_at - a.created_at)[0]
+      try {
+        const whole = newest ? (JSON.parse(newest.content) as typeof resolved.manifest) : null
+        if (whole) {
+          textManifest = whole
+          textAction = textOf(whole)
+        }
+      } catch {
+        // Not a manifest: no text action, said below.
+      }
+    }
+    if (text && !textAction)
+      return fail(
+        fileKind === DOCUMENT_KIND
+          ? 'Leaf can’t take this text from Peek yet, so the document wasn’t made. Make it without the text, then paste the text in Leaf.'
+          : `Its app does not take ${noun}’s description from Peek yet, so nothing was created.`,
+      )
+    const made = await createFile({
+      root: transform ? transform(root) : root,
+      ...(text ? { text: { value: text, ...(args.contentFormat ? { format: args.contentFormat } : {}) } } : {}),
+      build: (input) => {
+        const one = buildActionEvents({
+          ...common,
+          manifest: textManifest,
+          kind: fileKind,
+          address: `${fileKind}:${token.pubkey}:${newId}`,
+          objectAuthor: token.pubkey,
+          actionId: textAction!.id,
+          newId: undefined,
+          folderHasState: undefined,
+          value: input.value,
+          contentFormat: input.format,
+          prev: input.prev,
+          createdAtMs: input.createdAtMs,
+        })
+        if (typeof one === 'string') return one
+        // Built by the action's id, so the event is checked too: a listing naming two actions by one id never makes
+        // Peek sign another kind than the text action found.
+        return one[0].kind === KIND_CHANGE ? one[0] : `Its app does not take ${noun}’s description from Peek yet.`
+      },
+      sign: (event) => signViaEstivaId(event, token.accessToken, token.pubkey),
+      publish: (event) => publishSigned(relayUrl, event, token.accessToken, token.pubkey),
+      query,
+      current: async (field) => (await openFile(query, file, { text: field === TEXT_FIELD }).catch(() => undefined))?.fields[field]?.event,
+    })
+    if (!made.ok && !made.created) return fail(made.refused)
+    // The team commands in order once the file exists, stopping at the first refusal: only its listing is behind.
+    let incomplete: string | undefined
+    if (commands.length > 0) {
+      const followed = await publishInOrder(commands, relayUrl, token)
+      if (!followed.ok) incomplete = followed.reason ?? 'The relay refused the team command.'
+    }
+    const listed = isListed ? { listed: true as const, ...(incomplete ? { incomplete } : {}) } : {}
+    // The file exists: it is reported as made, so its reference is placed and no second one is filed by a retry.
+    return { ok: true, id: made.root.id, created: made.address, ...listed, ...(made.ok ? {} : { textNotSaved: true }) }
   }
 
   const built = buildActionEvents({ ...common, value, contentFormat: args.contentFormat, createdAtMs: Date.now() })
@@ -2215,21 +2429,7 @@ export async function applyActionAsViewer(
     token.pubkey,
   )
   const result = await publishSigned(relayUrl, signed, token.accessToken, token.pubkey)
-  if (!result.ok) {
-    /*
-      The relay switched since this tab read its NIP-11 and now keeps projects in order (ALO-8): read it again, and
-      write the change again once through the switched path above, after each field's current change. The person
-      sees nothing. A text is written again only with the text it was edited from (`base`), so words saved since are
-      merged, never written over. A second refusal, or a relay still not switched, asks for a reload in Peek's words.
-      why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-its-fields-each-kept-in-order-by-the-relay.md
-    */
-    const switching = !!changedField && pointer.kind === PROJECT_KIND && isSwitchRefusal(result.reason)
-    if (switching && !afterSwitch && (changedField !== TEXT_FIELD || args.base)) {
-      forgetProjectFields()
-      if (await projectFields()) return applyActionAsViewer(args, relayUrl, token, transform, true)
-    }
-    return fail(switching ? NOT_SAVED_RELOAD : (result.reason ?? 'The relay rejected the change.'))
-  }
+  if (!result.ok) return fail(result.reason ?? 'The relay rejected the change.')
 
   /*
     The Folder commands, in order, stopping at the first refusal (SPEC §7.3).
@@ -2366,6 +2566,8 @@ export async function deleteFileAsViewer(
   }
   const deleted = await applyActionAsViewer({ naddr: args.naddr, actionId: args.actionId, value: '' }, relayUrl, token)
   if (!deleted.ok) return { ok: false, reason: deleted.reason ?? 'The relay refused to delete the topic.' }
+  // The relay keeps this file in order and refused the `kind:5`: it was marked deleted, and stays on its team's list.
+  if (deleted.marked) return { ok: true }
   /*
     A deletion its owner declared `listed` — Ship's `delete-project` (MAN-4) —
     has been unlisted already, from every Folder whose state names it rather
@@ -2379,7 +2581,7 @@ export async function deleteFileAsViewer(
       : { ok: true }
   }
   const removed = await publishInOrder(
-    planUnlistFile(token.pubkey, Date.now(), { folder: args.folder, address: args.address, hasState: args.hasState, ...(await inOrderOption()) }),
+    planUnlistFile(token.pubkey, Date.now(), { folder: args.folder, address: args.address, hasState: args.hasState }),
     relayUrl,
     token,
   )
@@ -2392,11 +2594,11 @@ export async function deleteFileAsViewer(
   return { ok: true }
 }
 
-/** interop's `inOrder`, only when the relay keeps a type in order: absent otherwise, as before. */
-async function inOrderOption(): Promise<{ inOrder?: readonly string[] }> {
-  const inOrder = await inOrderTypes()
-  return inOrder.length > 0 ? { inOrder } : {}
-}
+/** A `kind:1851`: a change to one of a file's fields (SPEC §6.7). */
+const KIND_CHANGE = 1851
+
+/** What Peek calls a file of each base kind when it could not be read. */
+const FILE_NOUN: Record<number, string> = { [PROJECT_KIND]: 'project', [ISSUE_KIND]: 'issue', [TOPIC_KIND]: 'topic', [DOCUMENT_KIND]: 'page' }
 
 /**
  * The field the declared action sets, undefined for one that sets none (a `kind:5`, a comment), or `null` when the
@@ -2412,7 +2614,11 @@ async function declaredFieldOf(naddr: string, actionId: string, relayUrl: string
   const resolved = await resolveActingManifest(pointer, undefined, viewerQuery(relayUrl, token), manifests).catch(() => null)
   if (!resolved) return null
   const declared = resolved.manifest.actions?.find((action) => action.id === actionId)
-  return declared && declared.emits.kind !== KIND.DELETION ? declared.emits.field : undefined
+  if (!declared) return undefined
+  // An older listing's `kind:5` Delete is the `deleted` change on every file (SPEC §6.5); on anything else it is still
+  // the `kind:5`, unlisted after it.
+  if (declared.emits.kind === KIND.DELETION) return FILE_KINDS.includes(pointer.kind) ? DELETED_FIELD : undefined
+  return declared.emits.field
 }
 
 /**
@@ -2426,7 +2632,7 @@ export async function restoreFileAsViewer(
   token: StoredToken,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const result = await applyActionAsViewer(
-    { naddr: args.naddr, actionId: args.actionId, value: '', ...(args.prev ? { prev: args.prev } : {}) },
+    { naddr: args.naddr, actionId: args.actionId, value: '', restores: true, ...(args.prev ? { prev: args.prev } : {}) },
     relayUrl,
     token,
   )

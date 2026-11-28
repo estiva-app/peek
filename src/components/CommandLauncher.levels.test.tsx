@@ -102,15 +102,21 @@ beforeEach(() => {
 })
 
 describe('the first level, by what was typed', () => {
-  it('puts Ask, Draft and Make first for a sentence, and last for a word (C2)', async () => {
+  it('lists results with no Ask group for one word or two, and the suggested actions in their place from the third (a77dd5e3)', async () => {
     open(inThread)
     await enter(field(),'designer')
-    await waitFor(() => expect(groupNames().at(-1)).toBe('Ask'))
-    expect(groupNames()[0]).toBe('People')
+    await waitFor(() => expect(groupNames()[0]).toBe('People'))
+    expect(groupNames()).not.toContain('Ask')
 
     await userEvent.clear(field())
     await enter(field(),'product designer')
-    await waitFor(() => expect(groupNames()[0]).toBe('Ask'))
+    await waitFor(() => expect(groupNames()[0]).toBe('People'))
+    expect(groupNames()).not.toContain('Ask')
+
+    await userEvent.clear(field())
+    await enter(field(),'product designer alice')
+    await waitFor(() => expect(groupNames()).toContain('Suggested'))
+    expect(groupNames()).not.toContain('People')
   })
 
   it('puts an app whose name starts with the text first (R6)', async () => {
@@ -211,7 +217,7 @@ describe('recents (C3)', () => {
     })
 
     it('is left out when its page is the one you are on', async () => {
-      open({}, {}, `/topic/${FILE}`)
+      open({}, {}, '/topic/fol-15-test-topic-2-0f7d2c1e-2b0a-4a25-9a2a-1a2b3c4d5e6f')
       const recent = await screen.findByRole('group', { name: 'Recent' })
       await waitFor(() => expect(recent).toHaveTextContent('Amie Miles'))
       expect(recent).not.toHaveTextContent('FOL-15 test topic 2')

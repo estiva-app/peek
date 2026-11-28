@@ -47,6 +47,7 @@ import {
   parsePublishResponse,
   parseQueryResponse,
   RELAY_BUSY_MESSAGE,
+  refusalCodeOf,
   retryAfterMsOf,
   retryWhileBusy,
   timesOf,
@@ -54,7 +55,9 @@ import {
   type RelayAnswer,
 } from '@estiva-app/protocol'
 import type { ReadLane } from '@estiva-app/platform'
-import type { PublishResult, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
+import { recordReadAnswered, recordReadFailure } from './freshness'
+import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
+import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 
 /**
  * The pacer's lanes, and `first`: a file's first page while the person waits on
@@ -64,9 +67,12 @@ import type { PublishResult, SignedEvent, UnsignedEvent } from '@estiva-app/prot
 export type QueryLane = ReadLane | 'first'
 import { signViaEstivaId as signViaPackage } from '@estiva-app/identity'
 import { ESTIVA_ID_ORIGIN } from '@/auth/estivaId'
+import { heardRefusal } from '@/lib/failureReports'
+import { heardFailure } from '@/lib/heardFailures'
 import { relayBudget } from './relayBudget'
 import { RelayReadError } from './relayRead'
-import { keepRelayAnswer } from './deviceCopy'
+import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
+import { catchUpFromCopy } from './catchUpFromCopy'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
 /**
@@ -146,15 +152,33 @@ async function bridgePostOnce(
     token,
     pubkey,
   )
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: authorizationHeaderFor(auth) },
-    body,
-  })
+  // A read the relay takes and never answers ends here, rather than waiting for good (5cd7579f). Only a read: a
+  // publish that hangs is its own question. Timed per attempt, from when it is sent, so the waits for the allowance
+  // and a busy retry are not counted, and only to the headers, so a big answer that has started is not cut.
+  const read = path !== '/events'
+  const abort = read ? new AbortController() : null
+  const timer = abort ? setTimeout(() => abort.abort(), READ_ANSWER_TIMEOUT_MS) : null
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: authorizationHeaderFor(auth) },
+      body,
+      ...(abort ? { signal: abort.signal } : {}),
+    })
+  } catch (error) {
+    if (!abort?.signal.aborted) throw error
+    recordReadFailure('silent')
+    throw new RelayReadError(`${NO_ANSWER} the relay took the read and did not answer in ${READ_ANSWER_TIMEOUT_MS / 1000}s`)
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
   const text = await res.text()
   // Counted once the relay has answered, so the answer says whether this one
   // was refused, and why (PER-8, `window.__relayReads()`).
   const refusal = refusalOf(res.status, text)
+  // Any answer ends a silent relay; only a read that brought data is a sync (5cd7579f).
+  recordReadAnswered(read && res.ok && !refusal)
   recordRelayRequest(path, payload, refusal)
   // Every quota refusal passes here, so this is where the tab learns the pause
   // the refresh triggers and `withRateLimitRetry` honour (PER-13). No reader
@@ -178,8 +202,19 @@ export async function publishSigned(
   pubkey?: string,
 ): Promise<PublishResult> {
   const { status, text } = await bridgePost(relayUrl, '/events', event, token, pubkey)
-  if (isRelayBusyResponse(status, text)) return { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status }
-  return parsePublishResponse(status, text)
+  const result = isRelayBusyResponse(status, text)
+    ? { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status }
+    : parsePublishResponse(status, text)
+  // Every refused write is reported by its reason code, busy answers included, never the relay's sentence (PROD-5).
+  // Reading the code is inside the guard too: a malformed answer never turns a refusal into a thrown write.
+  if (!result.ok) {
+    try {
+      heardRefusal(refusalCodeOf(result))
+    } catch {
+      /* the publish answer stands */
+    }
+  }
+  return result
 }
 
 /**
@@ -209,22 +244,56 @@ export async function queryRelay(
   const click = asked !== 'ahead'
   if (click) clickReads.open += 1
   let answer: { ok: boolean; events: SignedEvent[]; reason?: string } | null
-  try {
-    answer = socketReader ? await socketReader(relayUrl, filters, pubkey, { lane: asked }) : null
-    if (!answer) {
+  let kept = false
+  const ask = async (asking: Record<string, unknown>[]) => {
+    let answered = socketReader ? await socketReader(relayUrl, asking, pubkey, { lane: asked }) : null
+    // Answered over the socket: that ends a silent relay as an HTTP answer does (5cd7579f).
+    if (answered) recordReadAnswered(answered.ok)
+    if (!answered) {
       const release = asked === 'ahead' ? await aheadPost(() => laneNow() !== 'ahead') : null
       try {
         // An ahead read asks once: it holds the one ahead slot while it waits, and a busy relay is the moment
         // to leave it alone, not to keep it for seconds of quiet retries. A read the person has joined is theirs.
         const post = laneNow() === 'ahead' ? bridgePostOnce : bridgePost
-        const { status, text } = await post(relayUrl, '/query', filters, token, pubkey)
-        answer = isRelayBusyResponse(status, text)
+        const { status, text } = await post(relayUrl, '/query', asking, token, pubkey)
+        answered = isRelayBusyResponse(status, text)
           ? { ok: false, events: [], reason: RELAY_BUSY_MESSAGE }
           : parseQueryResponse(status, text)
       } finally {
         release?.()
       }
     }
+    return answered
+  }
+  try {
+    // A question the copy already holds is brought up to date with NIP-77, fetching only what changed (THE-6).
+    // A first read too (the Desk's teams, rosters and team listing, a file's first page): the screen draws it from the
+    // copy while the catch-up runs, and a question the copy does not hold is asked as before, past the pacer (10912967).
+    // Only on a copy a visit before left: on the open that first fills it, a first read is asked as before.
+    const reader = socketReader
+    // A reader that cannot compare now (paused for quota longer than a catch-up waits, another person's socket) asks
+    // as before: falling back through the catch-up would send a pack's whole union over HTTP just when the relay said
+    // to back off. A short pause is waited out by the catch-up itself (THE-15).
+    const held =
+      reader?.reconcile && pubkey && (reader.canReconcile?.(relayUrl, pubkey) ?? true)
+        ? await copyToCatchUp(relayUrl, pubkey)
+        : null
+    const copy = held && (asked !== 'first' || copyKeptBeforeOpen()) ? held : null
+    answer =
+      copy && reader?.reconcile && pubkey
+        ? await catchUpFromCopy(copy, filters, {
+            relayUrl,
+            reconcile: (filter, held) => reader.reconcile!(relayUrl, filter, held, pubkey, { lane: laneNow() === 'ahead' ? 'ahead' : 'click' }),
+            ask,
+            keep: (asking, events) => keepRelayAnswer(relayUrl, asking, pubkey, events),
+          })
+        : null
+    if (answer) kept = true
+    else answer = await ask(filters)
+  } catch (error) {
+    // Never answered: Estiva ID would not sign, or the relay was not reached. Said for the failure a screen draws next (34396209).
+    heardFailure(error)
+    throw error
   } finally {
     if (click) {
       clickReads.open -= 1
@@ -232,7 +301,11 @@ export async function queryRelay(
     }
   }
   // Every answer is also the copy a reload draws from, and its correction (PEE-2).
-  if (answer.ok) keepRelayAnswer(relayUrl, filters, pubkey, answer.events)
+  if (answer.ok) {
+    if (!kept) keepRelayAnswer(relayUrl, filters, pubkey, answer.events)
+  }
+  // Why a read failed, for the report of the failure it becomes: the relay's prefix, never its sentence.
+  else heardFailure(answer.reason ?? '')
   return answer
 }
 
@@ -290,6 +363,19 @@ export type SocketReader = ((
 ) => Promise<{ ok: boolean; events: SignedEvent[]; reason?: string } | null>) & {
   /** Move the `ahead` reads still waiting into the click lane (PEE-5): the person just acted. */
   promoteAhead?(): void
+  /**
+   * NIP-77 over the tab's connection (THE-6): what the relay has for `filter` that the copy lacks, and what the copy
+   * holds that the relay no longer returns. Paced as one REQ. Never rejects: `ok: false` means ask plainly.
+   */
+  reconcile?(
+    relayUrl: string,
+    filter: Record<string, unknown>,
+    held: readonly { id: string; created_at: number }[],
+    pubkey: string,
+    options?: { lane?: QueryLane },
+  ): Promise<ReconcileOutcome>
+  /** Whether {@link reconcile} could compare now: not paused, this person's socket, this relay. */
+  canReconcile?(relayUrl: string, pubkey: string): boolean
 }
 
 let socketReader: SocketReader | null = null

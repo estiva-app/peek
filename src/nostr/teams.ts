@@ -19,7 +19,8 @@ import { KIND_BARE_FILE, KIND_FOLDER_STATE, listEntries, planMarkSpace, type Que
 import type { StoredToken } from '@/auth/estivaId'
 import { publishSigned, signViaEstivaId } from './bridge'
 import { decryptBlob, encryptBlob } from './appData'
-import { firstReadQuery, viewerQuery } from './foreign'
+import { copyQuery, firstReadQuery, viewerQuery } from './foreign'
+import { plaintextFromCopy } from './deviceCopy'
 
 /** A team's roster as the relay keeps it: `kind:39002`, relay-signed, `d` the team. */
 export const KIND_ROSTER = 39002
@@ -176,7 +177,7 @@ export function addToTeamAsViewer(team: string, person: string, relayUrl: string
 
 /** Mark a topic one of a team's spaces, or take the mark off: one `kind:1852 add` (§3.3). Only the team's members may. */
 export function markSpaceAsViewer(team: string, address: string, space: boolean, relayUrl: string, token: StoredToken): Promise<TeamWrite> {
-  return publish(planMarkSpace(token.pubkey, Date.now(), { team, address, space }), relayUrl, token, space ? 'It is not a space yet.' : 'It is still a space.')
+  return publish(planMarkSpace(token.pubkey, Date.now(), { team, address, space }), relayUrl, token, space ? 'It is still an initiative.' : 'It is still one of the team’s topics.')
 }
 
 /**
@@ -223,4 +224,14 @@ export function readTeamsListAsViewer(relayUrl: string, token: StoredToken): Pro
  */
 export function readTeamsAsViewer(teams: readonly string[], chats: readonly string[], relayUrl: string, token: StoredToken): Promise<TeamsRead> {
   return readTeams(teams, chats, token.pubkey, firstReadQuery(relayUrl, token), (ciphertext) => decryptBlob(ciphertext, token.accessToken))
+}
+
+/**
+ * {@link readTeams} from the copy on the device, with no round trip: what Teams draws on a reopen while the relay read
+ * catches the copy up (10912967). Throws when the copy has not answered every part of it; `null` when it holds the
+ * viewer's teams list but not its plaintext, which would draw as following nothing.
+ */
+export async function readTeamsFromCopy(teams: readonly string[], chats: readonly string[], relayUrl: string, token: StoredToken): Promise<TeamsRead | null> {
+  const read = await readTeams(teams, chats, token.pubkey, copyQuery(relayUrl, token), async (ciphertext) => plaintextFromCopy(ciphertext))
+  return read.teamsList.state === 'unreachable' ? null : read
 }

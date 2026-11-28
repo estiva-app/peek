@@ -24,6 +24,22 @@ export type OpenWorkItem =
       /** The resolved file, for the unread badge (`useConversationBadges`). */
       object: ForeignObject
     }
+  | {
+      id: string
+      /** A team's chat (Katerina, 16 November, Q-37: Open work learns to hold one). The Desk names it from its team. */
+      kind: 'chat'
+      /** The chat's address, `39000:<pubkey>:<team>`, as Open work holds it. */
+      address: string
+    }
+  | {
+      id: string
+      /**
+       * A file not answered yet, by the copy or the relay: a placeholder row where it will appear, so Open work never
+       * says it is empty while it has entries (Miky, 27 Nov, aec00dfc). Answered as nothing, it draws no row.
+       */
+      kind: 'loading'
+      address: string
+    }
 
 export type UrgentItem =
   | {

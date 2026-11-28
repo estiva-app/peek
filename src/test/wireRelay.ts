@@ -26,6 +26,7 @@
 import { createHash } from 'node:crypto'
 import { vi } from 'vitest'
 import type { SignedEvent } from '@estiva-app/protocol'
+import { listAnswer, relayTimes } from './listRead'
 
 export const RELAY = 'https://relay.test'
 export const ID = 'https://id.estiva.app'
@@ -47,6 +48,8 @@ export interface Refusal {
 export interface WireRelay {
   /** Every event the relay was sent, in order, refused ones included. */
   readonly sent: SignedEvent[]
+  /** Every filter the relay was asked, in order: what a read downloads is asserted here. */
+  readonly asked: Record<string, unknown>[]
   /** Events the relay answers queries from. */
   seed: (...events: SignedEvent[]) => void
   /** Refuse matching events with `200 {accepted:false}`. */
@@ -101,6 +104,7 @@ const json = (status: number, body: unknown) =>
 /** Stub `fetch` and `WebSocket` with a fresh fake; call it in each `beforeEach`, so no stub outlives a test. */
 export function installWireRelay(): WireRelay {
   const sent: SignedEvent[] = []
+  const asked: Filter[] = []
   let held: SignedEvent[] = []
   let refusals: Refusal[] = []
 
@@ -157,8 +161,18 @@ export function installWireRelay(): WireRelay {
       }
       if (path === '/query') {
         const filters = JSON.parse(body) as Filter[]
+        asked.push(...filters)
+        // The times read (SPEC §6.13) answers an object of rows, deleted files included.
+        if (filters.length && filters.every((filter) => filter.fields === 'times')) {
+          return json(200, { times: relayTimes(held, filters, (e, f) => matches(f, e)) })
+        }
         const answer = new Map<string, SignedEvent>()
         for (const filter of filters) {
+          if (filter.fields === 'newest') {
+            // The relay's list and open reads (SPEC §6.13), as every fake relay answers them.
+            for (const event of listAnswer(held, filter, (e, f) => matches(f, e))) answer.set(event.id, event)
+            continue
+          }
           const hits = held.filter((event) => matches(filter, event)).sort((a, b) => b.created_at - a.created_at)
           const limited = typeof filter.limit === 'number' ? hits.slice(0, filter.limit) : hits
           for (const event of limited) answer.set(event.id, event)
@@ -197,12 +211,14 @@ export function installWireRelay(): WireRelay {
 
   return {
     sent,
+    asked,
     seed: (...events) => events.forEach(hold),
     refuse: (rule) => void refusals.push({ ...rule }),
     sentOf: (...kinds) => sent.filter((event) => kinds.includes(event.kind)),
     decrypt,
     reset: () => {
       sent.length = 0
+      asked.length = 0
       held = []
       refusals = []
     },

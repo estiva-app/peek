@@ -27,19 +27,108 @@
   sp.failed = []
   const failedAnswer = (text) => /no community|busy|internal|failed|error:/i.test(text) && !refused(text)
   const relay = (h) => /estiva\.estiva\.app$/.test(h.host)
+  // A query body as each filter's kinds and its other keys, a list key by its count: "1851 #a×412".
+  const shapeOf = (body) => {
+    try {
+      const filters = JSON.parse(body)
+      return (Array.isArray(filters) ? filters : [filters])
+        .map((f) => [(f.kinds ?? []).join(','), ...Object.entries(f).filter(([k]) => k !== 'kinds').map(([k, v]) => (Array.isArray(v) ? `${k}×${v.length}` : `${k}=${v}`))].join(' '))
+        .join(' | ')
+    } catch {
+      return undefined
+    }
+  }
 
+  // Every question over the relay's socket, with what it was answered (desk-reopen, 46c5d0aa): the socket carries most
+  // of a Peek open, and the HTTP counts above miss it. One row per REQ: its filter, the bytes and events that came for
+  // it, and when its EOSE came (`done`); `sp.socket` sums every frame both ways.
+  sp.subs = []
+  sp.socket = { in: 0, out: 0, lastIn: null, times: [] }
+  let sockets = 0
   const NativeWS = window.WebSocket
+  /*
+    The squeeze (app-speed --squeeze, THE-15): the relay's quota is the person's, so another app of theirs (Ship, a
+    second device, the agent acting as them) spends it unseen. `__spSqueezeNow(n)` asks `n` throwaway questions on
+    this document's signed-in relay socket, as such an app would just before the reopen. Their answers never reach
+    the app. What it sent is kept in localStorage, and the next document reports it as `squeeze`, with how long
+    before that document it went out.
+  */
+  try {
+    const before = JSON.parse(localStorage.getItem('sp.squeezed') ?? 'null')
+    if (before) sp.squeeze = { ...before, msBefore: Math.round(sp.origin - before.wallAt) }
+  } catch {}
+  const SQUEEZE_SUB = 'sp-squeeze-'
+  const relaySockets = []
+  window.__spSqueezeNow = (n) => {
+    const socket = relaySockets.filter((s) => s.__spAuthed && s.readyState === NativeWS.OPEN).pop()
+    if (!socket) return 'no signed-in relay socket'
+    const squeeze = { n, sent: 0, answered: 0, refused: 0, wallAt: performance.timeOrigin + performance.now() }
+    socket.__spSqueeze = squeeze
+    for (let i = 0; i < n; i++) {
+      NativeWS.prototype.send.call(socket, JSON.stringify(['REQ', `${SQUEEZE_SUB}${i}`, { kinds: [0], authors: ['0'.repeat(64)], limit: 1 }]))
+      squeeze.sent++
+    }
+    const save = () => localStorage.setItem('sp.squeezed', JSON.stringify(squeeze))
+    save()
+    socket.__spSqueezeSave = save
+    return `sent ${squeeze.sent}`
+  }
+  const squeezed = (text) => typeof text === 'string' && text.startsWith('[') && text.includes(`"${SQUEEZE_SUB}`)
+  const hidden = new WeakMap()
+  const hide = (listener) => {
+    if (!hidden.has(listener)) {
+      hidden.set(listener, function (e) {
+        if (squeezed(e.data)) return
+        return typeof listener === 'function' ? listener.call(this, e) : listener.handleEvent(e)
+      })
+    }
+    return hidden.get(listener)
+  }
   window.WebSocket = class extends NativeWS {
     constructor(...args) {
       super(...args)
       sp.ws.push({ at: now(), dir: 'open', url: String(args[0]).slice(0, 80) })
+      const toRelay = relay(new URL(String(args[0])))
+      this.__spSubs = new Map()
+      this.__spRelay = toRelay
+      this.__spN = ++sockets
+      if (toRelay) relaySockets.push(this)
       let opened = false
       this.addEventListener('open', () => (opened = true))
       this.addEventListener('close', (e) => {
-        if (!opened && relay(new URL(String(args[0])))) sp.failed.push({ at: now(), via: 'ws-upgrade', code: e.code })
+        if (!opened && toRelay) sp.failed.push({ at: now(), via: 'ws-upgrade', code: e.code })
       })
-      this.addEventListener('message', (e) => {
+      // The recorder's own listener sees the squeeze's answers too: past the hiding below.
+      NativeWS.prototype.addEventListener.call(this, 'message', (e) => {
         const text = String(e.data)
+        if (toRelay && squeezed(text)) {
+          const [verb, sub] = JSON.parse(text)
+          const squeeze = this.__spSqueeze
+          if (squeeze && verb === 'EOSE') squeeze.answered++, NativeWS.prototype.send.call(this, JSON.stringify(['CLOSE', sub]))
+          if (squeeze && verb === 'CLOSED' && refused(text)) squeeze.refused++
+          this.__spSqueezeSave?.()
+          return
+        }
+        if (toRelay && this.__spAuth && text.startsWith(`["OK","${this.__spAuth}",true`)) this.__spAuthed = true
+        if (toRelay) {
+          sp.socket.in += text.length
+          sp.socket.lastIn = now()
+          if (window.__spWatch) sp.socket.times.push(sp.socket.lastIn)
+          // ["EVENT","<sub>",…] / ["EOSE","<sub>"] / ["CLOSED","<sub>",…]: the verb and the sub id, without parsing the event.
+          const verb = text.slice(2, text.indexOf('"', 2))
+          const from = text.indexOf('"', text.indexOf(',') + 1)
+          const sub = this.__spSubs.get(text.slice(from + 1, text.indexOf('"', from + 1)))
+          if (sub && verb === 'EVENT') {
+            sub.bytes += text.length
+            sub.events++
+          }
+          // A catch-up's rounds (NIP-77, THE-6): its bytes are the question's; an error ends it.
+          if (sub && (verb === 'NEG-MSG' || verb === 'NEG-ERR')) sub.bytes += text.length
+          if (sub && verb === 'NEG-ERR' && sub.done === null) sub.done = now(), (sub.closed = text.slice(0, 160))
+          if (sub && verb === 'EOSE' && sub.done === null) sub.done = now()
+          // A refused or closed question is over, not answered: the summary counts it as unanswered.
+          if (sub && verb === 'CLOSED' && sub.done === null) sub.done = now(), (sub.closed = text.slice(0, 160))
+        }
         const type = /^\["(\w+)"/.exec(text)?.[1]
         if (type === 'CLOSED' || type === 'NOTICE' || (type === 'OK' && /^\["OK",[^,]+,false/.test(text))) {
           sp.ws.push({ at: now(), dir: 'in', type, body: text.slice(0, 200) })
@@ -48,9 +137,57 @@
         }
       })
     }
+    // The app never sees the squeeze's answers, however it listens.
+    addEventListener(type, listener, options) {
+      return super.addEventListener(type, type === 'message' && this.__spRelay && listener ? hide(listener) : listener, options)
+    }
+    removeEventListener(type, listener, options) {
+      return super.removeEventListener(type, type === 'message' && listener && hidden.has(listener) ? hidden.get(listener) : listener, options)
+    }
+    get onmessage() {
+      return this.__spOnMessage ?? null
+    }
+    set onmessage(listener) {
+      this.__spOnMessage = listener
+      super.onmessage = listener && this.__spRelay ? hide(listener) : listener
+    }
     send(data) {
       const text = String(data)
-      sp.ws.push({ at: now(), dir: 'out', type: /^\["(\w+)"/.exec(text)?.[1] ?? '?', bytes: text.length })
+      // NIP-77's verbs have a hyphen: NEG-OPEN, NEG-MSG, NEG-CLOSE.
+      const type = /^\["([\w-]+)"/.exec(text)?.[1] ?? '?'
+      if (type === 'AUTH' && this.__spRelay) {
+        try {
+          this.__spAuth = JSON.parse(text)[1].id
+        } catch {}
+      }
+      sp.ws.push({ at: now(), dir: 'out', type, bytes: text.length })
+      if (this.__spRelay) {
+        sp.socket.out += text.length
+        if (type === 'REQ' || type === 'NEG-OPEN') {
+          try {
+            const frame = JSON.parse(text)
+            // A NEG-OPEN is one question, the relay meters it as one REQ: its filter, then the client's first message.
+            const filters = JSON.stringify(type === 'REQ' ? frame.slice(2) : [frame[2]])
+            const shape = shapeOf(filters)?.slice(0, 400)
+            const sub = { via: 'ws', socket: this.__spN, sub: frame[1], at: now(), filter: filters.slice(0, 2000), shape: type === 'REQ' ? shape : `NEG ${shape}`, out: text.length, bytes: 0, events: 0, done: null }
+            this.__spSubs.set(frame[1], sub)
+            sp.subs.push(sub)
+          } catch {}
+        }
+        // The client closes a catch-up once it knows the difference: that is its answer.
+        if (type === 'NEG-CLOSE') {
+          try {
+            const sub = this.__spSubs.get(JSON.parse(text)[1])
+            if (sub && sub.done === null) sub.done = now()
+          } catch {}
+        }
+        if (type === 'NEG-MSG') {
+          try {
+            const sub = this.__spSubs.get(JSON.parse(text)[1])
+            if (sub) sub.out += text.length
+          } catch {}
+        }
+      }
       return super.send(data)
     }
   }
@@ -62,6 +199,8 @@
     const entry = { at: now(), method, host: url.host, path: url.pathname }
     // What was asked, so the biggest reads name their filter (TEA-5's 44 MB read).
     if (typeof init?.body === 'string') entry.filter = init.body.slice(0, 2000)
+    // Each filter's kinds and how many values each tag names, whole: a long filter's tail is past the 2000 kept above (ISS-6).
+    if (typeof init?.body === 'string') entry.shape = shapeOf(init.body)
     sp.http.push(entry)
     try {
       const response = await nativeFetch(input, init)
@@ -112,8 +251,48 @@
     if (all && !ph && !('allNoPlaceholder' in sp.marks)) sp.marks.allNoPlaceholder = now()
   }, 25)
 
+  // When the page's own area last changed on screen, outside the sidebar (desk-reopen): a row, its text or its dot. The
+  // Desk's rows are current once they stop changing, whichever read brought the last change.
+  sp.changes = []
+  // The body, not <main>: the app replaces its <main> as it routes, and an observer on the old one hears nothing.
+  const inPage = (node) => {
+    const el = node.nodeType === 1 ? node : node.parentElement
+    return !!el?.closest('main') && !el.closest('aside, nav')
+  }
+  const watch = () => {
+    if (!document.body) return setTimeout(watch, 50)
+    new MutationObserver((records) => {
+      if (records.some((r) => inPage(r.target))) {
+        const t = now()
+        if (sp.changes.at(-1) !== t) sp.changes.push(t)
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-state', 'aria-label'] })
+  }
+  // Only when app-speed asks (desk-reopen's `window.__spWatch`): the other legs' pages are timed without this work.
+  if (!window.__spWatch) {
+    // nothing to watch
+  } else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch)
+  else watch()
+
   // ms since the last relay read started or finished: the whole load is over once this stays high.
   sp.quiet = () => (sp.http.some((h) => relay(h) && h.pending) ? 0 : now() - Math.max(0, ...sp.http.filter(relay).map((h) => h.done ?? h.at + (h.ms ?? 0))))
+  // The same, counting the socket's frames too: Peek reads mostly over its socket (desk-reopen).
+  sp.quietAll = () => Math.min(sp.quiet(), sp.socket.lastIn === null ? Infinity : now() - sp.socket.lastIn)
+  // Every question of the open over both doors, and when the relay went quiet: the last answer before 5 s with none.
+  sp.asks = () => {
+    const http = sp.http.filter((h) => relay(h) && /\/(query|count)$/.test(h.path))
+      .map((h) => ({ via: 'http', at: h.at, filter: h.filter, shape: h.shape?.slice(0, 400), bytes: h.bytes ?? 0, events: undefined, done: h.done ?? null, status: h.status }))
+    const asks = [...sp.subs.map(({ socket, sub, out, ...rest }) => rest), ...http].sort((a, b) => a.at - b.at)
+    const moments = [...sp.socket.times, ...http.filter((h) => h.done !== null).map((h) => h.done)].sort((a, b) => a - b)
+    let quietAt = moments[0] ?? null
+    for (const m of moments) {
+      if (m - quietAt > 5000) break
+      quietAt = m
+    }
+    const perSecond = {}
+    for (const t of sp.socket.times) perSecond[Math.floor(t / 1000)] = (perSecond[Math.floor(t / 1000)] ?? 0) + 1
+    return { asks, quietAt, changes: sp.changes, socket: { mbIn: sp.socket.in / 1e6, mbOut: sp.socket.out / 1e6, frames: sp.socket.times.length }, framesPerSecond: perSecond }
+  }
   sp.report = (label, everyRead = false) => {
     const reads = sp.http.filter(relay)
     const until = (at) => reads.filter((h) => at !== undefined && h.at <= at)
@@ -138,14 +317,19 @@
       readsAtText: until(sp.marks.allTexts).length,
       mbAtText: mb(until(sp.marks.allTexts)),
       socketReqs: sp.ws.filter((w) => w.dir === 'out' && w.type === 'REQ').length,
+      // What came over the socket, which `mb` (HTTP only) leaves out.
+      mbSocket: sp.socket.in / 1e6,
+      // desk-reopen: every question both ways, for app-speed.mjs to find the Desk's own and when they were answered.
+      ...(label.startsWith('desk-reopen') ? { wire: sp.asks() } : {}),
       statuses: reads.reduce((s, h) => ({ ...s, [h.status ?? h.error ?? 'pending']: (s[h.status ?? h.error ?? 'pending'] ?? 0) + 1 }), {}),
       refusals: sp.refusals,
+      ...(sp.squeeze ? { squeeze: sp.squeeze } : {}),
       failed: sp.failed,
       socketIn: sp.ws.filter((w) => w.dir === 'in'),
       mbByKind: Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, b]) => [k, +(b / 1e6).toFixed(2)])),
       biggest: [...reads].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)).slice(0, 3).map((h) => ({ path: h.path, bytes: h.bytes, ms: h.ms, at: h.at, filter: h.filter })),
       // Each read's filter as asked (up to the 2000 characters kept above): its heads say which part of the app asked (APP-11).
-      ...(everyRead ? { everyRead: reads.map((h) => ({ path: h.path, at: h.at, ms: h.ms, bytes: h.bytes, filter: h.filter })) } : {}),
+      ...(everyRead ? { everyRead: reads.map((h) => ({ path: h.path, at: h.at, ms: h.ms, bytes: h.bytes, filter: h.filter, shape: h.shape })) } : {}),
     })
   }
 })()

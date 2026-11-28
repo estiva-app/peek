@@ -10,7 +10,7 @@
  * wrong tag publishes for ever.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { encodeNaddr, encodeNpub } from '@estiva-app/protocol'
+import { addrToNaddr, encodeNaddr, encodeNpub } from '@estiva-app/protocol'
 import { boxLinksOf, embedsToSend, messageReference } from '@estiva-app/conversation'
 
 const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
@@ -26,6 +26,7 @@ import {
   PUBLISH_ATTEMPTS,
   attachmentsOf,
   channelConversationAsViewer,
+  conversationAsViewer,
   commentAsViewer,
   deleteEventAsViewer,
   publishConfirmed,
@@ -371,7 +372,7 @@ describe('fileConversationAsViewer reads the whole conversation below the roots'
     it('keeps the thread, drawn deleted, never "can’t be shown", when only the deletion read is refused (§6.5)', async () => {
       const relay = relayOver(world.filter((e) => e !== deletion))
       queryRelay.mockImplementation(async (url: string, filters: Record<string, unknown>[]) =>
-        filters.some((f) => (f.kinds as number[] | undefined)?.includes(5)) ? { ok: false as const, reason: 'rate-limited: slow down' } : relay(url, filters),
+        filters.some((f) => (f.kinds as number[] | undefined)?.includes(5)) ? { ok: false as const, reason: 'restricted: not allowed' } : relay(url, filters),
       )
       const found = await fileConversationAsViewer(container, [root.id], 'https://relay.test', token)
       expect(found.roots.find((r) => r.id === GONE)).toMatchObject({ deleted: true })
@@ -382,7 +383,7 @@ describe('fileConversationAsViewer reads the whole conversation below the roots'
     it('still draws the conversation when the read for them is refused', async () => {
       const relay = relayOver(world)
       queryRelay.mockImplementation(async (url: string, filters: Record<string, unknown>[]) =>
-        filters.some((f) => '#A' in f) ? { ok: false as const, reason: 'rate-limited: slow down' } : relay(url, filters),
+        filters.some((f) => '#A' in f) ? { ok: false as const, reason: 'restricted: not allowed' } : relay(url, filters),
       )
       const found = await fileConversationAsViewer(container, [root.id], 'https://relay.test', token)
       expect(found.roots.map((r) => r.id)).toEqual([root.id])
@@ -442,7 +443,7 @@ describe('fileConversationAsViewer reads the whole conversation below the roots'
     it('the read-only panes keep their threads when the read for them is refused', async () => {
       const relay = relayOver(world)
       queryRelay.mockImplementation(async (url: string, filters: Record<string, unknown>[]) =>
-        filters.some((f) => '#A' in f) ? { ok: false as const, reason: 'rate-limited: slow down' } : relay(url, filters),
+        filters.some((f) => '#A' in f) ? { ok: false as const, reason: 'restricted: not allowed' } : relay(url, filters),
       )
       const found = await fileThreadsAsViewer(ADDRESS, [root.id], 'https://relay.test', token)
       expect(found.deleted).toEqual([])
@@ -516,7 +517,7 @@ describe('commentAsViewer publishes the owner’s comment with the composer’s 
       'https://relay.test',
       token,
     )
-    expect(signed().tags.filter((t) => t[0] === 'part')).toEqual([['part', `${BARE_FILE}:${CATH}:${SECOND_D}`, 'b2']])
+    expect(signed().tags.filter((t) => t[0] === 'part')).toEqual([['part', SECOND_D, 'b2']])
   })
 
   it('a root that names another file carries its address as a, and never its own file twice (CON-11)', async () => {
@@ -820,6 +821,15 @@ describe('a channel conversation (REM-1)', () => {
     queryRelay.mockImplementation(relayOver([hello, picture, answer, nested, elsewhere, helloEdited, liked, done]))
   })
 
+  it("keeps in a team's chat a message whose text links a document, and leaves talk about the document to it (§6.4, KIN-9)", async () => {
+    const DOCUMENT = `30842:${MIKY}:launch-plan`
+    const card = event({ kind: 9, pubkey: MIKY, content: `nostr:${addrToNaddr(DOCUMENT)}`, tags: [['h', DM], ['a', DOCUMENT]] })
+    const aboutIt = event({ kind: 9, content: 'Section two needs a date.', tags: [['h', DM], ['a', DOCUMENT]] })
+    queryRelay.mockImplementation(relayOver([hello, card, aboutIt]))
+    const found = await conversationAsViewer({ kind: 'channel', h: DM, general: true }, [], 'https://relay.test', token)
+    expect(found.roots.map((r) => r.id)).toEqual([hello.id, card.id])
+  })
+
   it('reads the messages by #h, puts each reply under its thread, and folds what was done to them', async () => {
     const found = await channelConversationAsViewer(DM, 'https://relay.test', token)
     expect(found.roots.map((r) => r.body)).toEqual(['Hello', 'Here it is'])
@@ -961,9 +971,10 @@ describe('a channel conversation (REM-1)', () => {
     const published = signed()
     expect(published.kind).toBe(40003)
     expect(published.content).toBe('Here it is')
+    // A file of a base type is embedded by its id (SPEC §6.13).
     expect(published.tags.filter((t) => t[0] === 'embed')).toEqual([
-      ['embed', issue, 'none'],
-      ['embed', other, 'detailed'],
+      ['embed', issue.split(':')[2], 'none'],
+      ['embed', other.split(':')[2], 'detailed'],
     ])
     // The message's file rides the same edit, its tag as the message has it (SPEC §6.8).
     expect(published.tags.filter((t) => t[0] === 'imeta')).toEqual([

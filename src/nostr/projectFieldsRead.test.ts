@@ -1,19 +1,20 @@
 /**
- * Peek's reads of projects once the relay keeps them in order (ALO-6, SPEC §6.13): a team's list and the files `[`
+ * Peek's reads of projects, files kept in order like every file (ALO-6, ALL-8, SPEC §6.13): a team's list and the files `[`
  * offers by the relay's list read, the cards under messages by its open read — all of a screen's cards in one read —
  * and `[` finding a project by a word in its current fields. Asserted on the filters that reach the relay.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { queryRelay, queryRelayWithMatches, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
+const { queryRelay, queryRelayTimes, queryRelayWithMatches, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
   queryRelay: vi.fn(),
+  queryRelayTimes: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []),
   queryRelayWithMatches: vi.fn<(...args: unknown[]) => Promise<{ events: unknown[]; matches: unknown[] }>>(async () => ({ events: [], matches: [] })),
   publishSigned: vi.fn(async () => ({ ok: true })),
   signViaEstivaId: vi.fn(async (event: unknown) => event),
 }))
 
-vi.mock('./bridge', () => ({ queryRelay, queryRelayWithMatches, publishSigned, signViaEstivaId }))
-// A build with a relay, so the switch asks it; tests have none by default.
+vi.mock('./bridge', () => ({ queryRelay, queryRelayTimes, queryRelayWithMatches, publishSigned, signViaEstivaId }))
+// A build with a relay, so its NIP-11 is asked; tests have none by default.
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
 
 import {
@@ -24,7 +25,8 @@ import {
   resolveObjectsAsViewer,
   searchFileReferencesAsViewer,
 } from './foreign'
-import { forgetProjectFields } from './projectFields'
+import { forgetSearchedKinds } from './projectFields'
+import { relayTimes } from '@/test/listRead'
 
 const AUTHOR = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46'
 const FOLDER = '9c69f247-0000-4000-8000-000000000000'
@@ -32,21 +34,9 @@ const A = `30850:${AUTHOR}:6f1c2b3a-0000-4000-8000-00000000aaaa`
 const B = `30850:${AUTHOR}:6f1c2b3a-0000-4000-8000-00000000bbbb`
 const token = { accessToken: 't', pubkey: AUTHOR } as never
 
-/**
- * The relay's NIP-11: keeping projects in order and finding them by their words (on), or saying nothing (off), or —
- * as production on 6 Nov — offering the list read without keeping projects in order (`'list'`).
- */
-function relayInfo(on: boolean | 'list') {
-  const info =
-    on === 'list'
-      ? { file_list: { newest: true, text: true } }
-      : on
-        ? {
-            files: { requires_prev: ['osnova.project'] },
-            file_list: { newest: true, text: true },
-            file_search: { types: ['osnova.project'] },
-          }
-        : { supported_nips: [1, 11] }
+/** The relay's NIP-11 saying it finds projects by a word in their current fields (`file_search`, SPEC §6.13). */
+function relaySearchesProjects() {
+  const info = { file_search: { types: ['osnova.project'] } }
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => info })))
 }
 
@@ -62,11 +52,11 @@ const event = (kind: number, tags: string[][], pubkey = AUTHOR) => ({
   content: '',
 })
 const manifest = {
-  ...event(31990, [['d', 'estiva-ship'], ['k', '30850']]),
+  ...event(31990, [['d', 'estiva-ship'], ['k', '30850'], ['k', '30851']]),
   content: JSON.stringify({
     name: 'Estiva Ship',
     records: { changeKind: 1851, targetTag: 'a', fieldTag: 'field', valueTag: 'value' },
-    projections: { 30850: { widget: 'card', slots: { title: { tag: 'name' } } } },
+    projections: { 30850: { widget: 'card', slots: { title: { tag: 'name' } } }, 30851: { widget: 'card', slots: { title: { tag: 'title' } } } },
     actions: [],
   }),
 }
@@ -80,7 +70,11 @@ const world = [
 ]
 
 /** A relay answering from the world above: kinds, authors, ids and `#`-tags; the rest of a filter is the relay's. */
-const answer = (_url: string, filters: Record<string, unknown>[]) => answerFrom(world, filters)
+/** The relay over `events`, its times read included: a deleted file is found by its current changes (SPEC §6.5). */
+function answering(events: readonly ReturnType<typeof event>[]) {
+  queryRelay.mockImplementation((_url: string, filters: Record<string, unknown>[]) => answerFrom(events, filters))
+  queryRelayTimes.mockImplementation(async (_url: unknown, filters: unknown) => relayTimes(events, filters as Record<string, unknown>[]))
+}
 
 async function answerFrom(events: readonly ReturnType<typeof event>[], filters: Record<string, unknown>[]) {
   // The list read leaves out a file whose newest `deleted` change is `true`, with its changes (SPEC §6.13).
@@ -115,26 +109,25 @@ const listReads = () => requests().flat().filter((f) => f.fields === 'newest')
 
 beforeEach(() => {
   queryRelay.mockReset()
-  queryRelay.mockImplementation(answer)
+  queryRelayTimes.mockReset()
+  answering(world)
   queryRelayWithMatches.mockClear()
   forgetUrlShapes()
-  forgetProjectFields()
+  forgetSearchedKinds()
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('with the switch on', () => {
+describe('a team’s projects', () => {
   it('reads a team’s projects by the relay’s list read', async () => {
-    relayInfo(true)
     await resolveFolderContentsAsViewer(FOLDER, 'https://relay.test', token).catch(() => undefined)
 
     expect(listReads().length).toBeGreaterThan(0)
   })
 
   it('opens every project card on a screen by the open read, in one request', async () => {
-    relayInfo(true)
     await resolveObjectsAsViewer([A, B], 'https://relay.test', token).catch(() => undefined)
 
     const opening = requests().filter((filters) => filters.some((f) => f.fields === 'newest' && f.text === true))
@@ -144,7 +137,6 @@ describe('with the switch on', () => {
   })
 
   it('opens the Screener’s files without their text, which its rows never draw (APP-11)', async () => {
-    relayInfo(true)
     const { ARCHIVED_WITH } = await import('@/api/internal/screener')
     await resolveObjectsAsViewer([A, B], 'https://relay.test', token, 'relay', ARCHIVED_WITH).catch(() => undefined)
 
@@ -154,7 +146,7 @@ describe('with the switch on', () => {
   })
 
   it('`[` finds a project by a word in its current fields', async () => {
-    relayInfo(true)
+    relaySearchesProjects()
     await searchFileReferencesAsViewer('roadmap', 'https://relay.test', token).catch(() => undefined)
 
     const asked = queryRelayWithMatches.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
@@ -162,22 +154,20 @@ describe('with the switch on', () => {
   })
 })
 
-describe('a deleted project, whichever way the switch is', () => {
+describe('a deleted project', () => {
   // B's newest `deleted` change is `true`: deleted, still listed in its team's state (SPEC §6.5).
   const deleting = event(1851, [['a', B], ['O', B.split(':')[2]], ['field', 'deleted'], ['value', 'true'], ['h', FOLDER]])
   const withDeleted = [...world, deleting]
 
-  it('is gone from its team’s list, with the switch off', async () => {
-    relayInfo(false)
-    queryRelay.mockImplementation((_url: string, filters: Record<string, unknown>[]) => answerFrom(withDeleted, filters))
+  it('is gone from its team’s list', async () => {
+    answering(withDeleted)
     const contents = await resolveFolderContentsAsViewer(FOLDER, 'https://relay.test', token)
 
     expect(contents.files.map((file) => file.address)).toEqual([A])
   })
 
-  it('is gone from the files `[` offers from a team, with the switch off', async () => {
-    relayInfo(false)
-    queryRelay.mockImplementation((_url: string, filters: Record<string, unknown>[]) => answerFrom(withDeleted, filters))
+  it('is gone from the files `[` offers from a team', async () => {
+    answering(withDeleted)
     const read = await resolveObjectsAsViewer([A, B], 'https://relay.test', token)
     const offered = await fileCandidatesAsViewer([read[A]!, read[B]!], 0, 'https://relay.test', token)
 
@@ -185,7 +175,6 @@ describe('a deleted project, whichever way the switch is', () => {
   })
 
   it('is on Archive’s Deleted tab — one list across teams, each with its team, who deleted it and when, newest first', async () => {
-    relayInfo('list')
     // C is in another team, which lists nothing; it was deleted before B, by somebody else: the order is B, then C.
     const OTHER = 'ef'.repeat(32)
     const SECOND = '9c69f247-0000-4000-8000-000000000002'
@@ -199,28 +188,107 @@ describe('a deleted project, whichever way the switch is', () => {
       event(30850, [['d', C.split(':')[2]], ['name', 'Elsewhere'], ['h', SECOND]]),
       deletingC,
     ]
-    queryRelay.mockImplementation((_url: string, filters: Record<string, unknown>[]) => answerFrom([...withDeleted, ...elsewhere], filters))
+    answering([...withDeleted, ...elsewhere])
     const deleted = await deletedProjectsAsViewer('https://relay.test', token)
 
     expect(deleted?.map((file) => [file.address, file.folder, file.deleted?.by, file.deleted?.at])).toEqual([
       [B, FOLDER, AUTHOR, deleting.created_at],
       [C, SECOND, OTHER, deletingC.created_at],
     ])
+    // Each is read by its current changes from the times read, never by every change it ever had (aa0ddf0c).
+    expect(requests().flat().filter((f) => (f.kinds as number[] | undefined)?.includes(1851) && f['#a'])).toEqual([])
+  })
+
+  it('lists a deleted issue beside the deleted projects, found by the times read and never by every issue’s changes (ISS-6)', async () => {
+    const issueAt = (d: string) => `30851:${AUTHOR}:6f1c2b3a-0000-4000-8000-0000000${d}`
+    const [GONE, RESTORED, OPEN] = [issueAt('0dddd'), issueAt('0eeee'), issueAt('0ffff')]
+    const issue = (address: string, title: string) => event(30851, [['d', address.split(':')[2]], ['title', title], ['h', FOLDER]])
+    const set = (address: string, field: string, value: string, at: number) => ({
+      ...event(1851, [['a', address], ['O', address.split(':')[2]], ['field', field], ['value', value], ['h', FOLDER]]),
+      created_at: at,
+    })
+    const deletingIssue = set(GONE, 'deleted', 'true', deleting.created_at + 60)
+    const issues = [
+      issue(GONE, 'Broken link'),
+      deletingIssue,
+      issue(RESTORED, 'Back again'),
+      set(RESTORED, 'deleted', 'true', deleting.created_at + 10),
+      set(RESTORED, 'deleted', '', deleting.created_at + 20),
+      issue(OPEN, 'Still open'),
+      set(OPEN, 'status', 'done', deleting.created_at + 30),
+    ]
+    const world = [...withDeleted, ...issues]
+    // The times read answers each issue's current changes by id and the fields each set, never their values.
+    answering(world)
+    const deleted = await deletedProjectsAsViewer('https://relay.test', token)
+
+    expect(deleted?.map((file) => [file.address, file.kind, file.deleted?.by])).toEqual([
+      [GONE, 30851, AUTHOR],
+      [B, 30850, AUTHOR],
+    ])
+    // Issues are asked of the relay by the times read, and only the ones it names opened: no list read of every issue.
+    const asked = queryRelay.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
+    expect(asked.some((f) => f.fields === 'newest' && (f.kinds as number[] | undefined)?.includes(30851) && !f['#d'])).toBe(false)
+    expect(queryRelayTimes.mock.calls.map(([, filters]) => filters)).toContainEqual([{ fields: 'times', kinds: [30851, 30840, 30842], limit: 500 }])
+  })
+
+  it('lists an issue deleted before the newest 500 issues changed, from the times read’s next page (ISS-6)', async () => {
+    const GONE = `30851:${AUTHOR}:6f1c2b3a-0000-4000-8000-000000000aaa`
+    const gone = event(30851, [['d', GONE.split(':')[2]], ['title', 'Old broken link'], ['h', FOLDER]])
+    const deletingIssue = { ...event(1851, [['a', GONE], ['O', GONE.split(':')[2]], ['field', 'deleted'], ['value', 'true'], ['h', FOLDER]]), created_at: gone.created_at + 5 }
+    answering([...withDeleted, gone, deletingIssue])
+    // The newest page: 500 issues changed after it, none deleted; the oldest of them is where the next page starts.
+    const newest = gone.created_at + 1000
+    const busy = Array.from({ length: 500 }, (_, i) => ({
+      a: `30851:${AUTHOR}:busy-${i}`,
+      created_at: newest + i,
+      h: FOLDER,
+      changes: [{ id: `${i}`.padStart(64, 'c'), created_at: newest + i, fields: ['status'] }],
+    }))
+    const older = [{ a: GONE, created_at: gone.created_at, h: FOLDER, changes: [{ id: deletingIssue.id, created_at: deletingIssue.created_at, fields: ['deleted'] }] }]
+    queryRelayTimes.mockImplementation(async (...args: unknown[]) => {
+      const [filter] = args[1] as { kinds: number[]; until?: number; '#d'?: string[] }[]
+      // A deleted file's own times read is the relay's; the issues' walk gets the pages above.
+      if (filter['#d']) return relayTimes([...withDeleted, gone, deletingIssue], args[1] as Record<string, unknown>[])
+      return filter.until === undefined ? busy : filter.until === newest ? older : []
+    })
+    const deleted = await deletedProjectsAsViewer('https://relay.test', token)
+
+    expect(deleted?.map((file) => file.address)).toContain(GONE)
+    expect(queryRelayTimes.mock.calls.map(([, filters]) => filters)).toContainEqual([{ fields: 'times', kinds: [30851, 30840, 30842], limit: 500, until: newest }])
   })
 
   it('is not on the Deleted tab once restored', async () => {
-    relayInfo('list')
     const restoring = event(1851, [['a', B], ['O', B.split(':')[2]], ['field', 'deleted'], ['value', ''], ['h', FOLDER]])
-    queryRelay.mockImplementation((_url: string, filters: Record<string, unknown>[]) => answerFrom([...withDeleted, restoring], filters))
+    answering([...withDeleted, restoring])
 
     expect(await deletedProjectsAsViewer('https://relay.test', token)).toEqual([])
   })
 
-  it('has no Deleted tab where the relay has no list read to find it by', async () => {
-    relayInfo(false)
-    queryRelay.mockImplementation((_url: string, filters: Record<string, unknown>[]) => answerFrom(withDeleted, filters))
+  it('lists a deleted topic beside the deleted issues, found by the same times read of issues, topics and pages', async () => {
+    const TOPIC =`30840:${AUTHOR}:6f1c2b3a-0000-4000-8000-00000000dddd`
+    const topic = event(30840, [['d', TOPIC.split(':')[2]], ['title', 'Launch'], ['h', FOLDER]])
+    const deletingTopic = event(1851, [['a', TOPIC], ['O', TOPIC.split(':')[2]], ['field', 'deleted'], ['value', 'true'], ['h', FOLDER]])
+    answering([...withDeleted, topic, deletingTopic])
+    // The times read names the topic only when topics are asked for.
+    queryRelayTimes.mockImplementation(async (...args: unknown[]) => {
+      const [filter] = args[1] as { kinds: number[]; '#d'?: string[] }[]
+      // A deleted file's own times read is the relay's; the issues' walk names the topic.
+      if (filter['#d']) return relayTimes([...withDeleted, topic, deletingTopic], args[1] as Record<string, unknown>[])
+      return filter.kinds.includes(30840)
+        ? [{ a: TOPIC, created_at: topic.created_at, h: FOLDER, changes: [{ id: deletingTopic.id, created_at: deletingTopic.created_at, fields: ['deleted'] }] }]
+        : []
+    })
+    queryRelayTimes.mockClear()
+    const deleted = await deletedProjectsAsViewer('https://relay.test', token)
 
-    expect(await deletedProjectsAsViewer('https://relay.test', token)).toBeNull()
+    // One page naming the topic, then the page after it, which ends the walk; each asks for issues, topics and pages.
+    const walk = queryRelayTimes.mock.calls.map(([, filters]) => (filters as { kinds: number[] }[])[0].kinds).filter((_kinds, i) => !(queryRelayTimes.mock.calls[i]![1] as { '#d'?: string[] }[])[0]['#d'])
+    expect(walk).toEqual([
+      [30851, 30840, 30842],
+      [30851, 30840, 30842],
+    ])
+    expect(deleted.map((file) => [file.address, file.deleted?.by])).toContainEqual([TOPIC, AUTHOR])
   })
 })
 
@@ -263,7 +331,6 @@ describe('an issue or a topic on screen, before they are kept in order', () => {
       .filter((f) => (f.kinds as number[] | undefined)?.includes(1851) && ((f['#a'] as string[] | undefined) ?? []).some((a) => a === ISSUE || a === TOPIC))
 
   it('opens them by the relay’s open read, with each field’s current value and none of their older changes', async () => {
-    relayInfo('list')
     queryRelay.mockImplementation(answerFiles)
 
     const objects = await resolveObjectsAsViewer([ISSUE, TOPIC], 'https://relay.test', token)
@@ -275,14 +342,4 @@ describe('an issue or a topic on screen, before they are kept in order', () => {
     expect(historyReads()).toEqual([])
   })
 
-  it('reads every change, as before, where the relay has no open read', async () => {
-    relayInfo(false)
-    queryRelay.mockImplementation((_url: string, filters: Record<string, unknown>[]) => answerFrom(filesWorld, filters))
-
-    const objects = await resolveObjectsAsViewer([ISSUE, TOPIC], 'https://relay.test', token)
-
-    expect(objects[ISSUE]?.slots.title?.value).toBe('Peek opens fast')
-    expect(listReads()).toEqual([])
-    expect(historyReads().length).toBeGreaterThan(0)
-  })
 })

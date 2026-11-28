@@ -232,6 +232,57 @@ describe('socket reads', () => {
     expect(budget.noteRateLimited).not.toHaveBeenCalled()
   })
 
+  it('a catch-up met by a short quota pause waits it out and compares on the socket, instead of asking whole (THE-15)', async () => {
+    vi.useFakeTimers()
+    const { client } = fakeClient()
+    const compared: Record<string, unknown>[] = []
+    ;(client.relay as unknown as { reconcile: unknown }).reconcile = async (filter: Record<string, unknown>) => {
+      compared.push(filter)
+      return { ok: true, need: ['new'], have: ['gone'] }
+    }
+    // Another of the person's apps spent the quota: the relay said "retry in 2s".
+    const until = Date.now() + 2_000
+    const pause = { noteRateLimited: vi.fn(() => 0), pausedForMs: vi.fn(() => Math.max(0, until - Date.now())) }
+    const { read } = reader(client, pause)
+    expect(read.canReconcile!('https://relay', ME)).toBe(true)
+
+    let outcome: unknown
+    void read.reconcile!('https://relay', { kinds: [9] }, [], ME).then((o) => (outcome = o))
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect(compared).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(compared).toEqual([{ kinds: [9] }])
+    expect(outcome).toEqual({ ok: true, need: ['new'], have: ['gone'] })
+  })
+
+  it('while the relay’s window is full of the person’s other apps’ frames, a click’s plain question goes over HTTP at once (THE-15)', async () => {
+    const { client, subs } = fakeClient()
+    let fullFor = 3_000
+    const read = createSocketReader({
+      getClient: () => client,
+      currentPubkey: () => ME,
+      budget: { noteRateLimited: vi.fn(() => 0), pausedForMs: () => 0 },
+      httpBudget: { pausedForMs: () => 0 },
+      relayFullForMs: () => fullFor,
+    })
+    expect(await read('https://relay', [{ kinds: [30078], '#d': ['open-work'] }], ME)).toBeNull()
+    expect(subs).toHaveLength(0)
+    fullFor = 0
+    void read('https://relay', [{ kinds: [30078], '#d': ['open-work'] }], ME)
+    await vi.waitFor(() => expect(subs).toHaveLength(1))
+  })
+
+  it('a quota pause longer than the relay’s window is not waited out: the catch-up is asked plainly', async () => {
+    const { client } = fakeClient()
+    const reconcile = vi.fn()
+    ;(client.relay as unknown as { reconcile: unknown }).reconcile = reconcile
+    const pause = { noteRateLimited: vi.fn(() => 0), pausedForMs: vi.fn(() => 30_000) }
+    const { read } = reader(client, pause)
+    expect(read.canReconcile!('https://relay', ME)).toBe(false)
+    expect(await read.reconcile!('https://relay', { kinds: [9] }, [], ME)).toMatchObject({ ok: false, reason: 'unsupported', message: 'socket paused' })
+    expect(reconcile).not.toHaveBeenCalled()
+  })
+
   it('leaves the socket alone while its quota is paused, or for another pubkey, or with no credential', async () => {
     const { client, subs } = fakeClient()
     const paused = { noteRateLimited: vi.fn(() => 0), pausedForMs: vi.fn(() => 2_000) }
@@ -439,6 +490,73 @@ describe('socket frames', () => {
       `["REQ","peek-${FRAMES_PER_WINDOW + 1}",{}]`,
       `["CLOSE","peek-${FRAMES_PER_WINDOW}"]`,
     ])
+  })
+
+  it(`leaves a second's room to REQs after a catch-up's NEG-OPENs, but counts them in the window (0efe7c39)`, async () => {
+    const { out, shaper: s } = shaper()
+    // As the socket comes up on a reopen: a NEG-OPEN for each question the copy holds, then the Desk's next read.
+    for (let i = 0; i < FRAMES_PER_SECOND; i++) s.send(`["NEG-OPEN","peek--neg-${i}",{},"61"]`)
+    s.send('["REQ","peek-cards",{"ids":["a"]}]')
+    expect(out.at(-1)).toBe('["REQ","peek-cards",{"ids":["a"]}]')
+    expect(s.waiting()).toBe(0)
+    // The relay meters each NEG-OPEN as a REQ: past the window's room, a REQ still waits for it.
+    for (let i = FRAMES_PER_SECOND; i < FRAMES_PER_WINDOW - 1; i++) s.send(`["NEG-OPEN","peek--neg-${i}",{},"61"]`)
+    expect(out).toHaveLength(FRAMES_PER_WINDOW)
+    s.send('["REQ","peek-later",{}]')
+    expect(s.waiting()).toBe(1)
+    await vi.advanceTimersByTimeAsync(SHAPED_WINDOW_MS + 1)
+    expect(out.at(-1)).toBe('["REQ","peek-later",{}]')
+  })
+
+  it('counts what the last Peek load sent: a reload during a catch-up waits for room instead of being refused (cbad5360)', async () => {
+    const stored = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    })
+    try {
+      const { shaper: before } = shaper()
+      // The last load's catch-up: a NEG-OPEN for each question the copy holds, as the socket came up.
+      const caughtUp = FRAMES_PER_WINDOW - 7
+      for (let i = 0; i < caughtUp; i++) before.send(`["NEG-OPEN","peek--neg-${i}",{},"61"]`)
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      // The page reloads: a new load, its memory empty, the relay's window still holding the last one's frames.
+      resetSocketFrames()
+      const out: string[] = []
+      const after = createFrameShaper((data) => out.push(data))
+      for (let i = 0; i < 10; i++) after.send(`["REQ","peek--${i}",{}]`)
+      expect(out).toHaveLength(7)
+      expect(after.waiting()).toBe(3)
+      expect(otherFramesSince(Date.now() - SHAPED_WINDOW_MS)).toHaveLength(caughtUp + 7)
+
+      // Once the last load's frames leave the window, the rest go, in order.
+      await vi.advanceTimersByTimeAsync(SHAPED_WINDOW_MS)
+      expect(out).toEqual(Array.from({ length: 10 }, (_, i) => `["REQ","peek--${i}",{}]`))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not wait on frames a load stored before the clock moved back (cbad5360)', async () => {
+    const stored = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    })
+    try {
+      const { shaper: before } = shaper()
+      for (let i = 0; i < FRAMES_PER_WINDOW; i++) before.send(`["NEG-OPEN","peek--neg-${i}",{},"61"]`)
+      // The clock is set back ten minutes, and the page reloads.
+      vi.setSystemTime(Date.now() - 10 * 60_000)
+      resetSocketFrames()
+      const out: string[] = []
+      const after = createFrameShaper((data) => out.push(data))
+      for (let i = 0; i < 5; i++) after.send(`["REQ","peek--${i}",{}]`)
+      expect(out).toHaveLength(5)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('sends AUTH at once, ahead of the frames waiting for room', () => {

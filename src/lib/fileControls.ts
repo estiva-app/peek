@@ -63,7 +63,8 @@ export function fileControlsOf(
   if (!file?.naddr) return {}
   const titleField = file.slots.title?.field
   const rename = titleField ? file.actions.find((a) => a.control === 'text' && a.field === titleField) : undefined
-  // A `kind:5` asks to confirm; a delete declared as a change of `deleted` (SPEC §6.5, ALO-6) is found by field.
+  // An older listing's `kind:5` asks to confirm; a delete declared as a change of `deleted` (SPEC §6.5) is found by field.
+  // Either is written as the file's `deleted` change, and asked with a confirm.
   const remove = file.actions.find((a) => a.control === 'confirm') ?? file.actions.find((a) => a.field === DELETED_FIELD)
   const move = file.parentField ? file.actions.find((a) => a.field === file.parentField) : undefined
   const archive = file.actions.find((a) => a.field === ARCHIVED_FIELD)
@@ -75,6 +76,18 @@ export function fileControlsOf(
     ...(archive ? { archive } : {}),
     ...(summarize ? { summarize } : {}),
   }
+}
+
+/**
+ * The action a file that reads as deleted is restored with (SPEC §6.5), for the Deleted list's row and the file's own
+ * notice alike: its Delete declared as a change of `deleted`, set back to empty; else its Delete declared as a
+ * `kind:5` (a topic's, a page's), which on a deleted file is written as that same change (ALL-5).
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-file-type-is-kept-in-order-and-a-delete-only-marks-the-file.md
+ */
+export function restoreActionOf(file: Pick<ForeignObject, 'actions' | 'slots' | 'naddr' | 'parentField'> | null | undefined) {
+  if (!file?.naddr) return undefined
+  return file.actions.find((a) => a.field === DELETED_FIELD) ?? fileControlsOf(file).delete
 }
 
 /**

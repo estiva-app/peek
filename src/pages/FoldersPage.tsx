@@ -18,6 +18,7 @@ import { filePath } from '@/lib/objectUrl'
 import { channelDestination, legacyTopicByChannel } from '@/lib/legacyTopicLinks'
 import { useTabTitle } from '@/lib/useTabTitle'
 import { formatDateLabel } from '@/api'
+import { useReportFailure } from '@/lib/failureReports'
 
 /**
  * `/app/teams` and `/app/teams/:id` — the Folders column, with no file open.
@@ -91,7 +92,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
     dmForChannel(id)
       .then((dm) => {
         if (cancelled) return
-        if (dm && dm !== 'not-a-person') navigate(`/app/people/${dm}`, { replace: true })
+        if (dm && dm !== 'not-a-person') navigate(`/app/dms/${dm}`, { replace: true })
         else setDmCheck({ id, isFolder: dm === null })
       })
       .catch(() => {
@@ -105,6 +106,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
   const selected = folders?.find((folder) => folder.id === id)
   // A Folder with state is a team (TEA-5): its link opens the team's page, an archived one under its notice.
   const { teams, failed: teamsFailed } = useTeams()
+  useReportFailure(teamsFailed ? 'not-loaded' : undefined)
   const team = teams?.find((candidate) => candidate.id === id)
   // "Not a DM" is not "a Folder" (PEE-42): a Folder is one the relay lists to this viewer.
   const isFolder = dmCheck != null && dmCheck.id === id && dmCheck.isFolder && !!selected
@@ -139,8 +141,9 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
       .then((found) => {
         if (cancelled) return
         const project = found?.project
-        if (project?.address) {
-          navigate(filePath(project.address, project.slots.title?.value), { replace: true, state: { expandSelected: true, column: 'folders' } })
+        const path = project?.address ? filePath(project.address, project.slots.title?.value) : null
+        if (path) {
+          navigate(path, { replace: true, state: { expandSelected: true, column: 'folders' } })
         } else setProjectCheck({ id, found: false })
       })
       .catch(() => {
@@ -190,7 +193,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
       reason: `Nothing was unarchived: ${(error as Error)?.message ?? 'the write failed'}. Try again.`,
     }))
     if (!result.ok) {
-      showToast({ label: result.reason, type: 'error' })
+      showToast({ label: result.reason, type: 'error', failure: 'not-restored' })
       return false
     }
     await reload()
@@ -207,7 +210,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
         withWhat={archivedWith ? (kindNoun(Number(archivedWith.split(':')[0])) ?? 'parent') : undefined}
         // The write itself, not a fire-and-forget: the card's Unarchive stays greyed until it lands, so a second click sends nothing.
         onUnarchive={archivedWith || !canUnarchive ? undefined : unarchive}
-        onOpenParent={archivedWith ? () => navigate(filePath(archivedWith)) : undefined}
+        onOpenParent={archivedWith && filePath(archivedWith) ? () => navigate(filePath(archivedWith)!) : undefined}
       />
     ) : undefined
 
@@ -224,7 +227,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
             team && chat ? (
               <TeamChat team={team} />
             ) : team ? (
-              <TeamPage team={team} folder={selected} folders={folders} reloadFolders={reload} onControl={fileControls.open} />
+              <TeamPage team={team} folder={selected} folders={folders} reloadFolders={reload} />
             ) : teamsFailed ? (
               <EmptyState message="Couldn’t load this team. Reload to try again." />
             ) : (
@@ -266,7 +269,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
           onConfirm={async () => {
             const result = await deleteFolder(id)
             if (!result.ok) {
-              showToast({ label: result.reason, type: 'error' })
+              showToast({ label: result.reason, type: 'error', failure: 'not-deleted' })
               return false
             }
             await reload()

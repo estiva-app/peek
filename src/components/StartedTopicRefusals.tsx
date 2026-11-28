@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { onTopicRefused, useForeignObjects, type RefusedTopic } from '@/api'
+import { onTopicRefused, showStartedTopicWhenWritten, useForeignObjects, type RefusedTopic } from '@/api'
 import { browserDrafts, draftKeys } from '@/lib/drafts'
 import { filePath } from '@/lib/objectUrl'
 import { useToast } from '@/lib/toast'
@@ -38,7 +38,7 @@ export function StartedTopicRefusals() {
       onTopicRefused((refused) => {
         const typed = !!browserDrafts().read(draftKeys.object(refused.address))?.trim()
         if (decodeURIComponent(at.current).includes(refused.fileId)) navigate(`/app/teams/${refused.folder}`)
-        showToast({ label: `Topic not created — ${refused.textBack || typed ? 'title and text' : 'title'} restored`, type: 'error' })
+        showToast({ label: `Topic not created — ${refused.textBack || typed ? 'title and text' : 'title'} restored`, type: 'error', failure: 'not-created' })
         setAgain(refused)
       }),
     [navigate, showToast],
@@ -60,13 +60,14 @@ export function StartedTopicRefusals() {
           summary,
           parent: again.parent?.address,
           hasState: again.hasState,
+          ...(again.space ? { space: true } : {}),
           // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-files-id-is-unique-across-every-kind.md
           fileId: again.deleted ? undefined : again.fileId,
           folderName: again.folderName,
           parentFile: again.parent,
         })
         if (!result.ok) {
-          showToast({ label: result.reason, type: 'error' })
+          showToast({ label: result.reason, type: 'error', failure: 'not-created' })
           return false
         }
         // A new `d` for one that was saved and deleted: what was written in it moves to the new topic's draft.
@@ -76,7 +77,10 @@ export function StartedTopicRefusals() {
           if (draft?.text.trim()) drafts.write(draftKeys.object(result.address), draft.text, draft.urgent)
           drafts.clear(draftKeys.object(again.address))
         }
-        navigate(filePath(result.address, title))
+        // Its row beside, once it is written this time (T-12).
+        showStartedTopicWhenWritten(result.address)
+        const path = filePath(result.address, title)
+        if (path) navigate(path)
         return true
       }}
     />

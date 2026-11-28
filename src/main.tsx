@@ -22,17 +22,22 @@ import './index.css'
 import App from './App.tsx'
 import { StartedTopicRefusals } from './components/StartedTopicRefusals'
 import { setSocketReader } from './nostr/bridge'
+import { catchUps } from './nostr/catchUpFromCopy'
 import { relayLog } from './nostr/liveTopics'
 import { createAppSocketReader, installSocketReadsDiagnostic } from './nostr/socketRead'
-import { fieldsOptIn } from './nostr/projectFields'
-
-// This tab's `?fields=on|off` (ALO-6), taken before sign-in can move the address.
-fieldsOptIn(window.location.search)
+import { CrashOnPurpose, ScreenSteps, startErrorReports } from './lib/errorReports'
+import { startPageTimings } from './lib/pageTimings'
 
 // Reads go over the open connection, one round trip each (OPT-2). Here rather
 // than in `@/api`, which tests import, so a test keeps the HTTP path.
 setSocketReader(createAppSocketReader(relayLog))
 installSocketReadsDiagnostic()
+// `window.__catchUps()`: what a reopen caught up from the copy with NIP-77, and what it asked plainly (THE-6).
+;(window as unknown as Record<string, unknown>).__catchUps = catchUps
+// A crash anywhere in Peek is reported to Estiva ID, built from a fixed list (PROD-2).
+startErrorReports()
+// How long each page took to open until the live page was there, the saved picture apart (72036dd4).
+startPageTimings()
 // The copy on the device Desk draws from (PEE-2), read while React renders.
 warmDeviceCopy(RELAY_URL, storedToken()?.pubkey)
 // The next comment box's editor, built while the page is idle (4ef41d41), with the box's own extensions and chip.
@@ -53,6 +58,11 @@ createRoot(document.getElementById('root')!).render(
         fallback's colour is the page's own (`body`, --bg-base in index.css):
         the package's part takes only its room from here. */}
     <ErrorBoundary label="app" fallbackClassName="h-screen flex flex-col">
+      <ScreenSteps />
+      {/* Its message stays off the page: only a diagnostic call crashes it. */}
+      <ErrorBoundary label="crash on purpose" fallbackClassName="hidden">
+        <CrashOnPurpose />
+      </ErrorBoundary>
       <DebugProvider>
         <Routes>
           {/* Outside PeekDataProvider and AuthGate on purpose (PEEK-104). You

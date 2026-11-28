@@ -30,11 +30,18 @@ export const WINDOW_MS = 5_000
  * so a burst is admitted over the next second or so and its tail lands in the
  * next fixed window: 46 sent in 5 s were refused that way (v5 `--hammer`).
  * Two above the reader's cap, for watches arriving unasked; the other 8 are
- * for Ship and other tabs on the same pubkey (`REQS_PER_WINDOW`).
+ * for Ship and Leaf on the same pubkey (`REQS_PER_WINDOW`). Every Peek load on the device shares the 42 (cbad5360).
  */
 export const FRAMES_PER_WINDOW = 42
 export const SHAPED_WINDOW_MS = WINDOW_MS + 1_000
-/** And at most this many in any second, so no burst builds that lag in the first place. */
+/**
+ * And at most this many in any second, so no burst builds that lag in the first place. A catch-up's NEG-OPEN
+ * (NIP-77, THE-6) counts in the window, which is the relay's quota, but not here: a reopen sends one per question the
+ * copy holds as the socket comes up, where a REQ carried up to ten, and counted here they held the Desk's next reads
+ * for the rest of that second, ~0.5 s (0efe7c39). What bounds a burst of them is the reader: every NEG-OPEN is sent
+ * from `socketRead`'s reconcile, inside one of its MAX_REQS_IN_FLIGHT slots, so at most four are open at once. A
+ * caller that reconciles outside the reader must count its NEG-OPENs here again.
+ */
 export const FRAMES_PER_SECOND = 12
 /**
  * Of each cap, what other frames leave for a file's first page while it is
@@ -54,7 +61,8 @@ export const FIRST_HOLD_MS = 3_000
 /** While a first page is still being read, how often a frame held back for it looks again. */
 const FIRST_RECHECK_MS = 100
 
-const METERED = /^\["(REQ|EVENT|COUNT)"/
+// A NEG-OPEN (NIP-77, THE-6) is metered as one REQ; the NEG-MSG rounds inside it are not.
+const METERED = /^\["(REQ|EVENT|COUNT|NEG-OPEN)"/
 let readDepth = 0
 let firstDepth = 0
 /** When each first-page read not answered yet was asked, and until when the room is kept after the last one answered. */
@@ -62,8 +70,113 @@ const firstAsked: number[] = []
 let firstUntil = 0
 /** Every metered frame sent, across reconnects: the budget is the pubkey's, not the connection's. */
 const sent: number[] = []
+/** The ones the per-second cap counts: a catch-up's NEG-OPEN is in the window, not in the second (0efe7c39). */
+const sentForSecond: number[] = []
 /** The ones the reader's pacer did not grant: not the reader's, or a first page's, which skips it. */
 const others: number[] = []
+
+/**
+ * Every Peek load on this device writes the metered frames it sent in the last window here, by load, and counts the
+ * other loads' (cbad5360). The relay counts the pubkey, but `sent` is this page's memory: a reload, or a second tab,
+ * started from nothing while the last load's catch-up was still in the relay's window, and one Peek sent 51–54 in
+ * 5 s (smoke run, 25 Nov). Timestamps only, gone a window later.
+ */
+const SHARED_KEY = 'estiva-peek:socket-frames'
+let load = Math.random().toString(36).slice(2)
+
+function sharedStore(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+function readShared(store: Storage): Record<string, number[]> {
+  try {
+    const parsed: unknown = JSON.parse(store.getItem(SHARED_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number[]>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Whether a stored time is in the window that starts at `floor` and ends now. One later than now is the clock having
+ * moved back since it was written: counted, it would hold every frame until the clock caught up, reloads included.
+ */
+const inSpan = (at: unknown, floor: number): at is number =>
+  typeof at === 'number' && at > floor && at <= floor + SHAPED_WINDOW_MS
+
+/** The metered frames the other Peek loads on this device sent after `floor`, oldest first. */
+function elsewhere(floor: number): number[] {
+  const store = sharedStore()
+  if (!store) return []
+  const out: number[] = []
+  for (const [id, times] of Object.entries(readShared(store))) {
+    if (id === load || !Array.isArray(times)) continue
+    for (const at of times) if (inSpan(at, floor)) out.push(at)
+  }
+  return out.sort((a, b) => a - b)
+}
+
+/**
+ * Writes this load's frames in the window, and drops the loads with none left in it. Two tabs writing at once can
+ * lose one's newest entry until it writes again: an undercount of a frame or two, inside the 8 the cap leaves.
+ */
+function writeShared(floor: number) {
+  const store = sharedStore()
+  if (!store) return
+  const all = readShared(store)
+  for (const [id, times] of Object.entries(all)) {
+    if (!Array.isArray(times) || !times.some((at) => inSpan(at, floor))) delete all[id]
+  }
+  all[load] = sent.slice()
+  try {
+    store.setItem(SHARED_KEY, JSON.stringify(all))
+  } catch {
+    // A full or refused store only loses the other loads' view of this one.
+  }
+}
+
+/**
+ * Frames the relay counted that no Peek load on this device sent (THE-15). The quota is the person's, and their other
+ * apps (Ship, Leaf, another device, the agent acting as them) spend it unseen; a quota refusal is the only sign of
+ * them. Without it, the reads held back by the relay's pause all went out the moment it ended, into a window still
+ * full, and a catch-up refused twice is asked whole: one of Miky's reopens read 6 MB that way.
+ */
+const unseen: number[] = []
+
+/**
+ * The relay refused a frame for the person's quota, saying its window frees in `retryMs`: count that window as full,
+ * its frames leaving evenly from then until a whole window from now, so what waits goes out as the window frees.
+ * Frames this device sent count towards it; refusals in the same burst add nothing more.
+ */
+export function noteQuotaRefused(retryMs: number, limit = FRAMES_PER_WINDOW, now: () => number = Date.now): void {
+  const at = now()
+  const floor = Math.min(at, at + retryMs - SHAPED_WINDOW_MS)
+  trim(unseen, at - SHAPED_WINDOW_MS)
+  const counted = inWindow(floor, sent).filter((t) => t > floor).length
+  const missing = limit - counted
+  if (missing <= 0) return
+  const step = (at - floor) / missing
+  for (let i = 1; i <= missing; i++) unseen.push(floor + step * i)
+  unseen.sort((a, b) => a - b)
+}
+
+/** How long until the last frame counted for a quota refusal leaves the window: 0 when none is left in it. */
+export function quotaFullForMs(now: () => number = Date.now): number {
+  const at = now()
+  trim(unseen, at - SHAPED_WINDOW_MS)
+  return unseen.length === 0 ? 0 : unseen[unseen.length - 1] + SHAPED_WINDOW_MS - at
+}
+
+/** This load's frames merged with the other loads' and the unseen ones, oldest first: what the relay's window holds. */
+function inWindow(floor: number, mine: number[]): number[] {
+  const theirs = elsewhere(floor)
+  const notOurs = unseen.filter((at) => at > floor)
+  return theirs.length === 0 && notOurs.length === 0 ? mine : [...mine, ...theirs, ...notOurs].sort((a, b) => a - b)
+}
 
 export function sendingAsRead<T>(send: () => T): T {
   readDepth += 1
@@ -109,8 +222,10 @@ function waitUnder(at: number, reserve: number): number {
   const perWindow = FRAMES_PER_WINDOW - reserve
   const perSecond = FRAMES_PER_SECOND - reserve
   let wait = 0
-  if (sent.length >= perWindow) wait = sent[sent.length - perWindow] + SHAPED_WINDOW_MS - at
-  if (sent.length >= perSecond) wait = Math.max(wait, sent[sent.length - perSecond] + 1_000 - at)
+  const counted = inWindow(at - SHAPED_WINDOW_MS, sent)
+  if (counted.length >= perWindow) wait = counted[counted.length - perWindow] + SHAPED_WINDOW_MS - at
+  trim(sentForSecond, at - 1_000)
+  if (sentForSecond.length >= perSecond) wait = Math.max(wait, sentForSecond[sentForSecond.length - perSecond] + 1_000 - at)
   return Math.max(0, wait)
 }
 
@@ -124,10 +239,10 @@ export function firstFrameWaitMs(now: () => number = Date.now): number {
   return waitUnder(at, 0)
 }
 
-/** Metered frames this tab sent since `floor` that the reader did not send. */
+/** Metered frames since `floor` that the reader did not send: this load's, and every other Peek load's on the device. */
 export function otherFramesSince(floor: number): number[] {
   trim(others, floor)
-  return others
+  return inWindow(floor, others)
 }
 
 interface Frame {
@@ -135,6 +250,13 @@ interface Frame {
   metered: boolean
   read: boolean
   first: boolean
+}
+
+/** A NIP-77 frame's reconciliation id: its second element. */
+function negId(data: string): string | undefined {
+  const start = data.indexOf('","') + 3
+  const end = data.indexOf('"', start)
+  return start > 2 && end > start ? data.slice(start, end) : undefined
 }
 
 function classify(data: unknown): Frame | null {
@@ -179,7 +301,10 @@ export function createFrameShaper(
   function put(frame: Frame) {
     if (frame.metered) {
       const at = now()
+      trim(sent, at - SHAPED_WINDOW_MS)
       sent.push(at)
+      writeShared(at - SHAPED_WINDOW_MS)
+      if (!frame.data.startsWith('["NEG-OPEN"')) sentForSecond.push(at)
       if (!frame.read || frame.first) others.push(at)
     }
     transmit(frame.data)
@@ -199,6 +324,13 @@ export function createFrameShaper(
       // REQs queued on a reconnect would otherwise reach the relay before it.
       // So may a first page's REQ, which opens a subscription of its own.
       if (frame.data.startsWith('["AUTH"') || ((queue.length === 0 || frame.first) && hasRoom(frame))) return put(frame)
+      // A catch-up's round (NIP-77, THE-6) answers the relay, so its NEG-OPEN is already sent: it is not metered and
+      // must not wait behind REQs held for room. Its NEG-CLOSE may go too, unless its NEG-OPEN is still waiting here.
+      if (frame.data.startsWith('["NEG-MSG"')) return put(frame)
+      if (frame.data.startsWith('["NEG-CLOSE"')) {
+        const id = negId(frame.data)
+        if (!queue.some((waiting) => waiting.data.startsWith('["NEG-OPEN"') && negId(waiting.data) === id)) return put(frame)
+      }
       if (frame.first) {
         let at = 0
         while (at < queue.length && queue[at].first) at += 1
@@ -219,10 +351,13 @@ export function createFrameShaper(
   }
 }
 
-/** Test seam: forget what was sent. */
+/** Test seam: forget what was sent, and start as a new load (`elsewhere` still holds what earlier ones wrote). */
 export function resetSocketFrames(): void {
+  load = Math.random().toString(36).slice(2)
   sent.length = 0
+  sentForSecond.length = 0
   others.length = 0
+  unseen.length = 0
   firstAsked.length = 0
   firstUntil = 0
 }

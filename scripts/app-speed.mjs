@@ -2,10 +2,13 @@
  * How long Leaf, Ship and the Estiva agent take to show a page, on production — the measure every issue in "Apps
  * read only what they show" proves its Done when with (APP-1). Run it before and after a change, the same way.
  *
- *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm] [--runs 3]
+ *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm] [--runs 3]
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
+ *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
+ *     [--away <minutes>]     (desk-reopen: Peek closed that long before the reopen, THE-6)
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
  *   to measure at Miky's scale (ALO-17). `--reads`: each run also keeps every relay read (when, ms, bytes, filter).
+ *   `--ship-query <q>`: every Ship leg opens with `?<q>`, such as `issueFields=on`, a tab's opt-in to a switch (ISS-4).
  *   node scripts/app-speed.mjs --together [--runs 5]   (APP-9: Leaf, Ship, Peek and the agent cold at the same moment)
  *   node scripts/app-speed.mjs --table /tmp/before.json
  *   node scripts/app-speed.mjs --compare /tmp/before.json /tmp/after.json
@@ -59,6 +62,7 @@ import { promisify } from 'node:util'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { reopenTable } from './app-speed-reopen.mjs'
 
 const run = promisify(execFile)
 const args = process.argv.slice(2)
@@ -75,7 +79,7 @@ if (SESSION && AS === 'qa1') throw new Error('--session needs --as <name>: the s
 if (!SESSION && AS !== 'qa1') throw new Error(`--as ${AS} needs --session <file>: only QA-1 signs in by itself here`)
 if (SESSION && args.includes('--together')) throw new Error('--together opens each leg as its own person: no --as/--session')
 /** Legs that read QA-1's own fixtures, measured only as QA-1. */
-const QA1_ONLY = ['teams', 'topics', 'peek-topic-all', 'peek-topic-important']
+const QA1_ONLY = ['teams', 'topics', 'peek-topic-all', 'peek-topic-important', 'desk-cmdk']
 /** `--reads`: keep every relay read of a run (when, bytes, filter), to tell which part of the app asked for it. */
 const READS = args.includes('--reads')
 /** The box the relay runs on, for its log (`--together`). */
@@ -87,10 +91,13 @@ const WEEKLY = {
   address: '30842:f3a38fa646debd4162125e0aed87b6d2393fb1ed9702b6875dcbc0c6529d64d1:52a3269d-afc9-4476-a058-9c71c3d92ee9',
   path: '/document/weekly-plans-52a3269d-afc9-4476-a058-9c71c3d92ee9',
 }
-const SHIP_PROJECT = '/project/cf23dbca-64fb-4802-a804-e0119b0d8584'
-const SHIP_ISSUE = '/issue/4fbbf7db-3007-4d38-ae7c-817bd9988480'
+/** A Ship path with `--ship-query`'s opt-in, so a switch can be measured before the relay turns it on for everyone. */
+const SHIP_QUERY = option('ship-query', '')
+const ship = (path) => (SHIP_QUERY ? `${path}${path.includes('?') ? '&' : '?'}${SHIP_QUERY}` : path)
+const SHIP_PROJECT = ship('/project/cf23dbca-64fb-4802-a804-e0119b0d8584')
+const SHIP_ISSUE = ship('/issue/4fbbf7db-3007-4d38-ae7c-817bd9988480')
 /** A topic QA-1 reads that lists Ship work, first on QA-1's Topics on 3 Nov (SHIPS-4). */
-const SHIP_TOPIC = '/topic/de0f339b-f24e-4d3c-8932-459a11fc9f71'
+const SHIP_TOPIC = ship('/topic/de0f339b-f24e-4d3c-8932-459a11fc9f71')
 /**
  * A team QA-1 is in, not archived: a row of the old Folders column's Joined view, then a My teams section of Teams,
  * which waits on the roster read. ("TEA-3 probe A" was archived, so neither column ever drew it.)
@@ -172,6 +179,57 @@ const settle = (ms) => ['--until', `'allNoPlaceholder' in __sp.marks || performa
 const whole = ['--wait', '1000', '--until', '__sp.quiet() > 5000 || performance.now() > 180000']
 const report = (label) => ['--eval', `__sp.report(${JSON.stringify(label)}, ${READS})`]
 
+// desk-reopen: the open waits until the socket is quiet too, not only HTTP (Peek reads mostly over its socket).
+const wholeAll = ['--wait', '1000', '--until', '__sp.quietAll() > 5000 || performance.now() > 120000']
+// What the copy on the device holds, read from IndexedDB: signed events (counted by their `sig`) and bytes, whatever
+// the platform's snapshot keeps them in. Kinds are counted by every `"kind":N` in the stored JSON: for comparing two
+// counts of one run, not a total that must equal `events`.
+const COPY_COUNT = `new Promise((done) => { const open = indexedDB.open('peek-device-copy'); open.onerror = () => done('{"error":"no copy"}');
+  open.onsuccess = () => { const db = open.result; const names = [...db.objectStoreNames]; if (!names.length) return done('{"events":0,"mb":0}');
+    const tx = db.transaction(names); let events = 0, bytes = 0, left = names.length; const kinds = {};
+    for (const n of names) tx.objectStore(n).getAll().onsuccess = (e) => { const text = JSON.stringify(e.target.result); bytes += text.length;
+      events += text.split('"sig":"').length - 1; for (const m of text.matchAll(/"kind":(\\d+)/g)) kinds[m[1]] = (kinds[m[1]] ?? 0) + 1;
+      if (!--left) done(JSON.stringify({ events, mb: bytes / 1e6, kinds })) } } })`
+
+// desk-reopen: what the first open, the one that fills the copy, had refused or failed: an answer that never came is
+// missing from the copy, and the reopen then asks it plainly (THE-6, the 2.2 MB run of 26 Nov).
+const FIRST_OPEN = `JSON.stringify({ firstOpen: { refused: __sp.refusals.length, failed: __sp.failed.length,
+  refusals: __sp.refusals.slice(0, 5), failures: __sp.failed.slice(0, 5),
+  catchUps: typeof __catchUps === 'function' ? (({ recent, ...total }) => total)(__catchUps()) : null } })`
+
+// desk-reopen: the Desk's own draw from the copy, in ms since the tab opened: Peek starting to read the copy and having
+// it (deviceCopy.ts's marks), the saved picture shown, and the live Desk, drawn from the copy, replacing it.
+const COPY_DRAW = `JSON.stringify({ copyDraw: { read: performance.getEntriesByName('peek-copy-read')[0]?.startTime ?? null,
+  ready: performance.getEntriesByName('peek-copy-ready')[0]?.startTime ?? null,
+  picture: window.__peekPicture?.shownAt ?? null, drawn: window.__peekPicture?.drawnAt ?? null,
+  live: window.__peekPicture?.liveAt ?? null } })`
+
+// What the reopen caught up from the copy with NIP-77 and what it asked plainly (THE-6); nothing on a build before it.
+const CATCH_UPS = `JSON.stringify({ catchUps: typeof __catchUps === 'function' ? __catchUps() : null })`
+// desk-reopen `--squeeze <n>@<ms>` (THE-15): just before the reopen, the first tab's signed-in socket spends n of the
+// person's relay quota with throwaway questions, as their other apps do (app-speed-recorder.js), and the reopen opens
+// <ms> later. A reopen that meets the quota on demand; the relay's 5 s window says how long its pause is: about
+// 5 s less the gap and the reopen's sign-in.
+const SQUEEZE = option('squeeze', undefined)
+const SQUEEZE_NEXT = (() => {
+  if (!SQUEEZE) return []
+  const [n, gap = '0'] = SQUEEZE.split('@')
+  if (!(Number(n) > 0) || !(Number(gap) >= 0)) throw new Error('--squeeze <n>@<ms>, e.g. 45@1500')
+  return ['--eval', `__spSqueezeNow(${Number(n)})`, ...(Number(gap) > 0 ? ['--wait', String(Number(gap))] : [])]
+})()
+// desk-reopen `--away <minutes>` (THE-6): Peek is closed that long before the reopen, as when someone comes back
+// after an hour. The tab moves to Peek's own /version.json, a page on the same origin that runs no Peek, so the
+// sign-in stays and nothing keeps the copy current; the reopen then catches up what changed in that time.
+const LEGS_ASKED = (option('legs', '') ?? '').split(',')
+const AWAY = args.includes('--away') ? option('away', '') : undefined
+const AWAY_NEXT = (() => {
+  if (AWAY === undefined) return []
+  if (!(Number(AWAY) > 0)) throw new Error('--away <minutes>, e.g. 60')
+  if (!LEGS_ASKED.includes('desk-reopen')) throw new Error('--away measures desk-reopen only: add it to --legs')
+  if (SQUEEZE) throw new Error('--away and --squeeze: the squeeze spends the quota from a Peek tab, which --away closes')
+  return ['--tab', '/version.json', '--wait', String(Math.round(Number(AWAY) * 60000))]
+})()
+
 const LEGS = {
   weekly: () => ['--base', 'https://leaf.estiva.app', '--url', WEEKLY.path, ...settle(150000), ...whole, ...report('weekly')],
   'weekly-from-peek': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${WEEKLY.address}`,
@@ -180,14 +238,29 @@ const LEGS = {
     ...settle(150000), ...whole, ...report('weekly-from-peek')],
   'ship-project': () => ['--base', 'https://ship.estiva.app', '--url', SHIP_PROJECT, ...settle(60000), ...whole, ...report('ship-project')],
   'ship-issue': () => ['--base', 'https://ship.estiva.app', '--url', SHIP_ISSUE, ...settle(60000), ...whole, ...report('ship-issue')],
-  'ship-projects': () => ['--base', 'https://ship.estiva.app', '--url', '/projects', ...settle(60000), ...whole, ...report('ship-projects')],
-  'ship-issues': () => ['--base', 'https://ship.estiva.app', '--url', '/issues', ...settle(60000), ...whole, ...report('ship-issues')],
-  'ship-topics': () => ['--base', 'https://ship.estiva.app', '--url', '/topics', ...settle(60000), ...whole, ...report('ship-topics')],
+  'ship-projects': () => ['--base', 'https://ship.estiva.app', '--url', ship('/projects'), ...settle(60000), ...whole, ...report('ship-projects')],
+  'ship-issues': () => ['--base', 'https://ship.estiva.app', '--url', ship('/issues'), ...settle(60000), ...whole, ...report('ship-issues')],
+  'ship-topics': () => ['--base', 'https://ship.estiva.app', '--url', ship('/topics'), ...settle(60000), ...whole, ...report('ship-topics')],
   'ship-topic': () => ['--base', 'https://ship.estiva.app', '--url', SHIP_TOPIC, ...settle(60000), ...whole, ...report('ship-topic')],
   peek: () => ['--base', 'https://peek.estiva.app', '--url', WEEKLY.path, ...settle(60000), ...whole, ...report('peek')],
   teams: () => ['--base', 'https://peek.estiva.app', '--url', '/app/teams', ...settle(60000), ...whole, ...report('teams')],
   topics: () => ['--base', 'https://peek.estiva.app', '--url', '/app/topics', ...settle(60000), ...whole, ...report('topics')],
   desk: () => ['--base', 'https://peek.estiva.app', '--url', '/app/desk', ...settle(60000), ...whole, ...report('desk')],
+  // Desk, then ⌘K: two words, a rest on the first lit row, three ↓ 150 ms apart and a rest on the last. What `desk` does
+  // not read is what the box read: its search, and each card it showed beside the box (KIN-3). QA-1's own fixtures.
+  'desk-cmdk': () => ['--base', 'https://peek.estiva.app', '--url', '/app/desk', ...settle(60000), ...whole,
+    '--press', 'Control+k', '--wait', '1500', '--type', option('cmdk-words', 'live widget'), '--wait', '4000',
+    '--press', 'ArrowDown', '--wait', '150', '--press', 'ArrowDown', '--wait', '150', '--press', 'ArrowDown', '--wait', '1500',
+    ...whole, ...report('desk-cmdk')],
+  // A reopen of the Desk from the copy on the device: an open that fills the copy and goes quiet on both doors, then
+  // the Desk again in a new tab of the same browser with the first one closed (probe --tab), as Miky does when he
+  // comes back to Peek. The report is the reopen's alone; the copy is counted before and after it.
+  // Peek saves the copy behind the reads (deviceCopy.ts queues them): 5 s more before the count and the reopen.
+  // The copy is counted twice before the reopen, 5 s and 15 s after the first open went quiet: a copy still growing
+  // between them is a save that lags the reads, and a reopen 5 s after quiet starts from less than the person read.
+  'desk-reopen': () => ['--base', 'https://peek.estiva.app', '--url', '/app/desk', ...settle(60000), ...wholeAll,
+    '--eval', FIRST_OPEN, '--wait', '5000', '--eval', COPY_COUNT, '--wait', '10000', '--eval', COPY_COUNT, ...SQUEEZE_NEXT, ...AWAY_NEXT, '--tab', '/app/desk', ...settle(60000), ...wholeAll, '--eval', COPY_COUNT,
+    '--eval', CATCH_UPS, '--eval', COPY_DRAW, ...report('desk-reopen')],
   'peek-topic-all': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('All'), ...report('peek-topic-all')],
   'peek-topic-important': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('Important'), ...report('peek-topic-important')],
   ...Object.fromEntries(Object.keys(PAGES).map((leg) => [leg, () => ['--base', 'https://peek.estiva.app', '--url', PAGES[leg][0], ...settle(60000), ...whole, ...report(leg)]])),
@@ -202,16 +275,26 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined) {
   let died = ''
   try {
     const signIn = session ? ['--as', as, '--session', session] : ['--as', as]
-    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 }))
+    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) }))
   } catch (error) {
     stdout = error.stdout
     died = `probe exited ${error.code ?? error.signal}: ${String(error.stderr ?? error.message).trim().split('\n').slice(-3).join(' | ')}`
   }
   let out = {}
-  try { out = JSON.parse(stdout) } catch {}
+  try { out = JSON.parse(stdout) } catch { died ||= `unreadable probe output: ${String(stdout ?? '').slice(-200)}` }
   const step = (out.steps ?? []).find((s) => 'eval' in s && typeof s.result === 'string' && s.result.startsWith('{"label"'))
   const failure = out.failure ?? (out.steps ?? []).filter((s) => s.error).map((s) => s.error).join('; ')
-  return step ? { ...JSON.parse(step.result), failure: failure || undefined } : { label: leg, failure: failure || died || 'no report' }
+  // desk-reopen: what the copy on the device held before and after the reopen (COPY_COUNT's answers).
+  const copy = (out.steps ?? []).filter((s) => typeof s.result === 'string' && /^\{"(events|error)"/.test(s.result)).map((s) => JSON.parse(s.result))
+  const caught = (out.steps ?? []).find((s) => typeof s.result === 'string' && s.result.startsWith('{"catchUps"'))
+  const catchUps = caught ? JSON.parse(caught.result).catchUps : undefined
+  const first = (out.steps ?? []).find((s) => typeof s.result === 'string' && s.result.startsWith('{"firstOpen"'))
+  const firstOpen = first ? JSON.parse(first.result).firstOpen : undefined
+  const drew = (out.steps ?? []).find((s) => typeof s.result === 'string' && s.result.startsWith('{"copyDraw"'))
+  const copyDraw = drew ? JSON.parse(drew.result).copyDraw : undefined
+  return step
+    ? { ...JSON.parse(step.result), ...(copy.length ? { copy } : {}), ...(catchUps ? { catchUps } : {}), ...(firstOpen ? { firstOpen } : {}), ...(copyDraw ? { copyDraw } : {}), failure: failure || undefined }
+    : { label: leg, failure: failure || died || 'no report' }
 }
 
 /** One MCP tool call on a fresh server: what it read from the relay and what it handed back. */
@@ -399,18 +482,20 @@ if (args.includes('--compare')) {
   // Peek's Topics column (TOPI-7), cold: one of QA-1's topics, a row drawn once the column's reads land.
   if (legs.includes('topics')) awaitList.push(['^peek\\.', '^/app/topics/?$', [option('topics-await', TOPICS_AWAIT)]])
   // Peek's Desk (ACT-9), cold: its Open work heading; the whole load is the measure, the rows' dots read what it holds.
-  if (legs.includes('desk')) awaitList.push(['^peek\\.', '^/app/desk/?$', ['Open work']])
+  if (legs.some((l) => l.startsWith('desk'))) awaitList.push(['^peek\\.', '^/app/desk/?$', ['Open work']])
   // Before Weekly Plans' Peek entry, whose path pattern would match this topic too.
   if (legs.some((l) => l.startsWith('peek-topic-'))) awaitList.unshift(['^peek\\.', QA_TOPIC.path, [QA_TOPIC.own]])
   // The title-dot pages (ACT-4), each by its own path, ahead of the patterns above that would match a topic's too.
   // A topic's path matches at /topic/ and /document/ alike.
   for (const leg of legs) if (PAGES[leg]) awaitList.unshift(['^peek\\.', `${escapeRe(PAGES[leg][0].split('?')[0].replace(/^\/(topic|document)\//, '/'))}/?$`, [PAGES[leg][1]]])
   const awaitFile = join(scratch, 'recorder.js')
-  writeFileSync(awaitFile, `window.__spAwait = ${JSON.stringify(awaitList)};\n${readFileSync(RECORDER, 'utf8')}`)
+  // desk-reopen's extra recording (every socket frame's moment, the page's changes) stays off for the other legs.
+  const watch = legs.includes('desk-reopen') ? 'window.__spWatch = true;\n' : ''
+  writeFileSync(awaitFile, `window.__spAwait = ${JSON.stringify(awaitList)};\n${watch}${readFileSync(RECORDER, 'utf8')}`)
   const keep = (n, reports) => {
     for (const r of reports) {
       ;(result.rows[r.label] ??= []).push(r)
-      console.error(`run ${n} ${r.label}: ${r.marks ? `text ${sec(r.marks.allTexts === undefined ? null : r.marks.allTexts + r.bounceMs)}` : `answer ${sec(r.ms)}`}, ${r.reads} reads, ${mbs(r.mb)}${r.failed?.length ? `, relay failed ${r.failed.length}×` : ''}${r.failure ? `, FAILED: ${String(r.failure).slice(0, 160)}` : ''}`)
+      console.error(`run ${n} ${r.label}: ${r.marks ? `text ${sec(r.marks.allTexts === undefined ? null : r.marks.allTexts + r.bounceMs)}` : `answer ${sec(r.ms)}`}, ${r.reads} reads, ${mbs(r.mb)}${r.squeeze ? `, squeeze ${r.squeeze.sent} sent ${sec(r.squeeze.msBefore)} before (${r.squeeze.refused} refused), app refused ${r.refusals?.length ?? 0}×` : ''}${r.failed?.length ? `, relay failed ${r.failed.length}×` : ''}${r.failure ? `, FAILED: ${String(r.failure).slice(0, 160)}` : ''}`)
     }
     writeFileSync(out, JSON.stringify(result))
   }
@@ -434,5 +519,6 @@ if (args.includes('--compare')) {
     }
   }
   console.log(table(result))
+  if (result.rows['desk-reopen']) console.log(`\nReopen of the Desk from the copy (${result.as}):\n${reopenTable(result.rows['desk-reopen'])}`)
   console.error(`\nRaw runs: ${out}`)
 }

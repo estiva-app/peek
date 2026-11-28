@@ -2,11 +2,12 @@ import { useEffect, useReducer, useState, type DragEvent } from 'react'
 import { IconArchive, IconPlus } from '@tabler/icons-react'
 import { CollapsibleSection, CommandPalette, CommandPaletteSearch, CornerMenu, EmptyState, KindIcon, SectionHeader, isApplePlatform, thingKindOf, type CommandPaletteRow } from '@estiva-app/ui'
 import type { FileLook } from '@estiva-app/interop'
-import { fileChoices, subscribeReferences, type TopicFile, type useTopicFiles } from '@/api'
+import { fileChoices, spaceTeamOf, subscribeReferences, useTeams, type TopicFile, type useTopicFiles } from '@/api'
 import { MessageCard } from '@/components/ui/MessageLinks'
 import { referenceOfValue } from '@/lib/embedValue'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { useReportFailure } from '@/lib/failureReports'
 
 /**
  * **A topic's files, in its Overview column** (TOP-3; why:
@@ -50,6 +51,7 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
   mayChange?: boolean
 }) {
   const { state, busy, setListed, move, setLook, putBack } = read
+  useReportFailure(typeof state === 'object' && 'failed' in state ? 'not-loaded' : undefined)
   const { showToast } = useToast()
   const [picking, setPicking] = useState(false)
   // The file being dragged, and where it would land: before the live file at that index (the length: after the last).
@@ -59,13 +61,16 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
   const live = files.filter((file) => !file.archived)
   const archived = files.filter((file) => file.archived)
   const changes = !readOnly && mayChange
+  // An initiative is a topic no team marks as its space (Katerina, 16 November, Q-01 A): its empty line says so (I-18).
+  const { teams } = useTeams()
+  const initiative = !!teams && !spaceTeamOf(teams, topic)
 
   const change = async (file: string, listed: boolean) => {
     const result = await setListed(file, listed)
-    if (!result.ok) showToast({ label: result.reason, type: 'error' })
+    if (!result.ok) showToast({ label: result.reason, type: 'error', failure: 'not-saved' })
   }
   const told = (result: { ok: true } | { ok: false; reason: string }) => {
-    if (!result.ok) showToast({ label: result.reason, type: 'error' })
+    if (!result.ok) showToast({ label: result.reason, type: 'error', failure: 'not-saved' })
   }
 
   // Remove, with Undo bringing it back where it was, as it looked (TOPI-5): the file before it in the topic's own order.
@@ -73,7 +78,7 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
     const at = files.findIndex((f) => f.file === gone.file)
     const after = at > 0 ? files[at - 1].file : null
     const result = await setListed(gone.file, false)
-    if (!result.ok) return showToast({ label: result.reason, type: 'error' })
+    if (!result.ok) return showToast({ label: result.reason, type: 'error', failure: 'not-saved' })
     showToast({ label: `Removed “${nameOf(gone)}”`, type: 'success', actionLabel: 'Undo', onAction: () => void putBack(gone.listed, after).then(told) })
   }
 
@@ -126,7 +131,7 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
         {state === 'loading' ? null : 'failed' in state ? (
           <EmptyState scope="section" message="Couldn’t load the files. Reload to try again." />
         ) : files.length === 0 ? (
-          <EmptyState scope="section" message="None yet. A topic can be only a conversation." />
+          <EmptyState scope="section" message={`None yet. ${initiative ? 'An initiative' : 'A topic'} can be only a conversation.`} />
         ) : (
           <>
             {live.map((entry, index) => {
@@ -178,7 +183,9 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
               // The kit's folding row, closed: out of the way, one press from here (Miky, 6 Nov). Read-only inside, as an archived file is everywhere.
               <CollapsibleSection
                 look="row"
-                title={`Archived · ${archived.length}`}
+                title="Archived"
+                // The count beside the title, in a count's type, not typed into it (Katerina, 16 November).
+                count={archived.length}
                 icon={<IconArchive size={16} stroke={1.5} />}
                 defaultOpen={false}
                 contentClassName="flex flex-col gap-3 pt-2"

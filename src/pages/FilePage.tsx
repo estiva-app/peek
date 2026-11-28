@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EmptyState, showInConversationWhenDrawn } from '@estiva-app/ui'
 import { PeekFrame } from '@/layouts/PeekFrame'
@@ -7,16 +7,16 @@ import { PendingColumn, TopicsColumn } from '@/components/views/TopicsColumn'
 import { forgetOpenedFrom, openedFrom, type ListColumnName } from '@/lib/openedFrom'
 import { useFilePane } from '@/components/views/useFilePane'
 import { useFileView } from '@/components/views/useFileView'
-import { useFileAddress, rememberFileAddress, useFolderContents, useReferenceFolder, useRememberFile, useTopicsColumn } from '@/api'
-import { addressFromRef, filePath, identifierFromRef, shortFilePath } from '@/lib/objectUrl'
+import { identifierFromRef, KIND_BARE_FILE } from '@estiva-app/interop'
+import { useFileAddress, rememberFileAddress, spaceTeamOf, useFolderContents, useReferenceFolder, useRememberFile, useRouteWords, useTeams } from '@/api'
+import { filePath, isNaddrPath } from '@/lib/objectUrl'
+import { showConversationItemWhenDrawn } from '@/lib/messageAnchor'
 import { channelDestination, legacyTopicByChannel } from '@/lib/legacyTopicLinks'
 import { useLastSelection } from '@/lib/lastSelection'
-import { KIND_TOPIC } from '@/nostr/foreign'
 import { fileTabTitle, useTabTitle } from '@/lib/useTabTitle'
 
 /**
- * `/<word>/<slug>-<d>` and `/topic/<address>` — one file, in three panes
- * (FOL-19, FOL-37, FOL-39).
+ * `/<word>/<slug>-<d>` — one file, in three panes (FOL-19, FOL-37, FOL-39).
  *
  * **One page shape for every file, Peek's or anybody's.** RFC 0.5 §10.7 says
  * Peek is where a file's conversation is read; this is the page that claim
@@ -39,19 +39,17 @@ import { fileTabTitle, useTabTitle } from '@/lib/useTabTitle'
  * than the source of truth: the Folder comes off the resolved file (`h`), the
  * parent off `parentRef`, and the left pane opens to where the file is.
  *
- * ## Two grammars, one route
+ * ## One grammar
  *
  * `/<word>/<slug>-<d>` is a file in the short form §7 gives every object —
  * `/topic/` for a bare file (FOL-37), `/project/` and `/issue/` for Ship's,
- * and whatever word any other manifest declares (FOL-39, §7.7) — and
- * `/topic/<address>` is any file at all. `addressFromRef` tells them apart
- * without fetching anything — an address carries two colons and a slug
- * carries none. The short form costs one `#d` query over the word's kinds to
- * recover the author (`useFileAddress`), after which both grammars resolve
- * identically, and a file opened from the long form is canonicalised to the
- * short one the way `TopicsPage` refreshes a stale slug. The word itself is
- * not checked here: one nobody declares resolves over every declared kind,
- * so a link with a word Peek has not heard of still opens the file it names.
+ * and whatever word any other manifest declares (FOL-39, §7.7). It costs one
+ * `#d` query over the word's kinds to recover the author (`useFileAddress`).
+ * The word itself is not checked here: one nobody declares resolves over every
+ * declared kind, so a link with a word Peek has not heard of still opens the
+ * file it names. Peek's old long link, `/topic/<kind>:<pubkey>:<d>`, is read
+ * by nothing since the stored ones were rewritten (LIN-8): it carries no
+ * `<slug>-<d>`, so it is a link that points at nothing.
  *
  * The short form used to be the Convex channel topic's. A link that still names
  * one — its uuid is a channel's, and `legacyTopicLinks` holds it — is sent on
@@ -65,19 +63,21 @@ import { fileTabTitle, useTabTitle } from '@/lib/useTabTitle'
  * person is reading one file's talk and not the team's general chat — a sibling
  * in the same Folder stays exactly as unread as it was. Verified against Ship's
  * issue page, which marks only the issue.
+ *
+ * ## At `/o/<naddr>`
+ *
+ * `ObjectPage` draws a file here, by `address`, when the file's link is its
+ * `naddr` form (LIN-3): a kind whose owner declares no word, or any kind
+ * before the manifests are read. The URL it was reached at stays (§7.7 rule
+ * 4); once a word is known the page moves to `/<word>/…` as from any other
+ * address. A word route is never sent to `/o/`.
  */
-export function FilePage() {
+export function FilePage({ address: drawnAt }: { address?: string } = {}) {
   const { word = 'topic', ref } = useParams<{ word: string; ref: string }>()
-  const address = ref ? addressFromRef(ref) : null
-  /*
-    A topic is not a file page. A `39000:` address resolves — it is a real
-    addressable event — but its conversation is `kind:9` messages carrying `h`
-    and no `a`, so this page would draw it as a file nobody has said anything
-    about. A retired topic's channel lands on the file its conversation moved
-    to, and any other channel — a team — on its Folder (FOL-26). Decided before
-    the read, so the redirect costs no round trip.
-  */
-  const topicIdentifier = address?.startsWith(`${KIND_TOPIC}:`) ? address.split(':')[2] : null
+  // Drawn again when the manifests' words arrive, so the page can move to its short link.
+  useRouteWords()
+  // An address only ever comes from `ObjectPage` (`/o/<naddr>`): a path's ref is a `<slug>-<d>` (LIN-8).
+  const address = drawnAt ?? null
   /*
     The short form: a `d` and nothing else (FOL-37). A Convex topic's link
     carried a channel uuid in the same position, so the uuid is first tried
@@ -87,9 +87,7 @@ export function FilePage() {
   const identifier = ref && !address ? identifierFromRef(ref) : null
   const legacyTopic = identifier ? legacyTopicByChannel(identifier) : undefined
   const shortForm = useFileAddress(word, legacyTopic ? null : identifier)
-  const fileAddress = topicIdentifier
-    ? null
-    : (address ?? (typeof shortForm === 'object' && 'address' in shortForm ? shortForm.address : null))
+  const fileAddress = address ?? (typeof shortForm === 'object' && 'address' in shortForm ? shortForm.address : null)
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -101,8 +99,18 @@ export function FilePage() {
     only exists in this tab.
   */
   const openThreadId = searchParams.get('thread') ?? undefined
+  /*
+    A thread the address names on arrival — a line in a dot's list or a row's card, a Screener item, a link — is shown
+    where it was said: scrolled into view once drawn (Katerina, 15 November, U-07). A thread opened on the page itself
+    is already where the person is looking, so it is left where it is.
+  */
+  const openedHere = useRef<string | null>(null)
+  useEffect(() => {
+    if (openThreadId && openThreadId !== openedHere.current) void showConversationItemWhenDrawn(openThreadId)
+  }, [openThreadId])
   const setOpenThread = useCallback(
     (id: string | null) => {
+      openedHere.current = id
       const next = new URLSearchParams(searchParams)
       if (id) next.set('thread', id)
       else next.delete('thread')
@@ -138,16 +146,17 @@ export function FilePage() {
 
   /*
     Canonicalise (FOL-37, FOL-39), the way `TopicsPage` does: a file reached
-    from its long form, from a short link whose slug a rename has left stale,
+    at its `/o/<naddr>`, from a short link whose slug a rename has left stale,
     or under a word its own app did not declare, is given the URL `filePath`
     writes for it now that its title and kind are known. The identity in the
     URL is what resolved and the rest is decoration, so this needs no redirect
     table — and it is what makes the address bar the link to copy. Only a kind
-    with a declared word has a short form; any other kind's long form is
-    already canonical and is left alone.
+    with a declared word has a short form; any other kind stays at its `/o/`.
   */
   const shortFormAddress = file?.address ?? null
-  const canonicalPath = shortFormAddress ? shortFilePath(shortFormAddress, file?.slots.title?.value) : null
+  const linkPath = shortFormAddress ? filePath(shortFormAddress, file?.slots.title?.value) : null
+  // Only a word's link is moved to: `/o/` is where a file with no word yet stays, never where a page is sent.
+  const canonicalPath = linkPath && !isNaddrPath(linkPath) ? linkPath : null
   useEffect(() => {
     if (canonicalPath && shortFormAddress && location.pathname !== canonicalPath) {
       // The short form carries no author; the page has one, so the replace costs no read.
@@ -243,9 +252,12 @@ export function FilePage() {
     onListingChanged: reloadTeam,
   })
 
-  if (topicIdentifier) return <Navigate to={channelDestination(topicIdentifier)} replace />
   // A Convex topic's old short link: the file its conversation moved to.
-  if (identifier && legacyTopic) return <Navigate to={channelDestination(identifier)} replace />
+  if (identifier && legacyTopic) {
+    // Its file's short link carries no author; the table has the address, so the next page costs no `#d` read.
+    if ('file' in legacyTopic) rememberFileAddress(legacyTopic.file)
+    return <Navigate to={channelDestination(identifier)} replace />
+  }
 
   if (!address && !identifier) {
     // The window's height, so the line sits in its middle (D46).
@@ -287,19 +299,24 @@ export function FilePage() {
 }
 
 /**
- * Which column a file's page shows beside it, Topics or Folders (TOP-4): the
+ * Which column a file's page shows beside it, Initiatives or Teams (TOP-4): the
  * one the clicked row was in. Opened any other way — a link, a card, Desk,
- * the launcher — Topics when it is one of your topics or one of them lists
- * it, else Folders, decided once per file so the column does not change under
- * the person. Kept in the history entry once the address bar has settled, so
- * a reload or Back shows the same one. `undefined` until it is known.
+ * the launcher — by what the file is (Katerina, 16 November, the navigation
+ * prototype: "the rail lights the section you are in"): an initiative, a place
+ * no team marks as its space, under Initiatives; a team's space and every
+ * other file under Teams, where it lives. Decided once per file so the column
+ * does not change under the person. Kept in the history entry once the address
+ * bar has settled, so a reload or Back shows the same one. `undefined` until
+ * it is known.
  */
 const FILE_COLUMN_WAIT_MS = 3_000
 
 function useFileColumn(address: string | null, settled: boolean): ListColumnName | undefined {
   const location = useLocation()
   const navigate = useNavigate()
-  const { column } = useTopicsColumn()
+  const { teams } = useTeams()
+  const column = (at: string): ListColumnName | undefined =>
+    Number(at.split(':')[0]) !== KIND_BARE_FILE ? 'folders' : teams === null ? undefined : spaceTeamOf(teams, at) ? 'folders' : 'topics'
   const state = location.state as { column?: unknown } | null
   const kept = state?.column === 'topics' || state?.column === 'folders' ? state.column : undefined
   const clicked = !kept && address ? openedFrom(address) : undefined
