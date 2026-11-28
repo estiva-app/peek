@@ -58,7 +58,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   decorators: [
     (Story, { parameters }) => (
-      <MemoryRouter initialEntries={[(parameters.route as string | undefined) ?? '/app/topics']}>
+      <MemoryRouter initialEntries={[(parameters.route as string | undefined) ?? '/app/initiatives']}>
         <DebugProvider>
           <PeekDataProvider>
             <LastSelectionProvider>
@@ -254,7 +254,7 @@ export const RejectedItemLeavesNoLine: Story = {
 
 /** Miky looks at: in a DM with Katerina (only the two of them read it, unlike any team) the ⋯ has no Mark as row at all. */
 export const PrivateDmOffersNoMark: Story = {
-  parameters: { route: '/app/people/katerina' },
+  parameters: { route: '/app/dms/katerina' },
   play: openMenuOn('Same for me.'),
   render: () => (
     <PeoplePageView

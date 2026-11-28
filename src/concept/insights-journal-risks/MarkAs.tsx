@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { IconAlertTriangle, IconBarrierBlock, IconBulb, IconHelpCircle, IconHighlight, IconNotebook, IconSquareCheck, IconX } from '@tabler/icons-react'
-import { Button, Card, Chip, EditableText, IconButton, Kbd, MenuItem, MenuSeparator, MenuSub, MetaText, Tooltip, WithTooltip, useToast, type ChipType, type PickerOption } from '@estiva-app/ui'
+import { Button, Card, EditableText, IconButton, Kbd, Link, MenuItem, MenuSeparator, MenuSub, MetaText, Tooltip, WithTooltip, cn, useToast, type ChipType, type PickerOption } from '@estiva-app/ui'
 
 /**
  * TRIAL (Miky, 19 Nov, to judge on this prototype; no record yet): a fourth type, To-do (a light task anyone marks, made
@@ -68,12 +68,12 @@ function SubRowKey({ keys }: { keys: string }) {
 }
 /** The symbol at a row's right edge as plain muted text, no key chip (Miky, 19 Nov: subtle, as Linear's menus). */
 
-export const TYPE_META: Record<ItemType, { label: string; plural: string; tab: string; line: string; text: string; icon: (size?: number) => ReactNode }> = {
-  insight: { label: 'Insight', plural: 'Insights', tab: 'Insights', line: 'border-warning-default', text: 'text-warning-default', icon: (s = 16) => <IconBulb size={s} stroke={1.5} /> },
-  journal: { label: 'Journal entry', plural: 'Journal entries', tab: 'Journal', line: 'border-info-default', text: 'text-info-default', icon: (s = 16) => <IconNotebook size={s} stroke={1.5} /> },
-  risk: { label: 'Risk', plural: 'Risks', tab: 'Risks & questions', line: 'border-error-default', text: 'text-error-default', icon: (s = 16) => <IconAlertTriangle size={s} stroke={1.5} /> },
-  todo: { label: 'To-do', plural: 'To-dos', tab: 'To-dos', line: 'border-success-default', text: 'text-success-default', icon: (s = 16) => <IconSquareCheck size={s} stroke={1.5} /> },
-  highlight: { label: 'Highlight', plural: 'Highlights', tab: 'Highlights', line: 'border-border-strong', text: 'text-text-secondary', icon: (s = 16) => <IconHighlight size={s} stroke={1.5} /> },
+export const TYPE_META: Record<ItemType, { label: string; plural: string; tab: string; line: string; text: string; icon: (size?: number, stroke?: number) => ReactNode }> = {
+  insight: { label: 'Insight', plural: 'Insights', tab: 'Insights', line: 'border-warning-default', text: 'text-warning-default', icon: (s = 16, w = 1.5) => <IconBulb size={s} stroke={w} /> },
+  journal: { label: 'Journal entry', plural: 'Journal entries', tab: 'Journal', line: 'border-info-default', text: 'text-info-default', icon: (s = 16, w = 1.5) => <IconNotebook size={s} stroke={w} /> },
+  risk: { label: 'Risk', plural: 'Risks', tab: 'Risks & questions', line: 'border-error-default', text: 'text-error-default', icon: (s = 16, w = 1.5) => <IconAlertTriangle size={s} stroke={w} /> },
+  todo: { label: 'To-do', plural: 'To-dos', tab: 'To-dos', line: 'border-success-default', text: 'text-success-default', icon: (s = 16, w = 1.5) => <IconSquareCheck size={s} stroke={w} /> },
+  highlight: { label: 'Highlight', plural: 'Highlights', tab: 'Highlights', line: 'border-border-strong', text: 'text-text-secondary', icon: (s = 16, w = 1.5) => <IconHighlight size={s} stroke={w} /> },
 }
 
 /**
@@ -90,23 +90,50 @@ export const wordColour = (word: MarkWord): string => (word === 'Question' ? QUE
  */
 export const wordTone = (word: MarkWord, prop: 'color' | 'borderColor' | 'backgroundColor' = 'color') => ({ [prop]: wordColour(word) })
 
-/** Each word as the kit's Chip (Katerina, 29 Nov: Jan's colours, as the Chip's own types). */
+/** Each word's type, in the kit Chip's types (Katerina, 29 Nov: Jan's colours). */
 export const CHIP_TYPE: Record<MarkWord, ChipType> = { Highlight: 'neutral', Insight: 'warning', Question: 'warning', 'To-do': 'success', Decision: 'info', Update: 'info', Concern: 'error', Blocker: 'error' }
 
-/** A highlight's chip: the kit's Chip in its word's type, with the word's icon; a link that opens the item (Katerina, 29 Nov). */
+/**
+ * The small chip's tint per type (Katerina, 29 Nov: custom for now — much smaller than the kit's Chip, no mono, Jan's
+ * icons and colours kept): the kit Chip's own muted tints and type colours, without its outline and glow.
+ */
+const SMALL_CHIP_CLASSES: Record<ChipType, string> = {
+  neutral: 'bg-bg-inset text-text-secondary',
+  brand: 'bg-accent-muted text-accent-text',
+  info: 'bg-info-muted text-info-default',
+  warning: 'bg-warning-muted text-warning-default',
+  success: 'bg-success-muted text-success-default',
+  error: 'bg-error-muted text-error-default',
+}
+
+/** The word as a small chip: 16px tall, the chip size (11px) in the body font, a 10px icon. */
+function SmallChip({ word }: { word: MarkWord }) {
+  return (
+    <span className={cn('inline-flex h-4 shrink-0 items-center gap-1 rounded-full px-1.5 text-chip leading-none', SMALL_CHIP_CLASSES[CHIP_TYPE[word]])}>
+      {/* A 2px line at 10px (the house 1.5 drew a 0.6px line here, fainter than one screen pixel): departs from Tabler at 1.5, chips only. */}
+      {wordIcon(word, 10, 2)}
+      {word}
+    </span>
+  )
+}
+
+/** A highlight's chip, small; a link that opens the item when it has one (Katerina, 29 Nov, point 5). */
 export function MarkChip({ word, tooltip, onOpen }: { word: MarkWord; tooltip?: string; onOpen?: () => void }) {
-  const chip = (
-    <Chip
-      type={CHIP_TYPE[word]}
-      label={word}
-      leadingIcon={wordIcon(word, 12)}
+  const chip = onOpen ? (
+    <Link
       href="#"
+      variant="plain"
+      className="flex shrink-0"
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        onOpen?.()
+        onOpen()
       }}
-    />
+    >
+      <SmallChip word={word} />
+    </Link>
+  ) : (
+    <SmallChip word={word} />
   )
   return tooltip ? (
     <WithTooltip label={tooltip} wrapperClassName="flex shrink-0">
@@ -118,8 +145,8 @@ export function MarkChip({ word, tooltip, onOpen }: { word: MarkWord; tooltip?: 
 }
 
 /** A word's own icon where its type's would blur them (Miky, 16 Nov: Concern, Question and Blocker each need their own). */
-export const wordIcon = (word: MarkWord, size = 16): ReactNode =>
-  word === 'Question' ? <IconHelpCircle size={size} stroke={1.5} /> : word === 'Blocker' ? <IconBarrierBlock size={size} stroke={1.5} /> : TYPE_META[TYPE_OF[word]].icon(size)
+export const wordIcon = (word: MarkWord, size = 16, stroke = 1.5): ReactNode =>
+  word === 'Question' ? <IconHelpCircle size={size} stroke={stroke} /> : word === 'Blocker' ? <IconBarrierBlock size={size} stroke={stroke} /> : TYPE_META[TYPE_OF[word]].icon(size, stroke)
 
 /** Each type's own statuses on the shared stages (record every-app-relies-on-an-items-stage…): Rejected from Proposed for all three. */
 export type Status = 'proposed' | 'accepted' | 'open' | 'outdated' | 'superseded' | 'resolved' | 'rejected' | 'done' | 'dropped'
@@ -198,7 +225,8 @@ export function MarkAsRows({ mark, onMark, onOpen, refused = false }: { mark?: M
     return (
       <>
         {isUnsorted(mark.word) && words('Sort as')}
-        <MenuItem label={`Open ${mark.word}`} leading={<span style={wordTone(mark.word)}>{wordIcon(mark.word)}</span>} onClick={onOpen} />
+        {/* No leading icon (Katerina, 29 Nov). */}
+        <MenuItem label={`Open ${mark.word}`} onClick={onOpen} />
       </>
     )
   return words('Mark as')

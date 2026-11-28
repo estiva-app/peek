@@ -14,6 +14,7 @@ import { ReplyCard } from '@/components/ReplyCard'
 import { ConversationBox } from '@/components/ui/ConversationBox'
 import { HighlightNotice, ItemContent, ItemFields, fromTool } from './ItemDetail'
 import { NOW } from './messages'
+import { MarkChip } from './MarkAs'
 import { CLAUDE, ITEMS, KATERINA, MIKY, PROJECT, TEAM, type Item, type Person } from './fixtures'
 import type { StoryMark } from './messages'
 import { whyFor } from './TypedMark'
@@ -83,7 +84,8 @@ export function ItemBeside({ item, deleted, onBack, onClose }: { item: Item; del
                 <IconArrowLeft size={16} stroke={1.5} />
               </IconButton>
             )}
-            {item.word}
+            {/* The kind as the small chip, as the message wears it (Katerina, 29 Nov). */}
+            <MarkChip word={item.word} />
           </span>
         }
         actions={
