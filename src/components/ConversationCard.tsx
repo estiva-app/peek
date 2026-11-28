@@ -19,7 +19,7 @@ import { formatReplyTimestamp } from '@/api/format'
  * `menu` slot, after Resolve) and its marked line around the card, handed in by the concept's story. Absent
  * everywhere in the app, so nothing changes there. Never merged.
  */
-export const ConceptMessage = createContext<{ menu(id: string, text: string): ReactNode; menuAfter?(id: string): ReactNode; wrap(id: string, card: ReactNode): ReactNode } | null>(null)
+export const ConceptMessage = createContext<{ menu(id: string, text: string): ReactNode; menuAfter?(id: string): ReactNode; below?(id: string): ReactNode; wrap(id: string, card: ReactNode): ReactNode } | null>(null)
 
 export const DELETE_NOTE = 'Peek asks the relay to delete it. The relay decides, and copies held by other apps are unaffected.'
 
@@ -380,6 +380,8 @@ export function ConversationCard({
         // The author's ✕, offered where Edit is: an edit with that card `none` and every other kept (§13.6.2).
         onRemoveCard={isOwnMessage && !readOnly && onEmbedsChange ? (value) => onEmbedsChange(withoutCard(embeds, value)) : undefined}
       />
+      {/* CONCEPT ONLY (concept/insights-journal-risks): a thread's marked replies, inside the message, under its words. Never merged. */}
+      {concept?.below?.(messageId ?? '')}
     </KitConversationCard>
   )
   return concept ? concept.wrap(messageId ?? '', card) : card

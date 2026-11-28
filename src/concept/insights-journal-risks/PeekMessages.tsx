@@ -6,8 +6,8 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconBell, IconBellOff, IconBellRinging, IconDotsVertical, IconSparkles, IconUsers } from '@tabler/icons-react'
-import { ActivityLine, Button, Chip, ConversationLayout, EmptyState, KindIcon, MembersPill, Menu, MenuItem, MenuSection, PageHeader, RepliesRow, Thread, Toolbar, ToolbarButton, WithTooltip } from '@estiva-app/ui'
+import { IconArrowNarrowRight, IconBell, IconBellOff, IconBellRinging, IconDotsVertical, IconSparkles, IconUsers } from '@tabler/icons-react'
+import { ActivityLine, Avatar, Button, Chip, ConversationLayout, EmptyState, KindIcon, MembersPill, Menu, MenuItem, MenuSection, MetaText, PageHeader, Thread, Toolbar, ToolbarButton, WithTooltip } from '@estiva-app/ui'
 import { ConversationCard, ConceptMessage } from '@/components/ConversationCard'
 import { ReplyCard } from '@/components/ReplyCard'
 import { TopicState } from '@/components/ui/TopicState'
@@ -30,7 +30,7 @@ import { NOW, TOPICS, marked, titleOf as topicTitle, type StoryMark, type StoryM
  * Hands Peek's message card its Mark as… rows and its chip. `privateRoom` is a place whose readers differ from any
  * team's (a DM): no Mark row at all. Marking is at once, with a notice; Delete highlight takes the chip away.
  */
-function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice, onOpen, onOpenItem, children }: { messages: StoryMessage[]; privateRoom: boolean; me: Who; about?: string; notice?: MarkWord; onOpen?: (id: string) => void; onOpenItem?: (mark: StoryMark, message: StoryMessage) => void; children: ReactNode }) {
+function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice, onOpenItem, children }: { messages: StoryMessage[]; privateRoom: boolean; me: Who; about?: string; notice?: MarkWord; onOpenItem?: (mark: StoryMark, message: StoryMessage) => void; children: ReactNode }) {
   // A sure suggestion that arrived after sending marks the message at once; an unsure one is only offered under it.
   const titleOf = (text: string) => text.split('\n')[0].split(/(?<=[.!?])\s/)[0].slice(0, 80)
   const [marks, setMarks] = useState<Record<string, StoryMark | undefined>>(() =>
@@ -66,15 +66,18 @@ function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice
     ),
     // Delete highlight among the menu's last rows, before Delete (Katerina, 29 Nov, point 10).
     menuAfter: (id: string) => <MarkAfterRows mark={marks[id]} refused={privateRoom} onUnmark={() => unmark(id)} />,
+    // A thread's marked replies, inside the message under its words: the whole message, lines and all, is one press that
+    // opens the thread, as every message's is (Katerina, 29 Nov).
+    below: (id: string) => {
+      const replies = messages.find((x) => x.id === id)?.replies ?? []
+      return replies.some((r) => drawsLine(r.mark)) ? <MarkedLines replies={replies} me={me} onOpenItem={(r) => r.mark && onOpenItem?.(r.mark, r)} /> : null
+    },
     wrap: (id: string, card: ReactNode) => {
       const m = marks[id]
-      const replies = messages.find((x) => x.id === id)?.replies ?? []
       // The word as the kit's Chip after the time, as Resolved stands there (Katerina, 29 Nov, points 2 and 5).
       return (
         <InHeader label={drawsLine(m) && m ? <MarkChip word={m.word} tooltip={tipOf(m, me)} onOpen={onOpenItem && (() => openItem(id))} /> : null}>
-          <MarkedLines replies={replies} me={me} onOpen={() => onOpen?.(id)} onOpenItem={(r) => r.mark && onOpenItem?.(r.mark, r)}>
-            {card}
-          </MarkedLines>
+          {card}
           {offers[id] && !m && (
             // An unsure guess, offered under the message: one press marks it. One icon, a quiet button (finding 24).
             <span className="flex pb-1 pl-10">
@@ -148,71 +151,56 @@ function InHeader({ label, children }: { label: ReactNode; children: ReactNode }
 }
 
 /**
- * A thread's marked replies under its message (Katerina, 29 Nov, points 3, 4 and 6), drawn as the kit card draws who
- * resolved it: on the thread's line a dot, here in the word's colour, then the word's chip and "who → the words ·
- * when". Under them the kit's RepliesRow, the one way into the thread; the lines themselves open nothing, and a chip
- * opens its item. The face's line runs down to the last dot as one bar, measured, as the kit card measures its own
- * (useFaceLine): one element, so it never breaks. The kit draws its resolution line inside the card, with no place
- * for more, and this prototype makes no kit release, so the concept draws these after the card.
+ * A thread's marked replies inside its message, under the words (Katerina, 29 Nov): each one line drawn as the kit card
+ * draws who resolved it — on the thread's line a dot, here in the word's colour, then the face, "Name → the words", the
+ * time exactly as the message's own, and the word's chip at the end. One line each. The kit's RepliesRow follows, the
+ * card's own, from the message's replies. The face's line runs down to the last dot as one bar, measured, as the kit
+ * card measures its own (useFaceLine): one element, so it never breaks. The kit draws its resolution line inside the
+ * card with no place for more, and this prototype makes no kit release, so the concept draws these lines in the card's
+ * words through Peek's card (ConceptMessage `below`).
  */
-function MarkedLines({ replies, me, onOpen, onOpenItem, children }: { replies: StoryMessage[]; me: Who; onOpen: () => void; onOpenItem: (reply: StoryMessage) => void; children: ReactNode }) {
-  const root = useRef<HTMLDivElement>(null)
+function MarkedLines({ replies, me, onOpenItem }: { replies: StoryMessage[]; me: Who; onOpenItem: (reply: StoryMessage) => void }) {
+  const root = useRef<HTMLOListElement>(null)
   const marked = replies.filter((r) => drawsLine(r.mark))
-  const shown = marked.length > 0
-  const [bar, setBar] = useState<{ top: number; height: number; left: number; column: number }>()
+  const [at, setAt] = useState<{ dot: number; bar: { top: number; height: number; left: number } }>()
   useLayoutEffect(() => {
-    const r = root.current
-    if (!shown || !r) return
+    const list = root.current
+    const face = list?.closest('[data-comment-body]')?.querySelector('[data-face]')
+    if (!list || !face) return
     const measure = () => {
-      const face = r.querySelector('[data-face]')
-      const dots = r.querySelectorAll('[data-mark-dot]')
+      const dots = list.querySelectorAll('[data-mark-dot]')
       const lastDot = dots[dots.length - 1]
-      if (!face || !lastDot) return
-      const b = r.getBoundingClientRect()
+      const l = list.getBoundingClientRect()
       const f = face.getBoundingClientRect()
-      const d = lastDot.getBoundingClientRect()
-      const centre = f.left + f.width / 2 - b.left
-      setBar({ top: f.bottom - b.top, height: d.top + d.height / 2 - f.bottom, left: centre - 1, column: centre * 2 })
+      const centre = f.left + f.width / 2 - l.left
+      const end = lastDot ? lastDot.getBoundingClientRect() : undefined
+      setAt({ dot: centre - 4, bar: { top: f.bottom - l.top, height: end ? end.top + end.height / 2 - f.bottom : 0, left: centre - 1 } })
     }
     measure()
     const watch = new ResizeObserver(measure)
-    watch.observe(r)
+    watch.observe(list)
     return () => watch.disconnect()
-  }, [shown])
-  if (!shown) return <>{children}</>
-  const lastReply = replies[replies.length - 1]
-  const faces = [...new Map(replies.map((x) => [x.author.key, x.author])).values()].slice(0, 3).map((p) => ({ name: p.name, ...(p.bot ? { bot: true } : {}) }))
+  }, [])
   return (
-    <div ref={root} className="relative">
-      {children}
-      <ol className="flex flex-col" aria-label="Marked in this thread">
-        {marked.map((r) => (
-          <li key={r.id} data-marked-line className="relative flex items-start py-1">
-            {/* The dot's column is centred under the face, as the kit's resolution line's is. */}
-            <span className="flex h-[17px] shrink-0 items-center justify-center" style={{ width: bar?.column ?? 40 }}>
-              <span data-mark-dot className="relative z-10 flex size-2 items-center justify-center rounded-full bg-bg-surface">
-                <span className="size-1 rounded-full" style={wordTone(r.mark!.word, 'backgroundColor')} />
-              </span>
-            </span>
-            <span className="flex min-w-0 flex-1 items-start gap-1.5 pr-2">
-              <span className="flex h-[17px] shrink-0 items-center">
-                <MarkChip word={r.mark!.word} tooltip={tipOf(r.mark!, me)} onOpen={() => onOpenItem(r)} />
-              </span>
-              <p className="line-clamp-2 min-w-0 text-h5 leading-snug">
-                <span className="whitespace-nowrap text-text-primary">{r.author.name}</span>
-                <span className="mx-1.5 text-text-primary">→</span>
-                <span className="text-text-secondary">{r.text}</span>
-                <span className="font-mono text-text-muted"> · {formatTimestamp(NOW - r.ago, NOW)}</span>
-              </p>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="relative w-full px-2 pb-1">
-        <RepliesRow count={replies.length} faces={faces} last={formatTimestamp(NOW - lastReply.ago, NOW)} onOpen={onOpen} />
-      </div>
-      {bar && <span aria-hidden className="pointer-events-none absolute w-0.5 bg-border-default" style={{ top: bar.top, height: bar.height, left: bar.left }} />}
-    </div>
+    <ol ref={root} className="relative flex flex-col" aria-label="Marked in this thread">
+      {marked.map((r) => (
+        <li key={r.id} data-marked-line className="relative flex min-w-0 items-center gap-1.5 py-0.5">
+          {/* The dot on the thread's line, under the face, as the kit's resolution line has it. */}
+          <span data-mark-dot className="absolute top-1/2 z-10 flex size-2 -translate-y-1/2 items-center justify-center rounded-full bg-bg-surface" style={{ left: at?.dot ?? -24 }}>
+            <span className="size-1 rounded-full" style={wordTone(r.mark!.word, 'backgroundColor')} />
+          </span>
+          <Avatar name={r.author.name} size={16} bot={r.author.bot} />
+          <span className="min-w-0 truncate text-h5 leading-snug">
+            <span className="text-text-primary">{r.author.name}</span>
+            <IconArrowNarrowRight size={12} stroke={1.5} className="mx-1.5 -mt-px inline shrink-0 text-text-primary" />
+            <span className="text-text-secondary">{r.text}</span>
+          </span>
+          <MetaText className="shrink-0">{formatTimestamp(NOW - r.ago, NOW)}</MetaText>
+          <MarkChip word={r.mark!.word} tooltip={tipOf(r.mark!, me)} onOpen={() => onOpenItem(r)} />
+        </li>
+      ))}
+      {at && at.bar.height > 0 && <span aria-hidden className="pointer-events-none absolute w-0.5 bg-border-default" style={at.bar} />}
+    </ol>
   )
 }
 
@@ -280,6 +268,13 @@ export function Conversation({ title, messages, me = MIKY, privateRoom = false, 
     card: (
       <ConversationCard
         messageId={m.id}
+        {...(m.replies?.length
+          ? {
+              replyCount: m.replies.length,
+              replyAuthors: [...new Map(m.replies.map((r) => [r.author.key, r.author])).values()].map((p) => ({ name: p.name, ...(p.bot ? { bot: true } : {}) })),
+              lastReplyTime: formatTimestamp(NOW - m.replies[m.replies.length - 1].ago, NOW),
+            }
+          : {})}
         authorName={m.author.name}
         timestamp={formatTimestamp(NOW - m.ago, NOW)}
         createdAtMs={NOW - m.ago}
@@ -293,7 +288,7 @@ export function Conversation({ title, messages, me = MIKY, privateRoom = false, 
     ),
   }))
   return (
-    <MarkingProvider messages={messages} privateRoom={privateRoom} me={me} about={about} notice={notice} onOpen={(id) => (setItem(undefined), setOpen((o) => (o === id ? undefined : id)))} onOpenItem={(mark, m) => showItem(mark, m)}>
+    <MarkingProvider messages={messages} privateRoom={privateRoom} me={me} about={about} notice={notice} onOpenItem={(mark, m) => showItem(mark, m)}>
       <ConversationLayout
         threads="beside"
         open={open}
