@@ -213,7 +213,7 @@ export function folderLoadAsViewer(relayUrl: string, token: StoredToken, source:
  * cannot answer throws, as a refused one does: the copy is a head start, and
  * what it does not hold the relay answers.
  */
-function copyQuery(relayUrl: string, token: StoredToken): QueryFn {
+export function copyQuery(relayUrl: string, token: StoredToken): QueryFn {
   // No times read: the copy paints without a round trip, offline too. A deleted file or parent reads as not the
   // copy's there, and the relay read that follows it answers it by its current changes (aa0ddf0c). Marked as the relay
   // query is, so a listing asks the same reads of both (THE-11). A list read (`fields`) the copy holds is answered by

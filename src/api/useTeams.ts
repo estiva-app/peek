@@ -4,7 +4,7 @@ import { KIND_BARE_FILE, KIND_CHANNEL_METADATA, topLevelFolders, type FolderSumm
 import type { SignedEvent } from '@estiva-app/protocol'
 import { heldToken } from '@/auth/heldSession'
 import type { StreamMessage } from '@/nostr/channelStreams'
-import { dOfAddress, entryNames, listedOf, readTeamsAsViewer, type ListedEntry, type TeamsRead } from '@/nostr/teams'
+import { dOfAddress, entryNames, listedOf, readTeamsAsViewer, readTeamsFromCopy, type ListedEntry, type TeamsRead } from '@/nostr/teams'
 import { useReadFrontier } from '@/nostr/useReadStateSync'
 import { RELAY_URL } from './relayUrl'
 import { useChannelStreams } from './useChannelStreams'
@@ -108,6 +108,15 @@ function load(key: string, ids: readonly string[], chats: readonly string[], aga
   const current = reading
   if (current && readingKey === key && !again) return current
   const mine = ++started
+  // No teams drawn yet in this tab (a reopen): the copy's, at once, while the relay read catches it up (10912967).
+  // Drawn as stale (`at: 0`), and never over the relay's answer. Not on a new set of teams: the last read's stay drawn.
+  if (!held.read) {
+    readTeamsFromCopy(ids, chats, RELAY_URL, token)
+      .then((read) => {
+        if (read && mine === started && !(held.key === key && held.at > 0)) put({ key, read, at: 0, failed: false })
+      })
+      .catch(() => {})
+  }
   const run = readTeamsAsViewer(ids, chats, RELAY_URL, token)
     .then((read) => {
       if (mine === started) put({ key, read, at: Date.now(), failed: false })
