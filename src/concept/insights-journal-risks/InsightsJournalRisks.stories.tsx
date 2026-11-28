@@ -2,6 +2,8 @@
  * CONCEPT — Insights, Journal and Risks in Peek (prototype issue 009bc509; concept/insights-journal-risks). Peek's real
  * frame, Topics column and message card; Mark as… comes in through the card's one concept-only hook. Never merged.
  */
+import { userEvent, within } from 'storybook/test'
+import { ToastProvider } from '@/lib/toast'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { MemoryRouter } from 'react-router-dom'
 import { DebugProvider } from '@/lib/debug'
@@ -10,7 +12,7 @@ import { LastSelectionProvider } from '@/lib/lastSelection'
 import { PeoplePageView } from '@/pages/PeoplePage'
 import { PeekFrame } from '@/layouts/PeekFrame'
 import { Conversation, DeciderTopicsColumn, TopicFrame } from './PeekMessages'
-import { ItemBeside, itemOf } from './ItemBeside'
+import { itemOf } from './ItemBeside'
 import { DAY, HOUR, marked, type StoryMessage } from './messages'
 import { CLAUDE, ITEMS, KATERINA, MIKY, PROJECT } from './fixtures'
 
@@ -41,6 +43,16 @@ const FRIDAY: StoryMessage[] = [
 const universal = (marks: Record<string, StoryMessage['mark']> = {}) =>
   [sidebar, belongs, names, teamsAndTopics, whatIsNew].map((m) => ({ ...m, mark: marks[m.id] }))
 
+/** A story that opens what it is about when it loads (finding 26: a story opens itself). */
+const openMenuOn = (words: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  const [message] = await within(canvasElement).findAllByText((content) => content.startsWith(words))
+  // A page that draws again once its data settles (the DM's) would close a menu opened at once.
+  await new Promise((done) => setTimeout(done, 600))
+  await userEvent.hover(message)
+  const card = message.closest('[data-comment-body]')?.parentElement ?? canvasElement
+  await userEvent.click(await within(card as HTMLElement).findByRole('button', { name: 'More actions' }))
+}
+
 const meta = {
   title: 'Concept/Insights, Journal and Risks',
   parameters: { layout: 'fullscreen' },
@@ -50,7 +62,9 @@ const meta = {
         <DebugProvider>
           <PeekDataProvider>
             <LastSelectionProvider>
-              <Story />
+              <ToastProvider>
+                <Story />
+              </ToastProvider>
             </LastSelectionProvider>
           </PeekDataProvider>
         </DebugProvider>
@@ -149,7 +163,7 @@ const WORRIED_CONCERN = marked('Concern', 'Moving Folders out of the sidebar mig
 export const LoopMarkedYourMessage: Story = {
   render: () => (
     <PeekFrame
-      leftPanel={<DeciderTopicsColumn title={WORRIED_CONCERN.title} ago={HOUR / 6} by={CLAUDE} verb="marked yours as a Concern" />}
+      leftPanel={<DeciderTopicsColumn title={WORRIED_CONCERN.title} ago={HOUR / 6} by={CLAUDE} verb="marked yours as a Concern" lit={0} open={0} />}
       rightPanel={<Conversation title="Universal Navigation" about={PROJECT} messages={[...universal(), { ...worried, mark: WORRIED_CONCERN }]} openItem="m9" />}
     />
   ),
@@ -161,13 +175,14 @@ const SEARCH = ITEMS.find((i) => i.id === 'i4')!
 export const LoopChangedYourItem: Story = {
   render: () => (
     <PeekFrame
-      leftPanel={<DeciderTopicsColumn title={SEARCH.title} ago={2 * HOUR} by={DREAMING} verb="changed your Insight" />}
+      leftPanel={<DeciderTopicsColumn title={SEARCH.title} ago={2 * HOUR} by={DREAMING} verb="changed your Insight" lit={0} open={0} />}
       rightPanel={
-        <div className="flex min-h-0 flex-1 justify-end">
-          <div className="flex w-96 border-l border-border-default">
-            <ItemBeside item={{ ...SEARCH, changed: { by: 'The dreaming loop', what: 'merged “Search finds only word starts” into it', why: 'Both say how search matches words', ago: '2h ago' } }} onClose={() => undefined} />
-          </div>
-        </div>
+        <Conversation
+          title="Universal Navigation"
+          about={PROJECT}
+          messages={universal()}
+          openWith={{ ...SEARCH, changed: { by: 'The dreaming loop', what: 'merged “Search finds only word starts” into it', why: 'Both say how search matches words', ago: '2h ago' } }}
+        />
       }
     />
   ),
@@ -179,16 +194,21 @@ export const LoopChangedYourItem: Story = {
  */
 export const FadedHighlightIsArchived: Story = {
   render: () => (
-    <div className="flex h-[720px] w-96 border-l border-border-default">
-      <ItemBeside item={{ ...itemOf(BELONGS_INSIGHT, belongs, 'Universal Navigation'), id: 'peek-faded', status: 'proposed', at: '12 Oct', day: '2026-10-12' }} onClose={() => undefined} />
-    </div>
+    <TopicFrame>
+      <Conversation
+        title="Universal Navigation"
+        about={PROJECT}
+        messages={universal()}
+        openWith={{ ...itemOf(BELONGS_INSIGHT, belongs, 'Universal Navigation'), id: 'peek-faded', status: 'proposed', at: '12 Oct', day: '2026-10-12' }}
+      />
+    </TopicFrame>
   ),
 }
 
 export const DeletedHighlightIsTold: Story = {
   render: () => (
     <PeekFrame
-      leftPanel={<DeciderTopicsColumn title={BELONGS_INSIGHT.title} ago={HOUR / 4} by={KATERINA} verb="deleted your Insight" />}
+      leftPanel={<DeciderTopicsColumn title={BELONGS_INSIGHT.title} ago={HOUR / 4} by={KATERINA} verb="deleted your Insight" lit={0} open={0} />}
       rightPanel={
         <Conversation
           title="Universal Navigation"
@@ -202,6 +222,7 @@ export const DeletedHighlightIsTold: Story = {
 }
 
 export const TopicWithAnInsightAsKaterina: Story = {
+  play: openMenuOn('I can’t find where the file belongs to'),
   render: () => (
     <TopicFrame>
       <Conversation title="Universal Navigation" about={PROJECT} me={KATERINA} messages={universal({ m2: BELONGS_INSIGHT })} />
@@ -211,6 +232,7 @@ export const TopicWithAnInsightAsKaterina: Story = {
 
 /** Miky looks at: a marked message's ⋯ (Katerina's, marked as an Insight) says Open Insight and Unmark, not Mark as. */
 export const MarkedMessageMenu: Story = {
+  play: openMenuOn('I can’t find where the file belongs to'),
   render: () => (
     <TopicFrame>
       <Conversation title="Universal Navigation" about={PROJECT} messages={[belongs, names].map((m) => ({ ...m, mark: m.id === 'm2' ? BELONGS_INSIGHT : undefined }))} />
@@ -233,6 +255,7 @@ export const RejectedItemLeavesNoLine: Story = {
 /** Miky looks at: in a DM with Katerina (only the two of them read it, unlike any team) the ⋯ has no Mark as row at all. */
 export const PrivateDmOffersNoMark: Story = {
   parameters: { route: '/app/people/katerina' },
+  play: openMenuOn('Same for me.'),
   render: () => (
     <PeoplePageView
       loading={false}
@@ -265,6 +288,11 @@ export const PrivateDmOffersNoMark: Story = {
  * in Friday Meetings meanwhile; her message in Universal Navigation carries the blue line (Every type once).
  */
 export const DeciderIsTold: Story = {
+  // Resting on the lit row opens its card, as Peek opens it today.
+  play: async ({ canvasElement }) => {
+    const row = await within(canvasElement).findByRole('link', { name: /Universal Navigation/ })
+    await userEvent.hover(row)
+  },
   render: () => (
     <PeekFrame
       leftPanel={<DeciderTopicsColumn title={SIDEBAR_DECISION.title} ago={HOUR / 3} />}

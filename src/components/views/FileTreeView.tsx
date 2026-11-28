@@ -10,6 +10,8 @@ import { TopicState } from '@/components/ui/TopicState'
 import { RowNewsCard } from '@/components/RowNewsCard'
 import { listedChildrenOf, peersOf } from '@/components/views/folderListing'
 import type { FileControl } from '@/components/views/useFileControls'
+
+import { ConceptRowCard } from '@/components/views/conceptRowCard'
 import { canMove, fileControlsOf } from '@/lib/fileControls'
 import { fileGlyph } from '@/lib/fileGlyph'
 import { copyFileLink, filePath } from '@/lib/objectUrl'
@@ -250,6 +252,8 @@ export function TreeRow({
   const lines = isUnread ? news?.[file.ref] : undefined
   // Leaving its card, or opening the row on a touch screen, sees the reactions to you it listed (ACT-7).
   const reactionsSeen = useReactionsSeenOnClose(lines)
+  // CONCEPT ONLY (concept/insights-journal-risks): a lit row's card handed in by the concept's story. Never merged.
+  const conceptCard = useContext(ConceptRowCard)?.(file.ref)
 
   return (
     <NavItem
@@ -259,7 +263,7 @@ export function TreeRow({
       // The address the row's click opens, as the page writes it (FOL-37): Cmd-click opens the same in a new tab.
       href={href}
       preview={
-        lines?.length ? (
+        conceptCard ?? (lines?.length ? (
           <RowNewsCard
             items={lines}
             fileRef={file.ref}
@@ -273,7 +277,7 @@ export function TreeRow({
               rememberOpenedFrom(address, column)
             }}
           />
-        ) : undefined
+        ) : undefined)
       }
       label={title}
       icon={

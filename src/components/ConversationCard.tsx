@@ -19,7 +19,7 @@ import { formatReplyTimestamp } from '@/api/format'
  * `menu` slot, after Resolve) and its marked line around the card, handed in by the concept's story. Absent
  * everywhere in the app, so nothing changes there. Never merged.
  */
-export const ConceptMessage = createContext<{ menu(id: string, text: string): ReactNode; wrap(id: string, card: ReactNode): ReactNode } | null>(null)
+export const ConceptMessage = createContext<{ menu(id: string, text: string): ReactNode; menuAfter?(id: string): ReactNode; wrap(id: string, card: ReactNode): ReactNode } | null>(null)
 
 export const DELETE_NOTE = 'Peek asks the relay to delete it. The relay decides, and copies held by other apps are unaffected.'
 
@@ -309,6 +309,7 @@ export function ConversationCard({
   const card = (
     <KitConversationCard
       menu={concept?.menu(messageId ?? '', bodyState)}
+      menuAfter={concept?.menuAfter?.(messageId ?? '')}
       author={{ name: authorName, picture: authorAvatarSrc, bot: authorBot }}
       about={quoted?.anchorTags ? <QuotedPart address={quoted.address} block={quoted.block} anchorTags={quoted.anchorTags} quotedBy={authorName} /> : undefined}
       time={timestamp}

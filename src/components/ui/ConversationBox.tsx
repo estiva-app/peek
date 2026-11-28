@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Editor, JSONContent } from '@tiptap/react'
 import { MAX_LINKS_ASKED, type ForeignObject } from '@estiva-app/interop'
 import {
@@ -204,6 +204,12 @@ function boxUnder(here: string | undefined, edit?: EditLinks): BoxUnder {
 export interface ConversationBoxProps {
   kind?: BoxKind
   /**
+   * CONCEPT ONLY (concept/insights-journal-risks): the kit CommentBox's strip above the box, handed in by the concept's
+   * story for a highlight marked while writing (Katerina, 29 Nov: as Leaf shows the block a comment is on). Absent
+   * everywhere in the app. Never merged.
+   */
+  about?: { view: ReactNode; remove?: { label: string; onRemove: () => void } }
+  /**
    * Send it; answers whether the relay took it. `away` says, when the answer
    * comes, whether this box is gone — the person moved on, so a line under it
    * would go unseen.
@@ -261,7 +267,7 @@ function useUpload(): ((file: File) => Promise<UploadAnswer>) | undefined {
 }
 
 /** Where a message or a reply is written in Peek: the kit's CommentBox, with Peek's drafts, its `[` and `@` lists and its Resolve row. */
-export function ConversationBox({ kind = 'conversation', onSend, draftKey, drafts = DEFAULT_DRAFTS, contextLabel, here, closed, resolvedObjects, className }: ConversationBoxProps) {
+export function ConversationBox({ kind = 'conversation', onSend, draftKey, drafts = DEFAULT_DRAFTS, contextLabel, here, closed, resolvedObjects, className, about }: ConversationBoxProps) {
   const { people, labels } = usePeople()
   const draft = useMemo(() => (draftKey ? composerDraft(drafts, draftKey, labels) : undefined), [draftKey, drafts, labels])
   const under = useMemo(() => boxUnder(here), [here])
@@ -335,6 +341,7 @@ export function ConversationBox({ kind = 'conversation', onSend, draftKey, draft
         under={under}
         closed={closed ? { reason: closed } : undefined}
         marked={hasHighlight}
+        about={about}
         onEditor={onEditor}
         autoFocus
         className={className}

@@ -8,8 +8,8 @@
  * Reuses: the kit's Card, StatusMark, Button, IconButton, Avatar, MetaText, EmptyState, Tabs.
  */
 import { Fragment, useState, type ReactNode } from 'react'
-import { IconExternalLink, IconFileText, IconTrash, IconX } from '@tabler/icons-react'
-import { Avatar, Button, Card, EmptyState, IconButton, MetaText, SkeletonList, StatusMark, Tabs } from '@estiva-app/ui'
+import { IconExternalLink, IconFileText, IconTrash } from '@tabler/icons-react'
+import { Avatar, Button, Card, EmptyState, IconButton, MetaText, QuotedLine, SkeletonList, StatusMark, Tabs } from '@estiva-app/ui'
 import { QUESTION_COLOUR, TYPE_META, statusOption, wordIcon, wordTone, type ItemType, type Status } from './MarkAs'
 import { CATEGORIES, type Item, type Source } from './fixtures'
 
@@ -38,12 +38,13 @@ export function AcceptReject({ onAnswer, waitingOn, label = 'Add' }: { onAnswer?
   if (waitingOn) return <MetaText tone="muted">Waiting for {waitingOn}</MetaText>
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <Button size="small" variant="primary" onClick={() => onAnswer?.(true)}>
+      {/* Katerina, 29 Nov (Q4): two small buttons, one secondary and one text only, in Jan's words. */}
+      <Button size="small" variant="outlined" onClick={() => onAnswer?.(true)}>
         {label}
       </Button>
-      <IconButton variant="muted" tooltip="Reject" aria-label="Reject" onClick={() => onAnswer?.(false)}>
-        <IconX size={16} stroke={1.5} />
-      </IconButton>
+      <Button size="small" variant="muted" onClick={() => onAnswer?.(false)}>
+        Reject
+      </Button>
     </div>
   )
 }
@@ -322,7 +323,7 @@ export function SourceAsMarked({ source }: { source?: Source }) {
           This {source.what} was deleted. The item keeps its own title and details.
         </MetaText>
       ) : (
-        <blockquote className="border-l-2 border-border-default pl-3 text-body-2 text-text-primary">{showNow && source.now ? source.now : source.quote}</blockquote>
+        <QuotedLine words={showNow && source.now ? source.now : source.quote} state={source.now && !showNow ? 'reworded' : 'here'} />
       )}
       {source.gone ? null : source.now ? (
         <Button size="small" variant="muted" onClick={() => setShowNow((v) => !v)}>

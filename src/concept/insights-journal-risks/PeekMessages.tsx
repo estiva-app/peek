@@ -6,26 +6,29 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconSparkles, IconX } from '@tabler/icons-react'
-import { Card, ConversationLayout, EmptyState, IconButton, INLINE_CHIP_CLASSES, ListColumn, Toast, MetaText, NavItem, NavTree, PageHeader, Person, Thread, WithTooltip } from '@estiva-app/ui'
+import { IconBell, IconBellOff, IconBellRinging, IconDotsVertical, IconSparkles, IconUsers } from '@tabler/icons-react'
+import { ActivityLine, Button, Chip, ConversationLayout, EmptyState, KindIcon, MembersPill, Menu, MenuItem, MenuSection, PageHeader, RepliesRow, Thread, Toolbar, ToolbarButton, WithTooltip } from '@estiva-app/ui'
 import { ConversationCard, ConceptMessage } from '@/components/ConversationCard'
 import { ReplyCard } from '@/components/ReplyCard'
 import { TopicState } from '@/components/ui/TopicState'
 import { ConversationBox } from '@/components/ui/ConversationBox'
+import { TopicMoreMenu } from '@/components/ui/TopicMoreMenu'
+import { OpenWorkButton } from '@/components/OpenWorkButton'
+import { SidePanelButton } from '@/components/SidePanelButton'
+import { PageListDot } from '@/components/PageListDot'
 import { TopicsColumnView } from '@/components/views/TopicsColumn'
+import { ConceptRowCard } from '@/components/views/conceptRowCard'
 import { PeekFrame } from '@/layouts/PeekFrame'
-import { useRailClosed } from '@/layouts/railClosed'
 import { formatActive, formatDateLabel, formatTimestamp } from '@/api'
-import { MarkAsRows, MarkedNotice, drawsLine, wordIcon, wordTone, type MarkWord } from './MarkAs'
-import { MIKY, TEAM, type Item, type Person as Who } from './fixtures'
+import { MarkAfterRows, MarkAsRows, MarkChip, MarkedNotice, ToastOnce, drawsLine, wordTone, type MarkWord } from './MarkAs'
+import { CLAUDE, KATERINA, MIKY, TEAM, type Item, type Person as Who } from './fixtures'
 import { ItemBeside, itemOf } from './ItemBeside'
 import { SURE, suggestFor, useTypedMark } from './TypedMark'
-import { cn } from '@/lib/utils'
-import { NOW, TOPICS, marked, titleOf, type StoryMark, type StoryMessage } from './messages'
+import { NOW, TOPICS, marked, titleOf as topicTitle, type StoryMark, type StoryMessage } from './messages'
 
 /**
- * Hands Peek's message card its Mark as… rows and its line. `privateRoom` is a place whose readers differ from any
- * team's (a DM): no Mark row at all. Marking is at once, with a notice; Unmark takes the line away.
+ * Hands Peek's message card its Mark as… rows and its chip. `privateRoom` is a place whose readers differ from any
+ * team's (a DM): no Mark row at all. Marking is at once, with a notice; Delete highlight takes the chip away.
  */
 function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice, onOpen, onOpenItem, children }: { messages: StoryMessage[]; privateRoom: boolean; me: Who; about?: string; notice?: MarkWord; onOpen?: (id: string) => void; onOpenItem?: (mark: StoryMark, message: StoryMessage) => void; children: ReactNode }) {
   // A sure suggestion that arrived after sending marks the message at once; an unsure one is only offered under it.
@@ -51,6 +54,7 @@ function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice
     setNotice(word)
     setLast(id)
   }
+  const unmark = (id: string) => setMarks((all) => ({ ...all, [id]: undefined }))
   const openItem = (id: string | undefined) => {
     const m = id ? marks[id] : undefined
     const message = messages.find((x) => x.id === id)
@@ -58,27 +62,27 @@ function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice
   }
   const value = {
     menu: (id: string, text: string) => (
-      <MarkAsRows mark={marks[id]} refused={privateRoom} onMark={(word) => mark(id, text, word)} onOpen={() => openItem(id)} onUnmark={() => setMarks((all) => ({ ...all, [id]: undefined }))} />
+      <MarkAsRows mark={marks[id]} refused={privateRoom} onMark={(word) => mark(id, text, word)} onOpen={() => openItem(id)} />
     ),
+    // Delete highlight among the menu's last rows, before Delete (Katerina, 29 Nov, point 10).
+    menuAfter: (id: string) => <MarkAfterRows mark={marks[id]} refused={privateRoom} onUnmark={() => unmark(id)} />,
     wrap: (id: string, card: ReactNode) => {
       const m = marks[id]
-      const replies = messages.find((x) => x.id === id)?.replies
-      // The label sits beside the time, as Resolved does (Miky, 16 Nov), in place of a line down the left.
+      const replies = messages.find((x) => x.id === id)?.replies ?? []
+      // The word as the kit's Chip after the time, as Resolved stands there (Katerina, 29 Nov, points 2 and 5).
       return (
-        <InHeader label={drawsLine(m) && m ? <MarkLabel mark={m} me={me} onOpen={onOpenItem && (() => openItem(id))} /> : null}>
-          {card}
+        <InHeader label={drawsLine(m) && m ? <MarkChip word={m.word} tooltip={tipOf(m, me)} onOpen={onOpenItem && (() => openItem(id))} /> : null}>
+          <MarkedLines replies={replies} me={me} onOpen={() => onOpen?.(id)} onOpenItem={(r) => r.mark && onOpenItem?.(r.mark, r)}>
+            {card}
+          </MarkedLines>
           {offers[id] && !m && (
-            <span className="ml-[44px] flex text-caption text-text-muted">
-              <Card fill="none" hover="fill" quietUntilHover className="flex items-center gap-1 px-1" onClick={() => (mark(id, messages.find((x) => x.id === id)?.text ?? '', offers[id]), setOffers({}))}>
-                <IconSparkles size={14} stroke={1.5} />
-                <span style={wordTone(offers[id])} className="flex opacity-70">
-                  {wordIcon(offers[id], 14)}
-                </span>
+            // An unsure guess, offered under the message: one press marks it. One icon, a quiet button (finding 24).
+            <span className="flex pb-1 pl-10">
+              <Button size="small" variant="muted" leadingIcon={<IconSparkles size={14} stroke={1.5} />} onClick={() => (mark(id, messages.find((x) => x.id === id)?.text ?? '', offers[id]), setOffers({}))}>
                 {offers[id]}?
-              </Card>
+              </Button>
             </span>
           )}
-          {replies?.some((r) => drawsLine(r.mark)) && <ThreadTimeline replies={replies} me={me} onOpen={() => onOpen?.(id)} />}
         </InHeader>
       )
     },
@@ -99,61 +103,41 @@ function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice
       )}
       {undoable && autoMarked?.suggested && (
         // The sure suggestion that marked a sent message says so once, with Undo: a delete, so nothing is left behind.
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2">
-          <Toast
-            label={`Suggested: marked as ${autoMarked.suggested.word}.`}
-            type="success"
-            actionLabel="Undo"
-            onAction={() => (setMarks((all) => ({ ...all, [undoable]: undefined })), setUndoable(undefined))}
-          />
-        </div>
+        // The kit's toast, where Peek's toasts stand; neutral, as the app's suggestion is no success (finding 22).
+        <ToastOnce
+          label={`Suggested: marked as ${autoMarked.suggested.word}.`}
+          type="neutral"
+          actionLabel="Undo"
+          onAction={() => (unmark(undoable), setUndoable(undefined))}
+        />
       )}
     </ConceptMessage.Provider>
   )
 }
 
-/**
- * A mark's label beside a message's time: its type's icon and word in its colour, the way the kit card draws
- * Resolved there (Miky, 16 Nov; and Peek's HighlightPill, removed 2 Nov, sat after the time). Hover names it.
- */
-function MarkLabel({ mark, me, onOpen }: { mark: StoryMark; me: Who; onOpen?: () => void }) {
-  // The word's own icon and colour: a Question is orange, not a Risk's red (Miky, 18 Nov).
-  const label = (
-    <span className="flex items-center gap-1 text-caption" style={wordTone(mark.word)}>
-      {wordIcon(mark.word, 14)}
-      {mark.word}
-    </span>
-  )
-  return (
-    <WithTooltip label={`${mark.word} · ${mark.title} · marked by ${mark.by.key === me.key ? 'you' : mark.by.name}`} wrapperClassName="flex shrink-0">
-      {onOpen ? (
-        // A press opens the item beside the topic (Miky, 19 Nov), and not the message's thread under it.
-        <Card fill="none" hover="fill" quietUntilHover className="-mx-1 px-1" onClick={(e) => (e.stopPropagation(), onOpen())}>
-          {label}
-        </Card>
-      ) : (
-        label
-      )}
-    </WithTooltip>
-  )
-}
+/** A mark's chip's tooltip, in Jan's words: the word, the title, who marked it. */
+const tipOf = (mark: StoryMark, me: Who) => `${mark.word} · ${mark.title} · marked by ${mark.by.key === me.key ? 'you' : mark.by.name}`
 
-/** Puts `label` into the card's header, right after its time — the kit card has no slot there, so the concept places it. */
+/**
+ * Puts `label` into the card's head row as its own item, after the time and "(edited)", where the kit card puts
+ * Resolved — not inside the time, whose mono font it took (findings 2 and 3). The kit card has no slot there yet and
+ * this prototype makes no kit release, so the concept places it.
+ */
 function InHeader({ label, children }: { label: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [host, setHost] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    const time = ref.current?.querySelector('time')
-    if (!time || !label) return
+    const head = ref.current?.querySelector('[data-head]')
+    if (!head || !label) return
     const el = document.createElement('span')
-    el.style.display = 'inline-flex'
-    el.style.marginLeft = '4px'
-    ;(time.closest('a') ?? time).insertAdjacentElement('afterend', el)
+    el.style.display = 'flex'
+    el.style.flexShrink = '0'
+    head.appendChild(el)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- concept only: the host exists only once the card has drawn.
     setHost(el)
     return () => el.remove()
   }, [label])
-  // @estiva-escape(no-rebuilt-behaviour): concept only, not a layer: it puts the label inline after the time, where the kit card has no slot yet; the build adds one
+  // @estiva-escape(no-rebuilt-behaviour): concept only, not a layer: it puts the chip into the kit card's head row, where the kit card has no slot yet
   const placed = host && label ? createPortal(label, host) : null
   return (
     <div ref={ref}>
@@ -164,45 +148,71 @@ function InHeader({ label, children }: { label: ReactNode; children: ReactNode }
 }
 
 /**
- * Bubble up (estiva-ui concept/cross-app-navigation, 28 Oct): a thread's marked replies show under its message in the
- * topic's feed, as a timeline — a line down from the message, a square in the type's colour at each marked reply, the
- * plain replies between said quietly on a dotted stretch. A press anywhere on it opens the whole thread in the right
- * column, as a message's replies open today (Miky, 18 Nov).
+ * A thread's marked replies under its message (Katerina, 29 Nov, points 3, 4 and 6), drawn as the kit card draws who
+ * resolved it: on the thread's line a dot, here in the word's colour, then the word's chip and "who → the words ·
+ * when". Under them the kit's RepliesRow, the one way into the thread; the lines themselves open nothing, and a chip
+ * opens its item. The face's line runs down to the last dot as one bar, measured, as the kit card measures its own
+ * (useFaceLine): one element, so it never breaks. The kit draws its resolution line inside the card, with no place
+ * for more, and this prototype makes no kit release, so the concept draws these after the card.
  */
-function ThreadTimeline({ replies, me, onOpen }: { replies: StoryMessage[]; me: Who; onOpen: () => void }) {
-  const steps: { reply: StoryMessage; before: number }[] = []
-  let plain = 0
-  for (const r of replies) {
-    if (drawsLine(r.mark)) {
-      steps.push({ reply: r, before: plain })
-      plain = 0
-    } else plain++
-  }
-  const quiet = (n: number) => (n ? <span className="text-caption text-text-muted">{n === 1 ? '1 reply' : `${n} replies`}</span> : null)
+function MarkedLines({ replies, me, onOpen, onOpenItem, children }: { replies: StoryMessage[]; me: Who; onOpen: () => void; onOpenItem: (reply: StoryMessage) => void; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null)
+  const marked = replies.filter((r) => drawsLine(r.mark))
+  const shown = marked.length > 0
+  const [bar, setBar] = useState<{ top: number; height: number; left: number; column: number }>()
+  useLayoutEffect(() => {
+    const r = root.current
+    if (!shown || !r) return
+    const measure = () => {
+      const face = r.querySelector('[data-face]')
+      const dots = r.querySelectorAll('[data-mark-dot]')
+      const lastDot = dots[dots.length - 1]
+      if (!face || !lastDot) return
+      const b = r.getBoundingClientRect()
+      const f = face.getBoundingClientRect()
+      const d = lastDot.getBoundingClientRect()
+      const centre = f.left + f.width / 2 - b.left
+      setBar({ top: f.bottom - b.top, height: d.top + d.height / 2 - f.bottom, left: centre - 1, column: centre * 2 })
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(r)
+    return () => watch.disconnect()
+  }, [shown])
+  if (!shown) return <>{children}</>
+  const lastReply = replies[replies.length - 1]
+  const faces = [...new Map(replies.map((x) => [x.author.key, x.author])).values()].slice(0, 3).map((p) => ({ name: p.name, ...(p.bot ? { bot: true } : {}) }))
   return (
-    <ol className="ml-[27px] flex flex-col border-l-2 border-border-strong pb-1 pl-5" aria-label="Marked in this thread">
-      {steps.map(({ reply, before }) => (
-        <li key={reply.id} className="relative pb-3">
-          {/* The square on the line, level with the reply's name line, under any quiet "n replies" above it. */}
-          <span aria-hidden className={`absolute -left-[25px] size-2 rounded-sm ${before ? 'top-[26px]' : 'top-[6px]'}`} style={wordTone(reply.mark!.word, "backgroundColor")} />
-          <Card onPress={onOpen} fill="none" hover="fill" quietUntilHover className="-mx-2 flex flex-col gap-1 px-2">
-            {quiet(before)}
-            <div className="flex h-5 items-center gap-2">
-              <Person size={16} name={reply.author.name} />
-              <MarkLabel mark={reply.mark!} me={me} />
-              <MetaText size="chip">{formatTimestamp(NOW - reply.ago, NOW)}</MetaText>
-            </div>
-            <span className="text-body-2 text-text-primary">{reply.text}</span>
-          </Card>
-        </li>
-      ))}
-      <li>
-        <Card onPress={onOpen} fill="none" hover="fill" quietUntilHover className="flex items-center gap-2 px-2 py-1">
-          <span className="text-caption text-text-interactive">{replies.length} replies</span>
-          {plain ? <span className="text-caption text-text-muted">· {plain} since the last mark</span> : null}
-        </Card>
-      </li>
-    </ol>
+    <div ref={root} className="relative">
+      {children}
+      <ol className="flex flex-col" aria-label="Marked in this thread">
+        {marked.map((r) => (
+          <li key={r.id} data-marked-line className="relative flex items-start py-1">
+            {/* The dot's column is centred under the face, as the kit's resolution line's is. */}
+            <span className="flex h-[17px] shrink-0 items-center justify-center" style={{ width: bar?.column ?? 40 }}>
+              <span data-mark-dot className="relative z-10 flex size-2 items-center justify-center rounded-full bg-bg-surface">
+                <span className="size-1 rounded-full" style={wordTone(r.mark!.word, 'backgroundColor')} />
+              </span>
+            </span>
+            <span className="flex min-w-0 flex-1 items-start gap-1.5 pr-2">
+              <span className="flex h-[17px] shrink-0 items-center">
+                <MarkChip word={r.mark!.word} tooltip={tipOf(r.mark!, me)} onOpen={() => onOpenItem(r)} />
+              </span>
+              <p className="line-clamp-2 min-w-0 text-h5 leading-snug">
+                <span className="whitespace-nowrap text-text-primary">{r.author.name}</span>
+                <span className="mx-1.5 text-text-primary">→</span>
+                <span className="text-text-secondary">{r.text}</span>
+                <span className="font-mono text-text-muted"> · {formatTimestamp(NOW - r.ago, NOW)}</span>
+              </p>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="relative w-full px-2 pb-1">
+        <RepliesRow count={replies.length} faces={faces} last={formatTimestamp(NOW - lastReply.ago, NOW)} onOpen={onOpen} />
+      </div>
+      {bar && <span aria-hidden className="pointer-events-none absolute w-0.5 bg-border-default" style={{ top: bar.top, height: bar.height, left: bar.left }} />}
+    </div>
   )
 }
 
@@ -217,7 +227,7 @@ function WholeThread({ message, me, onClose, onOpenItem }: { message: StoryMessa
       box={<ConversationBox kind="reply" onSend={async () => ({ accepted: true })} contextLabel={`Reply to ${message.author.name}`} />}
     >
       {message.replies?.map((r) => (
-        <InHeader key={r.id} label={drawsLine(r.mark) && r.mark ? <MarkLabel mark={r.mark} me={me} onOpen={onOpenItem && (() => onOpenItem(r.mark!, r))} /> : null}>
+        <InHeader key={r.id} label={drawsLine(r.mark) && r.mark ? <MarkChip word={r.mark.word} tooltip={tipOf(r.mark, me)} onOpen={onOpenItem && (() => onOpenItem(r.mark!, r))} /> : null}>
           <ReplyCard messageId={r.id} authorName={r.author.name} timestamp={formatTimestamp(NOW - r.ago, NOW)} createdAtMs={NOW - r.ago} body={r.text} canEditAndDelete={r.author.key === me.key} />
         </InHeader>
       ))}
@@ -226,7 +236,7 @@ function WholeThread({ message, me, onClose, onOpenItem }: { message: StoryMessa
 }
 
 /** A topic's or a DM's conversation as Peek's file page draws it: the kit's ConversationLayout, two columns, under the page's bar. */
-export function Conversation({ title, messages, me = MIKY, privateRoom = false, about, dm = false, notice, openThread, openItem, typedStart, typedAbove, deleted }: {
+export function Conversation({ title, messages, me = MIKY, privateRoom = false, about, dm = false, notice, openThread, openItem, typedStart, typedAbove, deleted, openWith }: {
   title: string
   /** The message box starts already marked, as after typing a symbol and Enter. */
   typedStart?: MarkWord
@@ -247,10 +257,13 @@ export function Conversation({ title, messages, me = MIKY, privateRoom = false, 
   openItem?: string
   /** Start with a deleted highlight open, as its Activity line opens it for its marker and its message's author. */
   deleted?: { message: string; mark: StoryMark; by: Who; reason?: string }
+  /** Start with this item open beside the topic, as a line in Activity opens it (a loop's change, a faded one). */
+  openWith?: Item
 }) {
   const [open, setOpen] = useState<string | undefined>(openThread)
   // The item a label opened, in the thread's column; `from` is the thread it was opened from, which ← brings back.
   const [item, setItem] = useState<{ item: Item; from?: string; deleted?: { by: Who; reason?: string } } | undefined>(() => {
+    if (openWith) return { item: openWith }
     if (deleted) {
       const m = messages.find((x) => x.id === deleted.message)
       return m && { item: itemOf(deleted.mark, m, title), deleted }
@@ -287,7 +300,7 @@ export function Conversation({ title, messages, me = MIKY, privateRoom = false, 
         onOpenChange={(id) => (setItem(undefined), setOpen(id))}
         aside={item && <ItemBeside item={item.item} deleted={item.deleted} onBack={item.from ? () => (setOpen(item.from), setItem(undefined)) : undefined} onClose={() => setItem(undefined)} />}
         title={title}
-        header={<PageHeader title={title} leading={<TopicState type={dm ? 'DM' : 'topic'} status={dm ? 'default' : 'unresolved'} />} />}
+        header={dm ? <PageHeader title={title} leading={<TopicState type="DM" status="default" />} /> : <InitiativeHeader title={title} />}
         items={items}
         box={<TypedBox contextLabel={title} start={typedStart} above={typedAbove} />}
         empty={<EmptyState message="No messages yet" />}
@@ -298,24 +311,16 @@ export function Conversation({ title, messages, me = MIKY, privateRoom = false, 
 
 /**
  * The real message box with marking as you write (trial, Miky 19 Nov): `?` alone on the first line and Enter, or
- * Ctrl/⌘ + . and a symbol, puts the word's label at the message's start, where Peek's box already draws a highlight
- * tag (`extensions/highlight.tsx`, dormant since 2 Nov); the build revives that tag with the eight words.
+ * Ctrl/⌘ + . and a symbol, marks the message being written. The mark shows in the box's own strip above it, the kit
+ * CommentBox's `about`, as Leaf shows the block a comment is on (Katerina, 29 Nov, Q2): the word's chip, and its ✕.
+ * `above` was the model's-guess trial (Miky, 19 Nov); its guess now shows in the same strip.
  */
 function TypedBox({ contextLabel, start, above = false }: { contextLabel: string; start?: MarkWord; above?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
-  const chip = useRef<HTMLSpanElement>(null)
   const [word, setWord] = useState<MarkWord | undefined>(start)
-  const [at, setAt] = useState<{ top: number; left: number; room: number }>()
   const has = useRef(word)
   has.current = word
   const picker = useTypedMark(box, { block: '.ProseMirror > p', firstOnly: true, onMark: (w) => setWord(w), onUnmark: () => (has.current ? (setWord(undefined), true) : false) })
-  useLayoutEffect(() => {
-    const p = box.current?.querySelector('.ProseMirror')
-    if (above || !word || !p || !box.current) return setAt(undefined)
-    const b = box.current.getBoundingClientRect()
-    const r = p.getBoundingClientRect()
-    setAt({ top: r.top - b.top, left: r.left - b.left, room: (chip.current?.offsetHeight ?? 20) + 6 })
-  }, [word, above])
   // The model's guess while you write (Miky, 19 Nov), read when you pause; a ✕ on it keeps that word away for this draft.
   const [guess, setGuess] = useState<{ word: MarkWord; confidence: number }>()
   const [dropped, setDropped] = useState<MarkWord>()
@@ -327,120 +332,132 @@ function TypedBox({ contextLabel, start, above = false }: { contextLabel: string
     r.addEventListener('input', read)
     return () => (r.removeEventListener('input', read), clearTimeout(t))
   }, [above])
-  if (above) {
-    // The second trial (Miky, 19 Nov): the mark is a property on top of the message, so its heading sits above the
-    // box, outside it, and the box's border takes the word's colour. Marking halfway through a message moves no text.
-    const offered = !word && guess && guess.word !== dropped ? guess : undefined
-    const sure = offered && offered.confidence >= SURE
-    const shown = word ?? (sure ? offered.word : undefined)
-    return (
-      <div ref={box} className="flex flex-col gap-1" data-typed-box>
-        {shown && (
-          <>
-            <style>{`[data-typed-box] .border-border-field{border-color:${wordTone(shown, 'borderColor').borderColor} !important}`}</style>
-            <span className="flex items-center gap-1 px-1">
-              <span className="flex items-center gap-1 text-caption font-medium" style={wordTone(shown)}>
-                {wordIcon(shown, 14)}
-                {shown}
-              </span>
-              {/* A sure guess marks by default; the sparkle says it was suggested, and ✕ drops it before anything is sent. */}
-              {!word && (
-                <WithTooltip label="Suggested from what you wrote" wrapperClassName="flex">
-                  <IconSparkles size={14} stroke={1.5} className="text-text-muted" />
-                </WithTooltip>
-              )}
-              <IconButton variant="muted" tooltip="Remove the mark" aria-label="Remove the mark" onClick={() => (word ? setWord(undefined) : setDropped(shown))}>
-                <IconX size={14} stroke={1.5} />
-              </IconButton>
-            </span>
-          </>
-        )}
-        {offered && !sure && (
-          // An unsure guess is only offered: one press marks it; ignored, the message goes unmarked.
-          <span className="flex px-1 text-caption text-text-muted">
-            <Card fill="none" hover="fill" quietUntilHover className="-mx-1 flex items-center gap-1 px-1" onClick={() => setWord(offered.word)}>
-              <IconSparkles size={14} stroke={1.5} />
-              <span style={wordTone(offered.word)} className="flex opacity-70">
-                {wordIcon(offered.word, 14)}
-              </span>
-              {offered.word}?
-            </Card>
+  const offered = !word && guess && guess.word !== dropped ? guess : undefined
+  const sure = offered && offered.confidence >= SURE
+  const shown = word ?? (sure ? offered.word : undefined)
+  const strip = shown
+    ? {
+        view: (
+          <span className="flex items-center gap-2">
+            <MarkChip word={shown} />
+            {/* A sure guess marks by default; the sparkle says it was suggested, and ✕ drops it before anything is sent. */}
+            {!word && (
+              <WithTooltip label="Suggested from what you wrote" wrapperClassName="flex">
+                <IconSparkles size={14} stroke={1.5} className="text-text-muted" />
+              </WithTooltip>
+            )}
           </span>
-        )}
-        <ConversationBox onSend={async () => (setWord(undefined), setGuess(undefined), setDropped(undefined), { accepted: true })} contextLabel={contextLabel} />
-        {picker}
-      </div>
-    )
-  }
-  // The label is its own row, a heading over the message, and the text (or the placeholder) starts on the line below
-  // (Miky, 19 Nov): a sent message shows the word in its header, never inside its text, so the box matches that.
+        ),
+        remove: { label: 'Remove the mark', onRemove: () => (word ? setWord(undefined) : setDropped(shown)) },
+      }
+    : offered && !sure
+      ? {
+          // An unsure guess is only offered: one press marks it; ignored, the message goes unmarked.
+          view: (
+            <Button size="small" variant="muted" leadingIcon={<IconSparkles size={14} stroke={1.5} />} onClick={() => setWord(offered.word)}>
+              {offered.word}?
+            </Button>
+          ),
+        }
+      : undefined
   return (
-    <div ref={box} className="relative" data-typed-box>
-      {at && <style>{`[data-typed-box] .ProseMirror{padding-top:${at.room}px}[data-typed-box] [data-composer-editor] > .pointer-events-none{top:${at.room}px}`}</style>}
-      <ConversationBox onSend={async () => (setWord(undefined), { accepted: true })} contextLabel={contextLabel} />
-      {word && (
-        <span ref={chip} className={cn(INLINE_CHIP_CLASSES, 'absolute font-medium')} style={{ top: at?.top ?? 0, left: at?.left ?? 0, ...wordTone(word) }}>
-          {wordIcon(word, 14)}
-          {word}
-        </span>
-      )}
+    <div ref={box} data-typed-box>
+      <ConversationBox about={strip} onSend={async () => (setWord(undefined), setGuess(undefined), setDropped(undefined), { accepted: true })} contextLabel={contextLabel} />
       {picker}
     </div>
   )
 }
 
-/** Peek's real frame with its real Topics column, a topic open on the right. */
-export function TopicFrame({ selected = 0, children }: { selected?: number; children: ReactNode }) {
-  return <PeekFrame leftPanel={<TopicsColumnView state={{ mine: TOPICS, others: [], archived: [] }} selectedRef={TOPICS[selected].ref} />} rightPanel={children} />
-}
-
 /**
- * The decider's notice, where a mention tells her today: the lit topic row in the Topics column, whose card opens
- * while it is rested on (ACT-3's RowNewsCard). Its line is drawn as that card's NewsLine draws one — who, what they
- * did, when; then where and the words — with the new verb "wrote a decision in your name". The whole line opens the
- * Journal entry, as every line in that card opens what it names.
+ * An initiative's header as Peek's page draws it today (useFilePane; Katerina, 29 Nov, point 1): the kit's PageHeader
+ * with the initiative's icon and name, its team's chip and its page dot, who follows it, Open work, and the strip of
+ * the bell, the Overview and ⋮. Peek's own parts where they draw without the relay (OpenWorkButton, SidePanelButton,
+ * TopicMoreMenu, PageListDot); the follow pill and the bell in the kit parts and words PlaceFollow draws them with.
  */
-function DeciderLine({ by, title, place, at, verb = 'wrote a decision in your name' }: { by: Who; title: string; place: string; at: number; verb?: string }) {
+function InitiativeHeader({ title, followers = [MIKY, KATERINA, CLAUDE] }: { title: string; followers?: Who[] }) {
+  const [overview, setOverview] = useState(false)
+  const [openWork, setOpenWork] = useState(true)
   return (
-    <Card href="#" fill="none" quietUntilHover hover="fill" className="flex min-w-0 flex-col gap-0.5 p-2" data-decider-line>
-      <div className="flex min-w-0 items-center gap-1.5 text-caption text-text-secondary">
-        <span className="flex min-w-0 shrink-0 text-h5 leading-tight text-text-primary">
-          <Person size={16} name={by.name} />
-        </span>
-        <span className="truncate">{verb}</span>
-        <MetaText size="chip" className="ml-auto shrink-0">
-          {formatActive(at)}
-        </MetaText>
-      </div>
-      {/* The decision's title in full, on two lines at most: it is what she is told (NewsLine cuts its words at one). */}
-      <div className="line-clamp-2 text-caption text-text-muted">
-        <span className="text-text-secondary">{place} · </span>
-        {title}
-      </div>
-    </Card>
+    <PageHeader
+      title={title}
+      leading={<KindIcon kind="topic" tone="inherit" />}
+      after={
+        <>
+          <Chip label={TEAM} leadingIcon={<IconUsers size={12} stroke={1.5} aria-hidden />} href="#" />
+          <PageListDot lit={false} list={<EmptyState scope="section" message="Nothing new here" />} />
+        </>
+      }
+      members={<MembersPill members={followers.map((p) => ({ name: p.name, ...(p.bot ? { bot: true } : {}) }))} count={followers.length} onClick={() => undefined} />}
+      button={<OpenWorkButton inIt={openWork} onToggle={() => setOpenWork((v) => !v)} />}
+      actions={
+        <Toolbar aria-label="File actions" surface={false}>
+          <Menu
+            align="right"
+            trigger={
+              <ToolbarButton tooltip="Notifications: Important" aria-label={`Notifications for ${title}: Important`}>
+                <IconBell size={16} stroke={1.5} aria-hidden />
+              </ToolbarButton>
+            }
+          >
+            <MenuSection label="Notify me about">
+              <MenuItem label="Everything" description="Every message, including on its files" leading={<IconBellRinging size={16} stroke={1.5} aria-hidden />} />
+              <MenuItem label="Important" description="New conversations, replies to you, and mentions" leading={<IconBell size={16} stroke={1.5} aria-hidden />} selected />
+              <MenuItem label="Not following" description="You are only notified when someone names you." leading={<IconBellOff size={16} stroke={1.5} aria-hidden />} />
+            </MenuSection>
+          </Menu>
+          <SidePanelButton open={overview} onToggle={() => setOverview((v) => !v)} />
+          <TopicMoreMenu
+            trigger={
+              <ToolbarButton tooltip="More actions" aria-label="More actions">
+                <IconDotsVertical size={16} stroke={1.5} />
+              </ToolbarButton>
+            }
+            onOpenDetails={() => undefined}
+            onCopyLink={() => undefined}
+            archiveAction="archive"
+            onToggleArchive={() => undefined}
+            onRename={() => undefined}
+            onMove={() => undefined}
+            onDeleteTopic={() => undefined}
+            archiveApart
+          />
+        </Toolbar>
+      }
+    />
   )
 }
 
-/** The Topics column as Katerina sees it after Miky wrote a decision in her name: its row lit, its card holding the line. */
-export function DeciderTopicsColumn({ title, ago, by = MIKY, verb }: { title: string; ago: number; by?: Who; verb?: string }) {
-  const railClosed = useRailClosed()
-  const [lit, open, ...rest] = TOPICS
+/** Peek's real frame with its real Topics column, a topic open on the right. */
+export function TopicFrame({ selected = 0, children }: { selected?: number; children: ReactNode }) {
+  return <PeekFrame leftPanel={<TopicsColumnView state={{ mine: TOPICS, others: [], archived: [] }} selectedRef={TOPICS[selected].ref} onNewTopic={() => undefined} />} rightPanel={children} />
+}
+
+/**
+ * The decider's notice where Peek tells her today (Katerina, 29 Nov, point 11): the lit row in the Initiatives column,
+ * whose card opens while it is rested on, drawn as Peek's RowNewsCard draws it — "New" over the lines (the kit's
+ * MenuSection, 4px in) and each line the kit's ActivityLine — in Jan's words. The real card reads names from the
+ * relay's directory, which a story has not, so the concept hands the column this card (FileTreeView's ConceptRowCard).
+ */
+function DeciderCard({ by, title, place, at, verb }: { by: Who; title: string; place: string; at: number; verb: string }) {
   return (
-    <ListColumn title="Topics" collapsed={railClosed}>
-      <NavTree selected={open.ref}>
-        <NavItem
-          href="#"
-          label={titleOf(lit)}
-          unread
-          icon={<TopicState type="topic" status="unresolved" iconClassName="text-text-primary" />}
-          preview={<DeciderLine by={by} title={title} place={titleOf(lit)} at={NOW - ago} verb={verb} />}
-        />
-        <NavItem href="#" label={titleOf(open)} active icon={<TopicState type="topic" status="unresolved" iconClassName="text-text-primary" />} />
-        {rest.map((t) => (
-          <NavItem key={t.ref} href="#" label={titleOf(t)} icon={<TopicState type="topic" status="unresolved" />} />
-        ))}
-        <NavItem href="#" label="Explore topics" />
-      </NavTree>
-    </ListColumn>
+    <div className="p-1">
+      <MenuSection label="New">
+        <ActivityLine href="#" person={{ name: by.name, ...(by.bot ? { bot: true } : {}) }} did={verb} time={formatActive(at)} where={place} words={title} />
+      </MenuSection>
+    </div>
+  )
+}
+
+/**
+ * Peek's real Initiatives column as the person told sees it: `lit` is the row whose dot is blue and whose card holds the
+ * line, `open` the initiative open beside it (Katerina, 29 Nov, point 9: the column selects what is open).
+ */
+export function DeciderTopicsColumn({ title, ago, by = MIKY, verb = 'wrote a decision in your name', lit = 0, open = 1 }: { title: string; ago: number; by?: Who; verb?: string; lit?: number; open?: number }) {
+  const litRef = TOPICS[lit].ref
+  const card = <DeciderCard by={by} title={title} place={topicTitle(TOPICS[lit])} at={NOW - ago} verb={verb} />
+  return (
+    <ConceptRowCard.Provider value={(ref) => (ref === litRef ? card : undefined)}>
+      <TopicsColumnView state={{ mine: TOPICS, others: [], archived: [] }} unread={{ [litRef]: true }} selectedRef={TOPICS[open].ref} onNewTopic={() => undefined} />
+    </ConceptRowCard.Provider>
   )
 }
