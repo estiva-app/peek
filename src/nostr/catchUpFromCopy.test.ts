@@ -228,6 +228,55 @@ describe('a reopen catches a question up from the copy (THE-6)', () => {
     })
   })
 
+  /*
+    A team's listing asks the newest version of each file it shows, one list per file (`#d`, `limit` 1), all in one
+    read: as Miky on 28 Nov a reopened team read 164 KB of them in full, each list holding one file, too few to catch
+    up alone (THE-19).
+  */
+  describe("a team's listing, one list per file it shows (THE-19)", () => {
+    const d = (i: number) => `file-${i}`
+    const perFile = Array.from({ length: 30 }, (_, i) => ({ fields: 'newest', kinds: [30840], authors: [ME], '#d': [d(i)], limit: 1 }))
+    const version = (i: number, at: number) => event(30840, [['d', d(i)]], at)
+
+    it('downloads only the file that changed while Peek was closed, and answers every file at its newest', async () => {
+      const files = perFile.map((_, i) => version(i, 1_000 + i))
+      const copy = await copyHolding(perFile, files)
+      const edited = version(7, 3_000)
+      const relay = fakeRelay([...files.filter((_, i) => i !== 7), edited])
+
+      const answer = await catchUpFromCopy(copy, perFile, options(relay))
+
+      expect(relay.asked()).toEqual([])
+      expect(relay.reconcile).toHaveBeenCalledTimes(1)
+      expect(relay.fetchedIds()).toEqual([edited.id])
+      expect(answer?.events).toHaveLength(30)
+      expect(answer?.events.map((e) => e.id)).toContain(edited.id)
+      expect(answer?.events.map((e) => e.id)).not.toContain(files[7].id)
+    })
+
+    it('catches up a list of three files too, downloading none of them again', async () => {
+      const few = perFile.slice(0, 3)
+      const files = few.map((_, i) => version(i, 1_000 + i))
+      const copy = await copyHolding(few, files)
+      const relay = fakeRelay(files)
+
+      const answer = await catchUpFromCopy(copy, few, options(relay))
+
+      expect(relay.asked()).toEqual([])
+      expect(relay.fetchedIds()).toEqual([])
+      expect(answer?.events).toHaveLength(3)
+    })
+
+    it('asks the lists of files the copy never held as before', async () => {
+      const files = perFile.map((_, i) => version(i, 1_000 + i))
+      const copy = await copyHolding([], [])
+      const relay = fakeRelay(files)
+
+      expect(await catchUpFromCopy(copy, perFile, options(relay))).toBeNull()
+      expect(relay.reconcile).not.toHaveBeenCalled()
+    })
+  })
+
   it('asks a list cut by its limit plainly, though the copy holds the whole list: files past the cut are not its answer', async () => {
     const whole = { fields: 'newest', kinds: [9], '#h': [room] }
     const before = Array.from({ length: 20 }, (_, i) => event(9, [['h', room]], 1_000 + i))
