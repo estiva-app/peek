@@ -295,7 +295,7 @@ export function SourceAsMarked({ source }: { source?: Source }) {
   if (!source)
     return <Quiet>Typed by hand — no message, comment or block behind it.</Quiet>
   return (
-    <Card fill="inset" className="flex flex-col gap-2 px-4 py-3">
+    <Card fill="inset" className="flex flex-col gap-2 p-3">
       {/* Two lines beside the avatar and an icon to open it, so it fits the 384px panel (it was cramped on one line). */}
       <div className="flex items-start gap-2">
         <span className="mt-0.5 flex shrink-0">

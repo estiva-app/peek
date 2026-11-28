@@ -51,13 +51,15 @@ const fadesIn = (item: Item) => FADE_DAYS - Math.min(daysSince(item.day), ...use
 
 /**
  * A highlight's notice — archived, deleted, changed by a loop — in the look of the kit's ArchivedNotice and DeletedNotice
- * (Katerina, 29 Nov, point 9: one look, Jan's words kept): the inset card, a muted 16px icon, the line in body-2-strong,
+ * (Katerina, 29 Nov, point 9: one look, Jan's words kept): the inset card, 12px on all four sides (the kit's own are
+ * 16px at the sides, and an icon's drawing, narrower than its 16px box, then stood further in from the left than from
+ * the top — Katerina, 29 Nov), a muted 16px icon, the line in body-2-strong,
  * what follows in its own words, and the way back as a small outlined button. The kit's two say "Unarchive" and have no
  * place for a reason, so the concept draws the same card with Jan's words.
  */
 export function HighlightNotice({ icon, title, children, action }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
-    <Card fill="inset" className="flex items-start gap-3 px-4 py-3">
+    <Card fill="inset" className="flex items-start gap-3 p-3">
       <span className="mt-0.5 flex shrink-0 text-text-muted">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-body-2-strong text-text-primary">{title}</span>
@@ -78,14 +80,22 @@ function LoopChange({ change }: { change: NonNullable<Item['changed']> }) {
   return (
     <HighlightNotice
       icon={<IconSparkles size={16} stroke={1.5} />}
-      title={`${change.by} ${change.what}`}
+      title={
+        <>
+          {change.by} <span className="text-body-2 text-text-secondary">{change.what}</span>
+        </>
+      }
       action={
         <Button variant="outlined" size="small" onClick={() => setUndone(true)}>
           Undo
         </Button>
       }
     >
-      <span className="text-caption text-text-muted">{`${change.why} · ${change.ago}`}</span>
+      <span className="text-caption text-text-muted">
+        {/* The time held to the last word (a no-break space): a line never starts with its dot. */}
+        {change.why}
+        <span className="whitespace-nowrap">{' '}· {change.ago}</span>
+      </span>
     </HighlightNotice>
   )
 }
@@ -259,7 +269,7 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
   const [open, setOpen] = useState(deciding)
   if (item.decidedIn)
     return (
-      <Card fill="inset" className="flex flex-col gap-0.5 px-4 py-3">
+      <Card fill="inset" className="flex flex-col gap-0.5 p-3">
         <span className="text-body-2 text-text-muted">Decided, in the Journal</span>
         <Link href="#" variant="quiet">
           {item.decidedIn}
@@ -267,7 +277,7 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
       </Card>
     )
   return (
-    <Card fill="inset" className="flex items-center justify-between gap-3 px-4 py-3">
+    <Card fill="inset" className="flex items-center justify-between gap-3 p-3">
       <span className="text-body-2 font-medium text-text-primary">{needs(item, me)}</span>
       {item.step === 'decide' && item.decider?.key === me && (
         <Button variant="primary" size="small" onClick={() => setOpen(true)}>
@@ -287,7 +297,7 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
 /** A Blocker's wait: what stops, and who has to act, for how long. */
 function BlockerWait({ item }: { item: Item }) {
   return (
-    <Card fill="inset" className="flex flex-col gap-1 px-4 py-3">
+    <Card fill="inset" className="flex flex-col gap-1 p-3">
       {item.blocks && (
         <span className="text-body-2">
           <span className="text-text-muted">Stops: </span>
@@ -311,7 +321,7 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
       {item.word === 'Question' && item.status !== 'proposed' && <QuestionPhase item={item} me={me} onDecide={onDecide} deciding={deciding} />}
       {item.word === 'Blocker' && item.status !== 'proposed' && <BlockerWait item={item} />}
       {item.visual && (
-        <Card fill="inset" className="flex flex-col px-4 py-3">
+        <Card fill="inset" className="flex flex-col p-3">
           <InsightVisual visual={item.visual} />
         </Card>
       )}
