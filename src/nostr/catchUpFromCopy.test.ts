@@ -347,6 +347,19 @@ describe('a reopen catches a question up from the copy (THE-6)', () => {
       expect(holds(topicList(0))).toEqual([])
     })
 
+    it("compares once more when the person's quota refused it, never downloading the lists in full (THE-15)", async () => {
+      const { copy, topics, issues, held } = await reopen()
+      const relay = fakeRelay([...topics, ...issues, held])
+      relay.reconcile.mockResolvedValueOnce({ ok: false, reason: 'refused', message: 'rate-limited: quota exceeded' })
+
+      const answer = await catchUpFromCopy(copy, lists, options(relay))
+
+      expect(relay.reconcile).toHaveBeenCalledTimes(2)
+      expect(relay.asked()).toEqual([])
+      expect(relay.fetchedIds()).toEqual([])
+      expect(answer?.events).toHaveLength(7)
+    })
+
     it('asks each list as it was put when the relay will not compare them together', async () => {
       const { copy, topics, issues, held } = await reopen()
       const relay = fakeRelay([...topics, ...issues, held])

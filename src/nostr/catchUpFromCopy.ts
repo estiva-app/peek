@@ -137,22 +137,42 @@ function listOfFiles(filter: Record<string, unknown>): boolean {
 }
 
 /**
- * Which of a list's events are its own: a file it names, by its kind, author and `d`, and a change by the one `a` it
- * carries, the file it changes (SPEC §6.2; `A` on a move only indexes the new parent).
+ * Events by the file they belong to (`kind:d`, with the file's author): a file by its own kind, author and `d`, and a
+ * change by the one `a` it carries, the file it changes (SPEC §6.2; `A` on a move only indexes the new parent). Indexed
+ * once, so each list looks up its few files instead of scanning every event (code review).
  */
-function ownedBy(filter: Record<string, unknown>): (event: SignedEvent) => boolean {
-  const kinds = new Set(filter.kinds as number[])
-  const authors = Array.isArray(filter.authors) ? new Set(filter.authors as string[]) : null
-  const files = new Set(filter['#d'] as string[])
-  const names = (kind: number, pubkey: string, d: string | undefined) =>
-    kinds.has(kind) && (!authors || authors.has(pubkey)) && d !== undefined && files.has(d)
-  return (event) => {
-    if (event.kind >= 30_000 && event.kind < 40_000) return names(event.kind, event.pubkey, event.tags.find((tag) => tag[0] === 'd')?.[1])
-    const target = event.tags.find((tag) => tag[0] === 'a')?.[1]
-    if (!target) return false
-    const [kind, pubkey, ...d] = target.split(':')
-    return names(Number(kind), pubkey, d.join(':'))
+function byFile(events: SignedEvent[]): Map<string, { pubkey: string; event: SignedEvent }[]> {
+  const index = new Map<string, { pubkey: string; event: SignedEvent }[]>()
+  for (const event of events) {
+    let kind = event.kind
+    let pubkey = event.pubkey
+    let d: string | undefined
+    if (event.kind >= 30_000 && event.kind < 40_000) d = event.tags.find((tag) => tag[0] === 'd')?.[1]
+    else {
+      const target = event.tags.find((tag) => tag[0] === 'a')?.[1]
+      if (!target) continue
+      const [k, p, ...rest] = target.split(':')
+      kind = Number(k)
+      pubkey = p
+      d = rest.join(':')
+    }
+    if (d === undefined) continue
+    const key = `${kind}:${d}`
+    const list = index.get(key) ?? []
+    list.push({ pubkey, event })
+    index.set(key, list)
   }
+  return index
+}
+
+/** A list's own events, from {@link byFile}: those of each file it names, by its kinds and authors. */
+function ownedBy(filter: Record<string, unknown>, index: ReturnType<typeof byFile>): SignedEvent[] {
+  const authors = Array.isArray(filter.authors) ? new Set(filter.authors as string[]) : null
+  const out: SignedEvent[] = []
+  for (const kind of filter.kinds as number[])
+    for (const d of filter['#d'] as string[])
+      for (const { pubkey, event } of index.get(`${kind}:${d}`) ?? []) if (!authors || authors.has(pubkey)) out.push(event)
+  return out
 }
 
 /** Fetches by id as the platform's catch-up does: 500 ids a filter, 10 filters a read. */
@@ -194,10 +214,15 @@ async function catchUpTogether(
   } as SnapshotFilter
   const held = new Map<string, SignedEvent>()
   for (const member of group) for (const event of member.held) held.set(event.id, event)
-  const outcome = await options.reconcile(
-    union,
-    [...held.values()].map(({ id, created_at }) => ({ id, created_at })),
-  )
+  const compare = () =>
+    options.reconcile(
+      union,
+      [...held.values()].map(({ id, created_at }) => ({ id, created_at })),
+    )
+  let outcome = await compare()
+  // Refused for the person's quota: compared once more, after the pause the socket reader waits out before sending, as
+  // the platform's catch-up does (THE-15). Asking every list in full is the read the relay just said to hold back.
+  if (!outcome.ok && /quota exceeded/.test(outcome.message)) outcome = await compare()
   if (!outcome.ok) {
     const answer = await options.ask(members)
     if (answer.ok) options.keep(members, answer.events)
@@ -208,9 +233,10 @@ async function catchUpTogether(
   const gone = new Set(outcome.have)
   const current = [...[...held.values()].filter((event) => !gone.has(event.id)), ...fetched]
   const events = new Map<string, SignedEvent>()
+  const index = byFile(current)
   for (const { filter, held: before } of group) {
     const had = new Set(before.map((event) => event.id))
-    const ours = current.filter(ownedBy(filter))
+    const ours = ownedBy(filter, index)
     for (const event of ours) events.set(event.id, event)
     copy.caughtUp(
       filter as SnapshotFilter,
