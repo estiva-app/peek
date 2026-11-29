@@ -25,6 +25,12 @@
  *
  * Loading ahead marks nothing read: the read marker is the open view's.
  *
+ * Only on an open with no copy on the device (Miky, 29 Nov, THE-22 kickoff). A
+ * reopen from the copy loads nothing ahead: what you open next draws from the
+ * copy at once and catches up when you open it. Loading it ahead asked about
+ * half a reopen's questions again (as Miky: the relay quiet at 37 s with it,
+ * 17 s without), which Ship and Leaf wait behind.
+ *
  * `localStorage['peek.ahead'] = 'off'` turns it off, for the probe's comparison.
  */
 import { useEffect, useRef, useState } from 'react'
@@ -33,6 +39,7 @@ import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { StoredToken } from '@/auth/estivaId'
 import { getSocketReader, whenClickReadsQuiet } from '@/nostr/bridge'
+import { copyKeptBeforeOpen } from '@/nostr/deviceCopy'
 import { RelayReadError } from '@/nostr/relayRead'
 import { streamMessagesByFolder, type StreamMessage } from '@/nostr/channelStreams'
 import type { ChannelStore } from '@/platform/channelStore'
@@ -56,7 +63,7 @@ export const AHEAD_EACH = 5
 interface AheadRecord {
   startedAt: number
   steps: { label: string; ms: number }[]
-  outcome?: { loaded: string[]; stoppedBy?: string }
+  outcome?: { loaded: string[]; stoppedBy?: string; skipped?: 'reopen from the copy' }
 }
 
 /** Once per page load: "then stop until the next open". */
@@ -219,6 +226,12 @@ export function useLoadAhead(drawn: boolean): void {
 
   useEffect(() => {
     if (!drawn || started || aheadOff) return
+    // A reopen from the copy: the copy holds what an open with none would load ahead.
+    if (copyKeptBeforeOpen()) {
+      started = true
+      ;(window as unknown as { __loadAhead?: AheadRecord }).__loadAhead = { startedAt: performance.now(), steps: [], outcome: { loaded: [], skipped: 'reopen from the copy' } }
+      return
+    }
     const at = viewer()
     // The store arrives once the socket is live, which can be after Desk draws from the copy: it is a dependency.
     const { openWork, starred, held } = latest.current
