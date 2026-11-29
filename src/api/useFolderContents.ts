@@ -429,7 +429,13 @@ export function clearFolderListing(): void {
  * the navigation is unaffected, and "no folders" is what a signed-out viewer
  * legitimately sees. A failure after a good read keeps the good one.
  */
-export function useFolders(): {
+export function useFolders({ read: reads = true }: {
+  /**
+   * Off: only the listing this tab holds, never a read of its own — for a row (THE-19). A team's rows mount when its
+   * files draw, often more than five seconds after the listing answered, and each mount read the listing again.
+   */
+  read?: boolean
+} = {}): {
   /** `null` while the first read is in flight, or when signed out. */
   folders: FolderSummary[] | null
   signedOut: boolean
@@ -461,6 +467,7 @@ export function useFolders(): {
   const reload = useCallback(() => folderListing.reload(load), [load])
 
   useEffect(() => {
+    if (!reads) return
     // Nothing held yet in this tab: the copy on the device draws the listing until the relay answers (PEE-4).
     if (folderListing.snapshot().value === undefined && listingFromCopy === undefined && !readingListingFromCopy) {
       readingListingFromCopy = true
@@ -476,7 +483,7 @@ export function useFolders(): {
         })
     }
     void folderListing.ensure(load)
-  }, [load, listFoldersFromDevice])
+  }, [load, listFoldersFromDevice, reads])
 
   // The relay's answer, once there is one; until then, the copy's — unless the relay refused the person outright.
   const refused = snapshot.error !== undefined && ['not_a_member', 'refused'].includes(relayFailureKind(snapshot.error))

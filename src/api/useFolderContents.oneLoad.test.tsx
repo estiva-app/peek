@@ -6,7 +6,8 @@
  * was asked for each project's newest version twice (Miky's team, 29 November:
  * the last 2 repeats). What is pinned here is what the relay is asked: once,
  * when the two reads go out together; again, when this tab wrote in between or
- * the team is read again later.
+ * the team is read again later. And the team's rows, which mount once its files
+ * draw, ask nothing: each read the listing again once it was 5 s old.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
@@ -94,6 +95,16 @@ describe('a team page’s listing and files (THE-19)', () => {
     } finally {
       seam.listFolders = real
     }
+  })
+
+  it('asks nothing when the team’s rows mount after the listing went stale', async () => {
+    renderHook(() => useFolders())
+    await settle()
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    // Twenty rows, each asking whether Move may be offered: from what the tab holds.
+    for (let row = 0; row < 20; row++) renderHook(() => useFolders({ read: false }))
+    await settle()
+    expect(relay.asked).toHaveLength(1)
   })
 
   it('asks again for the team read well after the listing answered', async () => {
