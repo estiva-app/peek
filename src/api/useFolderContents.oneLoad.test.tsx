@@ -9,12 +9,16 @@
  * the team is read again later. And the team's rows, which mount once its files
  * draw, ask nothing: each read the listing again once it was 5 s old.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { FolderContents, FolderSummary, QueryFn } from '@estiva-app/interop'
 
 /** What reached the relay: one line per filter a load did not already hold. */
-const relay = vi.hoisted(() => ({ asked: [] as string[], writes: 0 }))
+const relay = vi.hoisted(() => {
+  // Before the module loads: the listing keeps the `Date.now` it found then, so its fresh time is on this clock.
+  vi.useFakeTimers()
+  return { asked: [] as string[], writes: 0 }
+})
 /** A load as interop's is (APP-2): each filter asked once, its answer held for the rest of the load. */
 const newLoad = vi.hoisted(() => (): QueryFn => {
   const held = new Map<string, Promise<unknown[]>>()
@@ -59,12 +63,11 @@ const openTeam = () =>
   })
 
 beforeEach(() => {
-  vi.useFakeTimers()
   relay.asked = []
   relay.writes = 0
   clearFolderListing()
 })
-afterEach(() => {
+afterAll(() => {
   vi.useRealTimers()
 })
 
