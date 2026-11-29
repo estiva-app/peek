@@ -13,14 +13,17 @@ import type { ConversationMessage, ForeignObject } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 
 const api = vi.hoisted(() => ({
-  conversations: vi.fn(async (): Promise<Record<string, unknown[]>> => ({})),
+  conversations: vi.fn(async (_files?: readonly ForeignObject[]): Promise<Record<string, unknown[]>> => ({})),
   tracked: [] as string[][],
   events: [] as unknown[],
+  // The session's resume count (AUT-3): it moves when a renewal ends a stretch on an expired token.
+  resumed: 0,
 }))
+vi.mock('@/auth/heldSession', () => ({ heldToken: () => null, useSessionResumed: () => api.resumed }))
 // The copy on the device holds nothing here (PEE-2): only the relay's reads are counted. One function, so the
 // hook's effect sees the same seam on every render, as the real provider's is.
 const { fromRelayOnly } = vi.hoisted(() => ({
-  fromRelayOnly: (_files: unknown, source?: string) => (source === 'copy' ? Promise.resolve({}) : api.conversations()),
+  fromRelayOnly: (files: readonly ForeignObject[], source?: string) => (source === 'copy' ? Promise.resolve({}) : api.conversations(files)),
 }))
 
 vi.mock('@/api', () => ({
@@ -69,6 +72,7 @@ beforeEach(() => {
   api.conversations.mockImplementation(async () => ({ [ADDRESS]: [{ id: 'c1', root: 'c1', at: 90, by: 'a' }] }))
   api.tracked = []
   api.events = []
+  api.resumed = 0
 })
 
 describe('useLiveConversationBadges', () => {
@@ -113,6 +117,91 @@ describe('useLiveConversationBadges', () => {
     rerender()
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(api.conversations).toHaveBeenCalledTimes(1)
+  })
+})
+
+/*
+  A team's page has its spaces before its topics arrive, and the dots asked the relay for the spaces' talk again when
+  they did, 11 s later, as Miky (THE-19). What is said in a file already answered reaches it from the store.
+*/
+describe('a set of files that grows (THE-19)', () => {
+  const SECOND = { ref: OTHER, address: OTHER, folder: 'folder-1' } as unknown as ForeignObject
+  const askedFor = () => api.conversations.mock.calls.map(([asked]) => (asked ?? []).map((file) => file.ref))
+
+  beforeEach(() => {
+    api.conversations.mockImplementation(async (asked) =>
+      Object.fromEntries((asked ?? []).map((file) => [file.ref, [{ id: `c-${file.ref}`, root: `c-${file.ref}`, at: 90, by: 'a' }]])),
+    )
+  })
+
+  async function mountGrowing(hold: boolean) {
+    const { useConversationBadges } = await import('./useConversationBadges')
+    return renderHook(({ shown }) => useConversationBadges(shown, { hold }), { initialProps: { shown: [FILE] } })
+  }
+
+  for (const hold of [false, true]) {
+    it(`asks only the file it adds, and the first file keeps its count${hold ? ' (held, as a page’s dot)' : ''}`, async () => {
+      const { result, rerender } = await mountGrowing(hold)
+      await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+      rerender({ shown: [FILE, SECOND] })
+      await waitFor(() => expect(result.current.counts[OTHER]).toBe(1))
+      expect(result.current.counts[ADDRESS]).toBe(1)
+      expect(askedFor()).toEqual([[ADDRESS], [OTHER]])
+    })
+  }
+
+  it('a comment on the first file after the set grew still reaches its row, with no read', async () => {
+    const { result, rerender } = await mountGrowing(false)
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+    rerender({ shown: [FILE, SECOND] })
+    await waitFor(() => expect(result.current.counts[OTHER]).toBe(1))
+    api.events = [commentOn(ADDRESS)]
+    rerender({ shown: [FILE, SECOND] })
+    expect(result.current.counts[ADDRESS]).toBe(2)
+    expect(api.conversations).toHaveBeenCalledTimes(2)
+  })
+
+  it('a file the first answer left out (no manifest yet) is asked again with the one the set adds', async () => {
+    api.conversations.mockImplementationOnce(async () => ({}))
+    const { result, rerender } = await mountGrowing(false)
+    await waitFor(() => expect(api.conversations).toHaveBeenCalledTimes(1))
+    rerender({ shown: [FILE, SECOND] })
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+    expect(askedFor()).toEqual([[ADDRESS], [ADDRESS, OTHER]])
+  })
+
+  it('a file that left the set and came back is asked again: the store may not have followed it meanwhile', async () => {
+    const { result, rerender } = await mountGrowing(false)
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+    rerender({ shown: [SECOND] })
+    await waitFor(() => expect(result.current.counts[OTHER]).toBe(1))
+    rerender({ shown: [FILE, SECOND] })
+    await waitFor(() => expect(api.conversations).toHaveBeenCalledTimes(3))
+    expect(askedFor()).toEqual([[ADDRESS], [OTHER], [ADDRESS]])
+  })
+
+  it('a session resumed after an expired stretch asks every file again: what was said meanwhile reached no store', async () => {
+    const { result, rerender } = await mountGrowing(false)
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+    api.resumed = 1
+    api.conversations.mockImplementation(async () => ({ [ADDRESS]: [{ id: 'c1', root: 'c1', at: 90, by: 'a' }, { id: 'c2', root: 'c2', at: 95, by: 'a' }] }))
+    rerender({ shown: [FILE] })
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(2))
+    expect(askedFor()).toEqual([[ADDRESS], [ADDRESS]])
+  })
+
+  it('held, a file answered five minutes ago is asked again with the one the set adds', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const { result, rerender } = await mountGrowing(true)
+      await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+      vi.setSystemTime(Date.now() + 5 * 60_000)
+      rerender({ shown: [FILE, SECOND] })
+      await waitFor(() => expect(result.current.counts[OTHER]).toBe(1))
+      expect(askedFor()).toEqual([[ADDRESS], [ADDRESS, OTHER]])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
