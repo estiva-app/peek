@@ -12,12 +12,15 @@ import { act, renderHook } from '@testing-library/react'
 import { KIND_BARE_FILE, type FolderContents, type ForeignObject } from '@estiva-app/interop'
 
 const seam = vi.hoisted(() => ({
-  resolveFolderContents: vi.fn<(folder: string, options?: { includeArchived?: boolean }) => Promise<FolderContents>>(),
+  resolveFolderContents: vi.fn<(folder: string, options?: { includeArchived?: boolean }, read?: unknown) => Promise<FolderContents>>(),
   resolveFolderContentsFromDevice: vi.fn(async () => undefined),
-  archivedChildren: vi.fn<(parents: readonly string[]) => Promise<ForeignObject[]>>(),
+  archivedChildren: vi.fn<(parents: readonly string[], read?: unknown) => Promise<ForeignObject[]>>(),
 }))
 vi.mock('@/api', () => ({ useForeignObjects: () => seam }))
 vi.mock('@/nostr/freshness', () => ({ recordReadFailure: vi.fn() }))
+// A load of Folder reads (APP-2) answers a read asked twice in it once; a fresh one per call stands for "a load of its own".
+const loads = vi.hoisted(() => ({ made: 0 }))
+vi.mock('./foreign', () => ({ folderLoad: () => Object.assign(async () => [], { load: ++loads.made }) }))
 
 import { useFolderContents } from './useFolderContents'
 
@@ -56,7 +59,15 @@ describe('the Archive view’s read of a Folder', () => {
     await settle()
     expect(drawn(result.current.state)).toEqual([ARCHIVED_PROJECT, archivedTopic.ref, archivedIssue.ref])
     // Only the live project is asked: an archived one is drawn with what went with it.
-    expect(seam.archivedChildren).toHaveBeenCalledWith([PROJECT], undefined)
+    expect(seam.archivedChildren).toHaveBeenCalledWith([PROJECT], expect.anything())
+  })
+
+  it('asks the live projects in the same load that read them, so the relay is asked for each once (THE-19)', async () => {
+    renderHook(() => useFolderContents(FOLDER, { archived: true }))
+    await settle()
+    const listing = seam.resolveFolderContents.mock.calls[0]?.[2]
+    expect(listing).toBeDefined()
+    expect(seam.archivedChildren.mock.calls[0]?.[1]).toBe(listing)
   })
 
   it('asks nothing more of a Folder that is itself archived: everything in it is drawn already', async () => {

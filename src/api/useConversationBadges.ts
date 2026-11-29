@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { KIND_BARE_FILE, type ConversationMessage, type ForeignObject } from '@estiva-app/interop'
 import { KIND, type SignedEvent } from '@estiva-app/protocol'
 import { useForeignObjects, useMembership } from '@/api'
@@ -202,6 +202,13 @@ export function useConversationBadges(
     [files],
   )
   const holdKey = hold && key ? `${heldToken()?.pubkey ?? ''} ${key}` : ''
+  // What this mount was answered, by file, and when (THE-19): reset when the asker or the session changes.
+  const answeredHere = useRef<{
+    asker: unknown
+    resumed: unknown
+    at: Map<string, number>
+    answer: Record<string, ConversationMessage[]>
+  } | null>(null)
   // A list come back to draws its last answer in its first render (OPT-4).
   const [held, setHeld] = useState<Record<string, ConversationMessage[]>>(
     () => (holdKey && heldBadges.peek(holdKey)?.value?.conversations) || {},
@@ -215,6 +222,25 @@ export function useConversationBadges(
     let cancelled = false
     let answered = false
     const asked = (files ?? []).filter((file) => file.address)
+    /*
+      A set that grows asks only the files it adds (THE-19): a team's page has its spaces before its topics arrive, and
+      asked the spaces again with them, 11 s later. A file already answered here is kept current by the socket
+      (`foldHeldEvents`), as it is while the set stays the same; with `hold`, only while its answer is fresh.
+    */
+    const here: NonNullable<typeof answeredHere.current> =
+      answeredHere.current?.asker === conversations && answeredHere.current.resumed === resumed
+        ? answeredHere.current
+        : (answeredHere.current = { asker: conversations, resumed, at: new Map(), answer: {} })
+    const askedAt = Date.now()
+    const missing = asked.filter((file) => {
+      const at = here.at.get(file.ref)
+      return at === undefined || (!!holdKey && askedAt - at >= HELD_BADGES_FRESH_MS)
+    })
+    const ask = async (): Promise<Record<string, ConversationMessage[]>> => {
+      if (missing.length) Object.assign(here.answer, await conversations(missing))
+      for (const file of missing) here.at.set(file.ref, askedAt)
+      return Object.fromEntries(asked.flatMap((file) => (here.answer[file.ref] ? [[file.ref, here.answer[file.ref]]] : [])))
+    }
     /*
       Nothing held yet: the copy on the device draws the badges until the
       relay's answer lands (PEE-2) — a dot shows as the copy says, rather than
@@ -242,7 +268,7 @@ export function useConversationBadges(
       }
       void heldBadges
         .read(holdKey, () =>
-          conversations(asked).then(
+          ask().then(
             (next) => ({ ok: true as const, value: { conversations: next } }),
             // A failed read costs a badge, never the list; the last answer stays held.
             () => ({ ok: false as const, failure: true as const }),
@@ -257,7 +283,7 @@ export function useConversationBadges(
         cancelled = true
       }
     }
-    void conversations(asked)
+    void ask()
       .then((next) => {
         answered = true
         if (!cancelled) setHeld(next)
