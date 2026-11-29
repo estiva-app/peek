@@ -182,7 +182,7 @@ export function useTeams({ read = true }: {
   /** Off: only what this tab already holds, never a read of its own — for a row or a dialog deciding what to offer. */
   read?: boolean
 } = {}): { teams: Team[] | null; failed: boolean; reload: () => Promise<void> } {
-  const { folders } = useFolders()
+  const { folders } = useFolders({ read })
   const viewer = heldToken()?.pubkey
   const folderList = useMemo(() => (folders ? teamFolders(folders) : null), [folders])
   const ids = useMemo(() => (folderList ?? []).map((folder) => folder.id).sort(), [folderList])

@@ -4,6 +4,8 @@ import { RETRY_FIRST_MS, RETRY_MAX_MS, createRetryingRead } from '@estiva-app/pl
 import { useForeignObjects } from '@/api'
 import type { StoredToken } from '@/auth/estivaId'
 import { folderLoadAsViewer, listFoldersAsViewer, resolveFolderContentsAsViewer } from '@/nostr/foreign'
+import { writesSoFar } from '@/nostr/bridge'
+import { heldToken } from '@/auth/heldSession'
 import { folderLoad } from './foreign'
 import {
   isOutage,
@@ -139,6 +141,23 @@ function seedFolderContents(fromDevice: (folder: string) => Promise<FolderConten
       folderContentsCache.seed(folder, contents)
     })
     .catch(() => {})
+}
+
+/**
+ * The load the Folder listing is read in, kept while it is out and for {@link LISTING_LOAD_MS} after (THE-19, APP-2):
+ * a page opened on a team reads the listing and that team's files at once, and both read the same projects. In one
+ * load each project's changes are asked once; in two, twice. A Folder read made later is a read of its own.
+ */
+let listingLoad: { read: QueryFn; until: number; writes: number; viewer: string | undefined } | undefined
+/** How long a Folder read joins the listing's load after the listing answered: the listing's own fresh time. */
+const LISTING_LOAD_MS = 5_000
+/**
+ * The listing's load, unless it is done and old, or this tab wrote since it began (it may not hold the write), or
+ * someone else is signed in now (it reads as whoever was).
+ */
+function listingLoadNow(): QueryFn | undefined {
+  const usable = listingLoad && Date.now() < listingLoad.until && listingLoad.writes === writesSoFar() && listingLoad.viewer === heldToken()?.pubkey
+  return usable ? listingLoad!.read : undefined
 }
 
 /** Each Folder's files as its last listing read them (OPT-9). */
@@ -280,7 +299,9 @@ export function useFolderContents(
     if (!folder) return
     // Nothing held yet in this tab: the copy on the device draws it until the relay answers (PEE-4).
     if (!archived && !cache.peek(folder)?.value) seedFolderContents(resolveFolderContentsFromDevice, folder)
-    void cache.revalidate(folder, () => load(folder))
+    // The page's first read joins the listing's load when it is going out with it (THE-19); a reload or refresh, made
+    // because something may have changed since, reads in a load of its own.
+    void cache.revalidate(folder, () => load(folder, archived ? undefined : listingLoadNow()))
   }, [folder, load, cache, archived, resolveFolderContentsFromDevice])
 
   useEffect(() => {
@@ -387,6 +408,7 @@ export function clearFolderListing(): void {
   setListingFromCopy(undefined)
   readingListingFromCopy = false
   listedIn.clear()
+  listingLoad = undefined
 }
 
 /**
@@ -413,7 +435,13 @@ export function clearFolderListing(): void {
  * the navigation is unaffected, and "no folders" is what a signed-out viewer
  * legitimately sees. A failure after a good read keeps the good one.
  */
-export function useFolders(): {
+export function useFolders({ read: reads = true }: {
+  /**
+   * Off: only the listing this tab holds, never a read of its own — for a row (THE-19). A team's rows mount when its
+   * files draw, often more than five seconds after the listing answered, and each mount read the listing again.
+   */
+  read?: boolean
+} = {}): {
   /** `null` while the first read is in flight, or when signed out. */
   folders: FolderSummary[] | null
   signedOut: boolean
@@ -424,14 +452,19 @@ export function useFolders(): {
   const { listFolders, listFoldersFromDevice } = useForeignObjects()
 
   const load = useCallback(async (): Promise<FolderSummary[] | null> => {
+    // The Folder reads the page mounts meanwhile join this load (THE-19).
+    const read = folderLoad()
+    if (read) listingLoad = { read, until: Infinity, writes: writesSoFar(), viewer: heldToken()?.pubkey }
     try {
       // `null` is the seam saying "no viewer", which is not an empty workspace.
-      return await withRateLimitRetry(() => listFolders())
+      return await withRateLimitRetry(() => listFolders(read))
     } catch (error: unknown) {
       const kind = relayFailureKind(error)
       if (isOutage(kind)) recordReadFailure(kind)
       console.warn('[nostr] folder listing read failed:', error)
       throw error
+    } finally {
+      if (read && listingLoad?.read === read) listingLoad = { ...listingLoad, until: Date.now() + LISTING_LOAD_MS }
     }
   }, [listFolders])
 
@@ -440,6 +473,7 @@ export function useFolders(): {
   const reload = useCallback(() => folderListing.reload(load), [load])
 
   useEffect(() => {
+    if (!reads) return
     // Nothing held yet in this tab: the copy on the device draws the listing until the relay answers (PEE-4).
     if (folderListing.snapshot().value === undefined && listingFromCopy === undefined && !readingListingFromCopy) {
       readingListingFromCopy = true
@@ -455,7 +489,7 @@ export function useFolders(): {
         })
     }
     void folderListing.ensure(load)
-  }, [load, listFoldersFromDevice])
+  }, [load, listFoldersFromDevice, reads])
 
   // The relay's answer, once there is one; until then, the copy's — unless the relay refused the person outright.
   const refused = snapshot.error !== undefined && ['not_a_member', 'refused'].includes(relayFailureKind(snapshot.error))
