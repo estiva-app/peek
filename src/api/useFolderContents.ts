@@ -71,9 +71,8 @@ function loadArchivedContents(
   archivedChildren: ArchivedChildren,
   folder: string,
   folderArchived: boolean,
-  read: QueryFn | undefined = folderLoad(),
+  read?: QueryFn,
 ): Promise<ListingLoad<FolderContents, RelayFailureKind>> {
-  // One load for both reads (APP-2): the live projects asked for their archived files were read by the first (THE-19).
   return withRateLimitRetry(() => resolveFolderContents(folder, { includeArchived: true }, read))
     .then(async (contents) => {
       if (folderArchived) return { ok: true as const, value: contents }
