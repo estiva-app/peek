@@ -157,6 +157,25 @@ describe('a set of files that grows (THE-19)', () => {
     expect(api.conversations).toHaveBeenCalledTimes(2)
   })
 
+  it('a file the first answer left out (no manifest yet) is asked again with the one the set adds', async () => {
+    api.conversations.mockImplementationOnce(async () => ({}))
+    const { result, rerender } = await mountGrowing(false)
+    await waitFor(() => expect(api.conversations).toHaveBeenCalledTimes(1))
+    rerender({ shown: [FILE, SECOND] })
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+    expect(askedFor()).toEqual([[ADDRESS], [ADDRESS, OTHER]])
+  })
+
+  it('a file that left the set and came back is asked again: the store may not have followed it meanwhile', async () => {
+    const { result, rerender } = await mountGrowing(false)
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+    rerender({ shown: [SECOND] })
+    await waitFor(() => expect(result.current.counts[OTHER]).toBe(1))
+    rerender({ shown: [FILE, SECOND] })
+    await waitFor(() => expect(api.conversations).toHaveBeenCalledTimes(3))
+    expect(askedFor()).toEqual([[ADDRESS], [OTHER], [ADDRESS]])
+  })
+
   it('held, a file answered five minutes ago is asked again with the one the set adds', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {

@@ -232,13 +232,18 @@ export function useConversationBadges(
         ? answeredHere.current
         : (answeredHere.current = { asker: conversations, resumed, at: new Map(), answer: {} })
     const askedAt = Date.now()
+    // A file that left the set is asked again if it comes back: the store may not have followed it meanwhile.
+    const inSet = new Set(asked.map((file) => file.ref))
+    for (const ref of here.at.keys()) if (!inSet.has(ref)) here.at.delete(ref)
     const missing = asked.filter((file) => {
       const at = here.at.get(file.ref)
       return at === undefined || (!!holdKey && askedAt - at >= HELD_BADGES_FRESH_MS)
     })
     const ask = async (): Promise<Record<string, ConversationMessage[]>> => {
-      if (missing.length) Object.assign(here.answer, await conversations(missing))
-      for (const file of missing) here.at.set(file.ref, askedAt)
+      const next = missing.length ? await conversations(missing) : {}
+      Object.assign(here.answer, next)
+      // Only a file the answer holds was answered: one left out (no manifest yet, no viewer) is asked again.
+      for (const file of missing) if (next[file.ref]) here.at.set(file.ref, askedAt)
       return Object.fromEntries(asked.flatMap((file) => (here.answer[file.ref] ? [[file.ref, here.answer[file.ref]]] : [])))
     }
     /*
