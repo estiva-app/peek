@@ -16,7 +16,10 @@ const api = vi.hoisted(() => ({
   conversations: vi.fn(async (_files?: readonly ForeignObject[]): Promise<Record<string, unknown[]>> => ({})),
   tracked: [] as string[][],
   events: [] as unknown[],
+  // The session's resume count (AUT-3): it moves when a renewal ends a stretch on an expired token.
+  resumed: 0,
 }))
+vi.mock('@/auth/heldSession', () => ({ heldToken: () => null, useSessionResumed: () => api.resumed }))
 // The copy on the device holds nothing here (PEE-2): only the relay's reads are counted. One function, so the
 // hook's effect sees the same seam on every render, as the real provider's is.
 const { fromRelayOnly } = vi.hoisted(() => ({
@@ -69,6 +72,7 @@ beforeEach(() => {
   api.conversations.mockImplementation(async () => ({ [ADDRESS]: [{ id: 'c1', root: 'c1', at: 90, by: 'a' }] }))
   api.tracked = []
   api.events = []
+  api.resumed = 0
 })
 
 describe('useLiveConversationBadges', () => {
@@ -174,6 +178,16 @@ describe('a set of files that grows (THE-19)', () => {
     rerender({ shown: [FILE, SECOND] })
     await waitFor(() => expect(api.conversations).toHaveBeenCalledTimes(3))
     expect(askedFor()).toEqual([[ADDRESS], [OTHER], [ADDRESS]])
+  })
+
+  it('a session resumed after an expired stretch asks every file again: what was said meanwhile reached no store', async () => {
+    const { result, rerender } = await mountGrowing(false)
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(1))
+    api.resumed = 1
+    api.conversations.mockImplementation(async () => ({ [ADDRESS]: [{ id: 'c1', root: 'c1', at: 90, by: 'a' }, { id: 'c2', root: 'c2', at: 95, by: 'a' }] }))
+    rerender({ shown: [FILE] })
+    await waitFor(() => expect(result.current.counts[ADDRESS]).toBe(2))
+    expect(askedFor()).toEqual([[ADDRESS], [ADDRESS]])
   })
 
   it('held, a file answered five minutes ago is asked again with the one the set adds', async () => {
