@@ -9,7 +9,7 @@ import {
 } from '@estiva-app/platform'
 import { currentObservation, recordReadFailure, resetFreshnessForTests } from './freshness'
 import type { ReconcileOutcome, SignedEvent } from '@estiva-app/protocol'
-import { queryRelay, setSocketReader } from './bridge'
+import { LIST_RECONCILE_STANDS_MS, queryRelay, setSocketReader } from './bridge'
 import { copyToCatchUp, DEVICE_COPY_VERSION, resetDeviceCopyForTest } from './deviceCopy'
 import { forgetRelayInfo } from './relayInfo'
 import { createSocketReader } from './socketRead'
@@ -239,7 +239,7 @@ describe('reopening Peek asks the relay only for what changed (THE-6)', () => {
       expect(reconciled).toEqual(project)
       expect(again.events.map((event) => event.id)).toContain(held[0].id)
 
-      vi.setSystemTime(Date.now() + 5_000)
+      vi.setSystemTime(Date.now() + LIST_RECONCILE_STANDS_MS)
       await queryRelay('https://relay', project, 'token', ME)
       expect(reconciled).toEqual([...project, ...project])
     } finally {

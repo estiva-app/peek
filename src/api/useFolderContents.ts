@@ -5,6 +5,7 @@ import { useForeignObjects } from '@/api'
 import type { StoredToken } from '@/auth/estivaId'
 import { folderLoadAsViewer, listFoldersAsViewer, resolveFolderContentsAsViewer } from '@/nostr/foreign'
 import { writesSoFar } from '@/nostr/bridge'
+import { heldToken } from '@/auth/heldSession'
 import { folderLoad } from './foreign'
 import {
   isOutage,
@@ -108,8 +109,7 @@ function loadFolderContents(
     is the wrong sentence twice over.
   */
   const askedAt = Date.now()
-  const inLoad = read ?? listingLoadNow()
-  return withRateLimitRetry(() => resolveFolderContents(folder, undefined, inLoad))
+  return withRateLimitRetry(() => resolveFolderContents(folder, undefined, read))
     .then((contents) => {
       listedIn.set(folder, contents.files)
       listedNow(folder, contents.files, askedAt)
@@ -148,12 +148,16 @@ function seedFolderContents(fromDevice: (folder: string) => Promise<FolderConten
  * a page opened on a team reads the listing and that team's files at once, and both read the same projects. In one
  * load each project's changes are asked once; in two, twice. A Folder read made later is a read of its own.
  */
-let listingLoad: { read: QueryFn; until: number; writes: number } | undefined
+let listingLoad: { read: QueryFn; until: number; writes: number; viewer: string | undefined } | undefined
 /** How long a Folder read joins the listing's load after the listing answered: the listing's own fresh time. */
 const LISTING_LOAD_MS = 5_000
-/** The listing's load, unless it is done and old, or this tab wrote since it began: then it may not hold the write. */
+/**
+ * The listing's load, unless it is done and old, or this tab wrote since it began (it may not hold the write), or
+ * someone else is signed in now (it reads as whoever was).
+ */
 function listingLoadNow(): QueryFn | undefined {
-  return listingLoad && Date.now() < listingLoad.until && listingLoad.writes === writesSoFar() ? listingLoad.read : undefined
+  const usable = listingLoad && Date.now() < listingLoad.until && listingLoad.writes === writesSoFar() && listingLoad.viewer === heldToken()?.pubkey
+  return usable ? listingLoad!.read : undefined
 }
 
 /** Each Folder's files as its last listing read them (OPT-9). */
@@ -295,7 +299,9 @@ export function useFolderContents(
     if (!folder) return
     // Nothing held yet in this tab: the copy on the device draws it until the relay answers (PEE-4).
     if (!archived && !cache.peek(folder)?.value) seedFolderContents(resolveFolderContentsFromDevice, folder)
-    void cache.revalidate(folder, () => load(folder))
+    // The page's first read joins the listing's load when it is going out with it (THE-19); a reload or refresh, made
+    // because something may have changed since, reads in a load of its own.
+    void cache.revalidate(folder, () => load(folder, archived ? undefined : listingLoadNow()))
   }, [folder, load, cache, archived, resolveFolderContentsFromDevice])
 
   useEffect(() => {
@@ -448,7 +454,7 @@ export function useFolders({ read: reads = true }: {
   const load = useCallback(async (): Promise<FolderSummary[] | null> => {
     // The Folder reads the page mounts meanwhile join this load (THE-19).
     const read = folderLoad()
-    if (read) listingLoad = { read, until: Infinity, writes: writesSoFar() }
+    if (read) listingLoad = { read, until: Infinity, writes: writesSoFar(), viewer: heldToken()?.pubkey }
     try {
       // `null` is the seam saying "no viewer", which is not an empty workspace.
       return await withRateLimitRetry(() => listFolders(read))

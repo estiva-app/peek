@@ -17,7 +17,7 @@ import type { FolderContents, FolderSummary, QueryFn } from '@estiva-app/interop
 const relay = vi.hoisted(() => {
   // Before the module loads: the listing keeps the `Date.now` it found then, so its fresh time is on this clock.
   vi.useFakeTimers()
-  return { asked: [] as string[], writes: 0 }
+  return { asked: [] as string[], writes: 0, viewer: 'miky' }
 })
 /** A load as interop's is (APP-2): each filter asked once, its answer held for the rest of the load. */
 const newLoad = vi.hoisted(() => (): QueryFn => {
@@ -50,6 +50,7 @@ const seam = vi.hoisted(() => ({
 vi.mock('@/api', () => ({ useForeignObjects: () => seam }))
 vi.mock('./foreign', () => ({ folderLoad: () => newLoad() }))
 vi.mock('@/nostr/bridge', () => ({ writesSoFar: () => relay.writes }))
+vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ pubkey: relay.viewer }) }))
 vi.mock('@/nostr/freshness', () => ({ recordReadFailure: vi.fn() }))
 
 import { clearFolderListing, useFolderContents, useFolders } from './useFolderContents'
@@ -65,6 +66,7 @@ const openTeam = () =>
 beforeEach(() => {
   relay.asked = []
   relay.writes = 0
+  relay.viewer = 'miky'
   clearFolderListing()
 })
 afterAll(() => {
@@ -76,6 +78,25 @@ describe('a team page’s listing and files (THE-19)', () => {
     openTeam()
     await settle()
     expect(relay.asked).toHaveLength(1)
+  })
+
+  it('asks again as someone else signed in since the listing was asked, never reading as whoever was', async () => {
+    renderHook(() => useFolders())
+    await settle()
+    relay.viewer = 'katerina'
+    renderHook(() => useFolderContents('team'))
+    await settle()
+    expect(relay.asked).toHaveLength(2)
+  })
+
+  it('reads a team again in a load of its own when the page reloads it, as something may have changed', async () => {
+    const { result } = renderHook(() => {
+      useFolders()
+      return useFolderContents('team')
+    })
+    await settle()
+    await act(() => result.current.reload())
+    expect(relay.asked).toHaveLength(2)
   })
 
   it('asks again when this tab wrote after the listing was asked', async () => {
