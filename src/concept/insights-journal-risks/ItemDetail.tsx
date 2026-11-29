@@ -7,7 +7,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import { IconArchive, IconExternalLink, IconHourglass, IconSparkles, IconUsers } from '@tabler/icons-react'
-import { Button, Card, Link, LinkPickers, Select, cn } from '@estiva-app/ui'
+import { Button, Card, Link, LinkPickers, Property, Select } from '@estiva-app/ui'
 import { PanelSection, Quiet } from './PanelParts'
 import { STATUSES, type Status } from './MarkAs'
 import { AcceptReject, ItemTag, JournalExtras, SourceAsMarked, acceptedStatus } from './ItemParts'
@@ -126,9 +126,10 @@ export function ItemUses({ item }: { item: Item }) {
   return (
     <PanelSection title="Used" count={uses.length}>
       {uses.length ? (
-        <div className="flex flex-col gap-2">
+        // A use's title, its details 4px under it; the next use 12px on (Katerina, 29 Nov: more room under the title).
+        <div className="flex flex-col gap-3">
           {uses.map((u) => (
-            <span key={u.what} className="flex min-w-0 flex-col gap-0.5 text-body-2">
+            <span key={u.what} className="flex min-w-0 flex-col gap-1 text-body-2">
               <Link href="#" variant="quiet">
                 {u.what}
               </Link>
@@ -152,16 +153,6 @@ export function ItemIdentity({ item }: { item: Item }) {
       {item.type === 'risk' && item.word !== 'Blocker' && <SeverityMark severity={item.severity} />}
       <ItemTag item={item} />
     </span>
-  )
-}
-
-/** One row of an item's details: its label, quiet, in a fixed column, and the value beside it — a list the reader scans. */
-function DetailRow({ label, top = false, children }: { label: string; top?: boolean; children: ReactNode }) {
-  return (
-    <div className={cn('flex min-h-8 gap-3', top ? 'items-start py-1.5' : 'items-center')}>
-      <span className="w-16 shrink-0 text-caption text-text-muted">{label}</span>
-      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
-    </div>
   )
 }
 
@@ -234,26 +225,27 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
       )}
       {archived && <Archived left={left} onRestore={() => setRestored(true)} />}
       {item.changed && <LoopChange change={item.changed} />}
-      {/* Its details, as label and value, under the kit's section header. */}
+      {/* Its details under the kit's section header: the kit's Property, its row layout — "a details panel" — as the kit's
+          own panel lays them out, 8px apart, the values in the caption size (Katerina, 29 Nov: the right component). */}
       <PanelSection title="Details">
-        <div className="flex flex-col">
-          <DetailRow label="Team">
-            <span className="flex min-w-0 items-center gap-1.5 text-body-2 text-text-primary">
-              <IconUsers size={14} stroke={1.5} className="shrink-0 text-text-secondary" aria-hidden />
+        <div className="flex flex-col gap-2">
+          <Property label="Team">
+            <span className="flex min-w-0 items-center gap-1.5 text-caption text-text-primary">
+              <IconUsers size={12} stroke={1.5} className="shrink-0 text-text-secondary" aria-hidden />
               <span className="truncate">{item.team}</span>
             </span>
-          </DetailRow>
-          <DetailRow label="About">
-            <span className="min-w-0 truncate text-body-2 text-text-primary">{item.about ? item.about.title : 'the team’s own'}</span>
-          </DetailRow>
-          {/* Why the AI marked it, in its own words: the black box opened (Miky, 19 Nov). */}
+          </Property>
+          <Property label="About">
+            <span className="min-w-0 truncate text-caption text-text-primary">{item.about ? item.about.title : 'the team’s own'}</span>
+          </Property>
+          {/* Why the AI marked it, in its own words: the black box opened (Miky, 19 Nov). Its label stays at the first line. */}
           {item.why && (
-            <DetailRow label="Why" top>
-              <span className="flex min-w-0 items-start gap-1.5 text-body-2 text-text-secondary">
-                <IconSparkles size={14} stroke={1.5} className="mt-0.5 shrink-0 text-text-muted" />
+            <Property label="Why" className="items-start">
+              <span className="flex min-w-0 items-start gap-1.5 text-caption text-text-secondary">
+                <IconSparkles size={12} stroke={1.5} className="mt-px shrink-0 text-text-muted" />
                 {item.why}
               </span>
-            </DetailRow>
+            </Property>
           )}
         </div>
       </PanelSection>

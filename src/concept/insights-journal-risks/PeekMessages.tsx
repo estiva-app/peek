@@ -65,7 +65,9 @@ function MarkingProvider({ messages, privateRoom, me, about, notice: startNotice
       <MarkAsRows mark={marks[id]} refused={privateRoom} onMark={(word) => mark(id, text, word)} onOpen={() => openItem(id)} />
     ),
     // Delete highlight among the menu's last rows, before Delete (Katerina, 29 Nov, point 10).
-    menuAfter: (id: string) => <MarkAfterRows mark={marks[id]} refused={privateRoom} onUnmark={() => unmark(id)} />,
+    // Only a marked message has it: an element that draws nothing still counts as rows to the kit's menu, which then
+    // draws a divider with nothing under it (Katerina, 29 Nov).
+    menuAfter: (id: string) => (drawsLine(marks[id]) && !privateRoom ? <MarkAfterRows mark={marks[id]} onUnmark={() => unmark(id)} /> : null),
     // A thread's marked replies, inside the message under its words: the whole message, lines and all, is one press that
     // opens the thread, as every message's is (Katerina, 29 Nov).
     below: (id: string) => {

@@ -301,7 +301,8 @@ export function SourceAsMarked({ source }: { source?: Source }) {
         <span className="mt-0.5 flex shrink-0">
           <Avatar name={source.author.name} size={20} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
+        {/* The same room as a use's title and its details. */}
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-body-2 text-text-primary">
             {source.author.name}’s {source.what}
           </span>
