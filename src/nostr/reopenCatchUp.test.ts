@@ -53,7 +53,9 @@ function liveRelay(events: SignedEvent[]) {
       async reconcile(filter: Record<string, unknown>, held: readonly { id: string }[]): Promise<ReconcileOutcome> {
         reconciled.push(filter)
         const holds = new Set(held.map((h) => h.id))
-        const ids = new Set(events.filter((e) => matchesSnapshotFilter(filter as SnapshotFilter, e)).map((e) => e.id))
+        // A list (`fields`) is caught up by the versions it holds: each event here is its file's newest.
+        const { fields: _list, ...matched } = filter
+        const ids = new Set(events.filter((e) => matchesSnapshotFilter(matched as SnapshotFilter, e)).map((e) => e.id))
         return { ok: true, need: [...ids].filter((id) => !holds.has(id)), have: [...holds].filter((id) => !ids.has(id)) }
       },
     },
@@ -219,6 +221,30 @@ describe('reopening Peek asks the relay only for what changed (THE-6)', () => {
     expect(reconciled).toEqual([])
     expect(reqs).toEqual([room])
     expect(answer.events).toHaveLength(1)
+  })
+
+  it('catches a project’s list up once for two reads that name it a moment apart, and again 5 s on (THE-19)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ supported_nips: [1, 11, 77] }))))
+      const project = [{ kinds: [30850], authors: [ME], '#d': ['p1'], fields: 'newest' }]
+      const held = [{ ...message(1), kind: 30850, tags: [['d', 'p1']] }]
+      await copyLeftHolding(project, held)
+      const { client, reconciled } = liveRelay(held)
+      readOver(client)
+
+      // The team's files, then a read that names the same project among others: as Miky's team opened on 29 Nov.
+      await queryRelay('https://relay', project, 'token', ME)
+      const again = await queryRelay('https://relay', [...project, { kinds: [9], '#h': [ROOM] }], 'token', ME)
+      expect(reconciled).toEqual(project)
+      expect(again.events.map((event) => event.id)).toContain(held[0].id)
+
+      vi.setSystemTime(Date.now() + 5_000)
+      await queryRelay('https://relay', project, 'token', ME)
+      expect(reconciled).toEqual([...project, ...project])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

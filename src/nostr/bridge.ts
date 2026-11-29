@@ -286,6 +286,7 @@ function sharedWhileAsked<T>(
   filters: Record<string, unknown>[],
   ask: () => Promise<T>,
   stands: (answer: T) => boolean = () => false,
+  standsMs = ANSWER_STANDS_MS,
 ): Promise<T> {
   // Asked of the same files in another order is the same question: a team's listing and its times read each named
   // them in the order they arrived (THE-19). A filter's lists and the filters themselves are sets on the relay.
@@ -313,7 +314,7 @@ function sharedWhileAsked<T>(
     if (onTheWay.get(key) === entry) onTheWay.delete(key)
   }
   entry.answer.then((answer) => {
-    if (stands(answer)) entry.until = Date.now() + ANSWER_STANDS_MS
+    if (stands(answer)) entry.until = Date.now() + standsMs
     else forget()
   }, forget)
   return entry.answer
@@ -325,12 +326,20 @@ const readsOnTheWay = new Map<string, Shared<Answered>>()
 const timesOnTheWay = new Map<string, Shared<FileTimes[]>>()
 /** The plain reads a read asks the relay, a catch-up's fetches among them: shared apart from whole reads' answers. */
 const plainOnTheWay = new Map<string, Shared<Answered>>()
+/**
+ * A file list's catch-up from the copy (`fields`), by the versions the copy held for it: a team opened from the Desk
+ * caught one project's list up twice, 4 s apart, from two reads that each named it among others (THE-19, as Miky on
+ * 29 Nov). What the relay said stands for {@link LIST_RECONCILE_STANDS_MS}: a screen drawn a moment ago drew no newer.
+ */
+const listReconcilesOnTheWay = new Map<string, Shared<ReconcileOutcome>>()
+export const LIST_RECONCILE_STANDS_MS = 5_000
 
 /** A test's reads left unanswered are not the next test's to join (a read on the wire ends within 15 s, never here). */
 export function resetReadsOnTheWayForTests(): void {
   readsOnTheWay.clear()
   timesOnTheWay.clear()
   plainOnTheWay.clear()
+  listReconcilesOnTheWay.clear()
 }
 
 async function askRelay(
@@ -391,7 +400,13 @@ async function askRelay(
       copy && reader?.reconcile && pubkey
         ? await catchUpFromCopy(copy, filters, {
             relayUrl,
-            reconcile: (filter, held) => reader.reconcile!(relayUrl, filter, held, pubkey, { lane: laneNow() === 'ahead' ? 'ahead' : 'click' }),
+            reconcile: (filter, held) => {
+              const lane = laneNow() === 'ahead' ? 'ahead' : 'click'
+              const once = () => reader.reconcile!(relayUrl, filter, held, pubkey, { lane })
+              if (!('fields' in filter)) return once()
+              const versions = held.map((event) => `${event.id}@${event.created_at}`).sort()
+              return sharedWhileAsked(listReconcilesOnTheWay, [relayUrl, pubkey, lane, versions], [filter], once, (outcome) => outcome.ok, LIST_RECONCILE_STANDS_MS)
+            },
             ask,
             keep: (asking, events) => keepRelayAnswer(relayUrl, asking, pubkey, events),
           })
