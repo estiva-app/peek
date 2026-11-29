@@ -11,8 +11,19 @@ function event(kind: number, tags: string[][], created_at: number): SignedEvent 
 }
 
 const newestFirst = (a: SignedEvent, b: SignedEvent) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1)
-/** What a filter matches: a list read (`fields`) answers its first records, which here have no changes. */
 const without = ({ limit: _limit, fields: _fields, ...rest }: Record<string, unknown>) => rest as SnapshotFilter
+/**
+ * What a filter matches. A list read (`fields`) answers its first records and, for each, the changes whose `a` names
+ * it (SPEC §6.13); a first record's own `a` tags name other files and never make it theirs.
+ */
+function matches(filter: Record<string, unknown>, e: SignedEvent): boolean {
+  if (matchesSnapshotFilter(without(filter), e)) return true
+  if (!('fields' in filter) || e.kind >= 30_000) return false
+  const target = e.tags.find((tag) => tag[0] === 'a')?.[1]
+  if (!target) return false
+  const [kind, pubkey, d] = target.split(':')
+  return matchesSnapshotFilter(without(filter), { ...e, kind: Number(kind), pubkey, tags: [['d', d]] })
+}
 
 /** A relay holding `events`: it answers a plain read, and a catch-up by comparing what the copy holds. */
 function fakeRelay(events: SignedEvent[]) {
@@ -21,8 +32,13 @@ function fakeRelay(events: SignedEvent[]) {
   const answer = (filters: Record<string, unknown>[]) => {
     const out = new Map<string, SignedEvent>()
     for (const filter of filters) {
-      const matched = events.filter((e) => matchesSnapshotFilter(without(filter), e)).sort(newestFirst)
-      for (const e of typeof filter.limit === 'number' ? matched.slice(0, filter.limit) : matched) out.set(e.id, e)
+      const matched = events.filter((e) => matches(filter, e)).sort(newestFirst)
+      // A list's `limit` counts its first records; their changes come with them.
+      const firsts = matched.filter((e) => matchesSnapshotFilter(without(filter), e))
+      const kept = typeof filter.limit === 'number' ? firsts.slice(0, filter.limit) : firsts
+      const keptAt = new Set(kept.map((e) => `${e.kind}:${e.pubkey}:${e.tags.find((t) => t[0] === 'd')?.[1]}`))
+      const changes = matched.filter((e) => !firsts.includes(e) && keptAt.has(e.tags.find((t) => t[0] === 'a')?.[1] ?? ''))
+      for (const e of [...kept, ...changes]) out.set(e.id, e)
     }
     return [...out.values()]
   }
@@ -38,7 +54,7 @@ function fakeRelay(events: SignedEvent[]) {
     }),
     reconcile: vi.fn(async (filter: SnapshotFilter, held: readonly { id: string }[]): Promise<ReconcileOutcome> => {
       reconciled.push(filter)
-      const set = new Set(events.filter((e) => matchesSnapshotFilter(without(filter), e)).map((e) => e.id))
+      const set = new Set(events.filter((e) => matches(filter, e)).map((e) => e.id))
       const holds = new Set(held.map((h) => h.id))
       return { ok: true, need: [...set].filter((id) => !holds.has(id)), have: [...holds].filter((id) => !set.has(id)) }
     }),
@@ -274,6 +290,72 @@ describe('a reopen catches a question up from the copy (THE-6)', () => {
 
       expect(await catchUpFromCopy(copy, perFile, options(relay))).toBeNull()
       expect(relay.reconcile).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('a read of many lists of other kinds and authors, as the Desk asks its files on a reopen (THE-22)', () => {
+    const OTHER = 'b'.repeat(64)
+    const topicList = (i: number) => ({ fields: 'newest', kinds: [30840], authors: [ME], '#d': [`topic-${i}`], limit: 1 })
+    const issueList = (i: number) => ({ fields: 'newest', kinds: [30851], authors: [OTHER], '#d': [`issue-${i}`], limit: 1 })
+    const lists = [0, 1, 2].flatMap((i) => [topicList(i), issueList(i)])
+    const topic = (i: number) => event(30840, [['d', `topic-${i}`]], 1_000 + i)
+    // An issue's first record names its topic: that never makes it the topic's.
+    const issue = (i: number) => ({ ...event(30851, [['d', `issue-${i}`], ['a', `30840:${ME}:topic-${i}`]], 1_100 + i), pubkey: OTHER })
+    const change = (i: number, at: number) => event(1851, [['a', `30851:${OTHER}:issue-${i}`], ['field', 'status']], at)
+
+    async function reopen() {
+      const topics = [0, 1, 2].map(topic)
+      const issues = [0, 1, 2].map(issue)
+      const held = change(1, 1_200)
+      const copy = createEventSnapshot({ storage: memorySnapshotStorage(), scope: 'test', version: 1 })
+      await copy.ready
+      // Each list as the relay answered it on the visit before.
+      for (const i of [0, 1, 2]) {
+        copy.absorb([topicList(i) as SnapshotFilter], [topics[i]])
+        copy.absorb([issueList(i) as SnapshotFilter], i === 1 ? [issues[i], held] : [issues[i]])
+      }
+      return { copy, topics, issues, held }
+    }
+
+    it('catches them all up as one question, downloading only what changed while Peek was closed', async () => {
+      const { copy, topics, issues, held } = await reopen()
+      const moved = change(2, 2_000)
+      // While Peek was closed: issue 2 moved, and topic 0 was deleted.
+      const relay = fakeRelay([...topics.slice(1), ...issues, held, moved])
+
+      const answer = await catchUpFromCopy(copy, lists, options(relay))
+
+      expect(relay.reconcile).toHaveBeenCalledTimes(1)
+      expect(relay.asked()).toEqual([])
+      expect(relay.fetchedIds()).toEqual([moved.id])
+      const ids = answer?.events.map((e) => e.id)
+      expect(ids).toEqual(expect.arrayContaining([...topics.slice(1), ...issues, held, moved].map((e) => e.id)))
+      expect(ids).not.toContain(topics[0].id)
+    })
+
+    it('leaves each list in the copy holding only its own file and changes', async () => {
+      const { copy, topics, issues, held } = await reopen()
+      const moved = change(2, 2_000)
+      const relay = fakeRelay([...topics.slice(1), ...issues, held, moved])
+
+      await catchUpFromCopy(copy, lists, options(relay))
+
+      const holds = (list: Record<string, unknown>) => (copy.held(list as SnapshotFilter) ?? []).map((e) => e.id).sort()
+      expect(holds(issueList(2))).toEqual([issues[2].id, moved.id].sort())
+      expect(holds(issueList(1))).toEqual([issues[1].id, held.id].sort())
+      expect(holds(topicList(1))).toEqual([topics[1].id])
+      expect(holds(topicList(0))).toEqual([])
+    })
+
+    it('asks each list as it was put when the relay will not compare them together', async () => {
+      const { copy, topics, issues, held } = await reopen()
+      const relay = fakeRelay([...topics, ...issues, held])
+      relay.reconcile.mockResolvedValueOnce({ ok: false, reason: 'refused', message: 'invalid: too many kinds' })
+
+      const answer = await catchUpFromCopy(copy, lists, options(relay))
+
+      expect(relay.asked()).toEqual([lists])
+      expect(answer?.events).toHaveLength(7)
     })
   })
 

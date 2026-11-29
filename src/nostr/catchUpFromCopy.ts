@@ -117,6 +117,112 @@ async function relaySpeaks(relayUrl: string): Promise<boolean> {
   return relaySpeaksNip77(await relayInfo())
 }
 
+/** A list and what the copy held for it when it was judged. */
+type Member = { filter: Record<string, unknown>; held: SignedEvent[] }
+
+const FILES_LIST_KEYS = new Set(['fields', 'kinds', 'authors', '#d', 'limit'])
+
+/**
+ * A list of named files (`kinds`, maybe `authors`, `#d`) whose `limit` cannot cut it, as the copy judged it: its answer
+ * is each named file's first record and the current change of each of its fields (SPEC §6.13), so lists of other
+ * files, kinds or authors answer apart even when asked as one.
+ */
+function listOfFiles(filter: Record<string, unknown>): boolean {
+  return (
+    filter.fields === 'newest' &&
+    Array.isArray(filter.kinds) &&
+    Array.isArray(filter['#d']) &&
+    Object.keys(filter).every((key) => FILES_LIST_KEYS.has(key))
+  )
+}
+
+/**
+ * Which of a list's events are its own: a file it names, by its kind, author and `d`, and a change by the one `a` it
+ * carries, the file it changes (SPEC §6.2; `A` on a move only indexes the new parent).
+ */
+function ownedBy(filter: Record<string, unknown>): (event: SignedEvent) => boolean {
+  const kinds = new Set(filter.kinds as number[])
+  const authors = Array.isArray(filter.authors) ? new Set(filter.authors as string[]) : null
+  const files = new Set(filter['#d'] as string[])
+  const names = (kind: number, pubkey: string, d: string | undefined) =>
+    kinds.has(kind) && (!authors || authors.has(pubkey)) && d !== undefined && files.has(d)
+  return (event) => {
+    if (event.kind >= 30_000 && event.kind < 40_000) return names(event.kind, event.pubkey, event.tags.find((tag) => tag[0] === 'd')?.[1])
+    const target = event.tags.find((tag) => tag[0] === 'a')?.[1]
+    if (!target) return false
+    const [kind, pubkey, ...d] = target.split(':')
+    return names(Number(kind), pubkey, d.join(':'))
+  }
+}
+
+/** Fetches by id as the platform's catch-up does: 500 ids a filter, 10 filters a read. */
+async function fetchByIds(ask: CatchUpFromCopyOptions['ask'], ids: string[]): Promise<SignedEvent[]> {
+  const filters: Record<string, unknown>[] = []
+  for (let i = 0; i < ids.length; i += 500) filters.push({ ids: ids.slice(i, i + 500) })
+  const reads: Promise<SignedEvent[]>[] = []
+  for (let i = 0; i < filters.length; i += 10)
+    reads.push(
+      ask(filters.slice(i, i + 10)).then((answer) => {
+        if (!answer.ok) throw new AskFailed(answer)
+        return answer.events
+      }),
+    )
+  const wanted = new Set(ids)
+  return (await Promise.all(reads)).flat().filter((event) => wanted.has(event.id))
+}
+
+/**
+ * Lists of named files caught up as one question: their kinds, authors and files together, against everything the
+ * copy held for any of them. The relay answers with what the union lacks and what left it; each list then takes what
+ * is its own and is settled in the copy as its own catch-up would have left it. A file named by two lists, or a change
+ * one list held and another did not, is each list's from the union. One the relay would not compare is asked as put.
+ */
+async function catchUpTogether(
+  copy: EventSnapshot,
+  group: Member[],
+  options: CatchUpFromCopyOptions,
+  tally: (result: CatchUpResult) => void,
+): Promise<Answer> {
+  await copy.ready
+  const members = group.map(({ filter }) => filter)
+  const all = (key: string) => [...new Set(members.flatMap((member) => member[key] as (string | number)[]))].sort()
+  const union = {
+    fields: 'newest',
+    kinds: all('kinds'),
+    ...('authors' in members[0] ? { authors: all('authors') } : {}),
+    '#d': all('#d'),
+  } as SnapshotFilter
+  const held = new Map<string, SignedEvent>()
+  for (const member of group) for (const event of member.held) held.set(event.id, event)
+  const outcome = await options.reconcile(
+    union,
+    [...held.values()].map(({ id, created_at }) => ({ id, created_at })),
+  )
+  if (!outcome.ok) {
+    const answer = await options.ask(members)
+    if (answer.ok) options.keep(members, answer.events)
+    tally({ events: [], reconciled: 0, asked: members.length, fetched: 0, dropped: 0 })
+    return answer
+  }
+  const fetched = outcome.need.length ? await fetchByIds(options.ask, outcome.need) : []
+  const gone = new Set(outcome.have)
+  const current = [...[...held.values()].filter((event) => !gone.has(event.id)), ...fetched]
+  const events = new Map<string, SignedEvent>()
+  for (const { filter, held: before } of group) {
+    const had = new Set(before.map((event) => event.id))
+    const ours = current.filter(ownedBy(filter))
+    for (const event of ours) events.set(event.id, event)
+    copy.caughtUp(
+      filter as SnapshotFilter,
+      withoutLimit(filter),
+      ours.filter((event) => !had.has(event.id)),
+      before.filter((event) => gone.has(event.id)).map((event) => event.id),
+    )
+  }
+  tally({ events: [], reconciled: members.length, asked: 0, fetched: fetched.length, dropped: gone.size })
+  return { ok: true, events: [...events.values()] }
+}
+
 /**
  * `null` when the copy holds none of these questions well enough to catch up, and the caller asks as before.
  * Otherwise the answer to all of `filters`: caught up where the copy holds enough, asked where it does not.
@@ -137,6 +243,12 @@ export async function catchUpFromCopy(
   */
   const packs = new Map<string, { base: Record<string, unknown>; tag: string; members: Record<string, unknown>[]; held: number }>()
   const loose: { filter: Record<string, unknown>; held: number }[] = []
+  /*
+    Lists of files named by `#d`, whatever their kinds and authors: caught up as one question (THE-22). Opening the
+    Desk from the copy asked 69 lists of one file each in one read, which went out as 27 catch-ups, one per kind and
+    author, paced in waves the relay's allowance spreads 6 s apart.
+  */
+  const together = new Map<string, Member[]>()
   for (const filter of filters) {
     // The open read and a search answer what no set of events says. A list read is held as its last answer.
     const judged = QUERY_ONLY.some((key) => key in filter)
@@ -147,6 +259,13 @@ export async function catchUpFromCopy(
     if (!judged) {
       plain.push(filter)
       plainHeld.push(-1)
+      continue
+    }
+    if (listOfFiles(filter) && judged.length >= LIST_SMALLEST_HELD) {
+      const key = 'authors' in filter ? 'by authors' : 'by anyone'
+      const group = together.get(key) ?? []
+      group.push({ filter, held: judged })
+      together.set(key, group)
       continue
     }
     const tags = Object.keys(filter).filter((key) => key.startsWith('#'))
@@ -184,6 +303,11 @@ export async function catchUpFromCopy(
     if (held < (list ? LIST_SMALLEST_HELD : smallest)) for (const member of pack.members) loose.push({ filter: member, held: list ? (copy.held(member as SnapshotFilter)?.length ?? 0) : 0 })
     else (list ? packedLists : packed).push({ filter, members: pack.members })
   }
+  const togetherGroups: Member[][] = []
+  for (const group of together.values()) {
+    if (group.length === 1) loose.push({ filter: group[0].filter, held: group[0].held.length })
+    else togetherGroups.push(group)
+  }
   for (const { filter, held } of loose) {
     if (held >= (isList(filter) ? LIST_SMALLEST_HELD : smallest)) singles.push(filter as SnapshotFilter)
     else {
@@ -191,7 +315,7 @@ export async function catchUpFromCopy(
       plainHeld.push(held)
     }
   }
-  if (singles.length === 0 && packed.length === 0 && packedLists.length === 0) return null
+  if (singles.length === 0 && packed.length === 0 && packedLists.length === 0 && togetherGroups.length === 0) return null
   // A relay without NIP-77 is asked as before, each question as it was put.
   const speaks = await Promise.resolve()
     .then(() => (options.speaksNip77 ?? (() => relaySpeaks(options.relayUrl)))())
@@ -279,7 +403,8 @@ export async function catchUpFromCopy(
         { smallestHeld: LIST_SMALLEST_HELD },
       ).then((result) => (tally(result), { ok: true, events: result.events }), failedAs)
     : Promise.resolve({ ok: true, events: [] })
-  const answers = await Promise.all([asked, caught, caughtPacks, caughtLists])
+  const caughtTogether = togetherGroups.map((group) => catchUpTogether(copy, group, options, tally).catch(failedAs))
+  const answers = await Promise.all([asked, caught, caughtPacks, caughtLists, ...caughtTogether])
   const failed = answers.find((answer) => !answer.ok)
   if (failed) return failed
   const seen = new Set<string>()
