@@ -257,6 +257,10 @@ export function queryRelay(
 
 /** Writes published from this tab, so a read asked after one never joins a read asked before it. */
 let writes = 0
+/** How many times {@link writes} moved: a read kept from before a different count may predate a write. */
+export function writesSoFar(): number {
+  return writes
+}
 
 /**
  * How long a fetch by id stands for the same ids asked again: an event never changes, and two catch-ups a few seconds

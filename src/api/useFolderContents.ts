@@ -4,6 +4,7 @@ import { RETRY_FIRST_MS, RETRY_MAX_MS, createRetryingRead } from '@estiva-app/pl
 import { useForeignObjects } from '@/api'
 import type { StoredToken } from '@/auth/estivaId'
 import { folderLoadAsViewer, listFoldersAsViewer, resolveFolderContentsAsViewer } from '@/nostr/foreign'
+import { writesSoFar } from '@/nostr/bridge'
 import { folderLoad } from './foreign'
 import {
   isOutage,
@@ -107,7 +108,8 @@ function loadFolderContents(
     is the wrong sentence twice over.
   */
   const askedAt = Date.now()
-  return withRateLimitRetry(() => resolveFolderContents(folder, undefined, read))
+  const inLoad = read ?? listingLoadNow()
+  return withRateLimitRetry(() => resolveFolderContents(folder, undefined, inLoad))
     .then((contents) => {
       listedIn.set(folder, contents.files)
       listedNow(folder, contents.files, askedAt)
@@ -139,6 +141,19 @@ function seedFolderContents(fromDevice: (folder: string) => Promise<FolderConten
       folderContentsCache.seed(folder, contents)
     })
     .catch(() => {})
+}
+
+/**
+ * The load the Folder listing is read in, kept while it is out and for {@link LISTING_LOAD_MS} after (THE-19, APP-2):
+ * a page opened on a team reads the listing and that team's files at once, and both read the same projects. In one
+ * load each project's changes are asked once; in two, twice. A Folder read made later is a read of its own.
+ */
+let listingLoad: { read: QueryFn; until: number; writes: number } | undefined
+/** How long a Folder read joins the listing's load after the listing answered: the listing's own fresh time. */
+const LISTING_LOAD_MS = 5_000
+/** The listing's load, unless it is done and old, or this tab wrote since it began: then it may not hold the write. */
+function listingLoadNow(): QueryFn | undefined {
+  return listingLoad && Date.now() < listingLoad.until && listingLoad.writes === writesSoFar() ? listingLoad.read : undefined
 }
 
 /** Each Folder's files as its last listing read them (OPT-9). */
@@ -387,6 +402,7 @@ export function clearFolderListing(): void {
   setListingFromCopy(undefined)
   readingListingFromCopy = false
   listedIn.clear()
+  listingLoad = undefined
 }
 
 /**
@@ -424,14 +440,19 @@ export function useFolders(): {
   const { listFolders, listFoldersFromDevice } = useForeignObjects()
 
   const load = useCallback(async (): Promise<FolderSummary[] | null> => {
+    // The Folder reads the page mounts meanwhile join this load (THE-19).
+    const read = folderLoad()
+    if (read) listingLoad = { read, until: Infinity, writes: writesSoFar() }
     try {
       // `null` is the seam saying "no viewer", which is not an empty workspace.
-      return await withRateLimitRetry(() => listFolders())
+      return await withRateLimitRetry(() => listFolders(read))
     } catch (error: unknown) {
       const kind = relayFailureKind(error)
       if (isOutage(kind)) recordReadFailure(kind)
       console.warn('[nostr] folder listing read failed:', error)
       throw error
+    } finally {
+      if (read && listingLoad?.read === read) listingLoad = { ...listingLoad, until: Date.now() + LISTING_LOAD_MS }
     }
   }, [listFolders])
 
