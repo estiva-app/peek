@@ -325,8 +325,15 @@ export async function catchUpFromCopy(
     const filter = { ...pack.base, [pack.tag]: values, ...(limit !== undefined ? { limit } : {}) } as SnapshotFilter
     // A list's union is judged as the copy holds it: what the lists it answered hold for these files.
     const held = list ? (copy.held(filter)?.length ?? 0) : pack.held
+    /*
+      Worth one comparison when the copy holds enough of it, or when it stands for many questions however little they
+      hold: asked plainly they are as many filters, which the relay answers one by one. The Desk's topic activity asks
+      each listed file for its newest comment, 407 filters on Miky's Desk, 372 of them empty, and the relay took 1.5 s
+      over them on every reopen (THE-22).
+    */
+    const worth = list ? held >= LIST_SMALLEST_HELD : held >= smallest || pack.members.length >= smallest
     // Not enough to catch up together: each as it was put, a list by what the copy holds for it alone.
-    if (held < (list ? LIST_SMALLEST_HELD : smallest)) for (const member of pack.members) loose.push({ filter: member, held: list ? (copy.held(member as SnapshotFilter)?.length ?? 0) : 0 })
+    if (!worth) for (const member of pack.members) loose.push({ filter: member, held: list ? (copy.held(member as SnapshotFilter)?.length ?? 0) : 0 })
     else (list ? packedLists : packed).push({ filter, members: pack.members })
   }
   const togetherGroups: Member[][] = []
@@ -397,10 +404,12 @@ export async function catchUpFromCopy(
     : Promise.resolve({ ok: true, events: [] })
   const members = packed.flatMap((pack) => pack.members)
   const caughtPacks: Promise<Answer> = packed.length
-    ? catchUp(
+    ? // Each pack was judged worth it above, a pack of many empty questions too: the package's floor would ask it plainly.
+      catchUp(
         copy,
         packed.map((pack) => pack.filter),
         relay,
+        { smallestHeld: 0 },
       ).then(async (result): Promise<Answer> => {
         tally(result)
         // A pack the relay would not compare was asked whole, and a whole answer may be cut where its members were
