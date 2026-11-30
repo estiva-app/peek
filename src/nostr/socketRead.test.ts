@@ -200,6 +200,39 @@ describe('socket reads', () => {
     expect(await answer).toEqual({ ok: true, events: [] })
   })
 
+  it("a person's one-filter reads asked in the same moment share one REQ, and each gets what its own filter matches (THE-22)", async () => {
+    const { client, subs } = fakeClient()
+    const { read } = reader(client)
+    const profile = { ...event('p'), kind: 0, created_at: 5 }
+    const settings = { ...event('s'), kind: 30078, created_at: 3, tags: [['d', 'peek']] }
+    const a = read('https://relay', [{ kinds: [0], authors: [ME], limit: 1 }], ME)
+    const b = read('https://relay', [{ kinds: [30078], authors: [ME], '#d': ['peek'], limit: 1 }], ME)
+    await vi.waitFor(() => expect(subs.length).toBeGreaterThan(0))
+    expect(subs.map((sub) => sub.filters)).toEqual([[{ kinds: [0], authors: [ME], limit: 1 }, { kinds: [30078], authors: [ME], '#d': ['peek'], limit: 1 }]])
+    for (const e of [profile, settings]) subs[0].onEvent(e as SignedEvent)
+    subs[0].onEose?.()
+    expect(await a).toEqual({ ok: true, events: [profile] })
+    expect(await b).toEqual({ ok: true, events: [settings] })
+  })
+
+  it('a shared REQ closed for a Folder the reader is not in asks each read again alone: the others still get their events (THE-22)', async () => {
+    const { client, subs } = fakeClient()
+    const { read } = reader(client)
+    const message = { ...event('m'), kind: 9, created_at: 4, tags: [['h', 'mine']] }
+    const other = read('https://relay', [{ kinds: [9], '#h': ['other'] }], ME)
+    const mine = read('https://relay', [{ kinds: [9], '#h': ['mine'] }], ME)
+    await vi.waitFor(() => expect(subs.length).toBeGreaterThan(0))
+    expect(subs[0].filters).toEqual([{ kinds: [9], '#h': ['other'] }, { kinds: [9], '#h': ['mine'] }])
+    subs[0].onClosed?.('restricted: not a channel member')
+    await vi.waitFor(() => expect(subs).toHaveLength(3))
+    expect(subs.slice(1).map((sub) => sub.filters)).toEqual([[{ kinds: [9], '#h': ['other'] }], [{ kinds: [9], '#h': ['mine'] }]])
+    subs[1].onClosed?.('restricted: not a channel member')
+    subs[2].onEvent(message as SignedEvent)
+    subs[2].onEose?.()
+    expect(await other).toEqual({ ok: true, events: [] })
+    expect(await mine).toEqual({ ok: true, events: [message] })
+  })
+
   it("passes the relay's other refusals through as the answer", async () => {
     const { client, subs } = fakeClient()
     const answer = reader(client).read('https://relay', [{ kinds: [1059] }], ME)
@@ -416,6 +449,36 @@ describe('reads loaded ahead (PEE-5)', () => {
     expect(await answerAll(click)).toMatchObject({ ok: true })
     expect(await answerAll(ahead)).toBeNull()
     expect(subs.slice(before).some((sub) => String(sub.filters[0]['#h']).startsWith('ahead'))).toBe(false)
+  })
+
+  it('a one-filter click is not held behind one-filter reads loaded ahead that wait for room, nor sent in their REQ (THE-22)', async () => {
+    vi.useFakeTimers()
+    const { client, subs } = fakeClient()
+    const { read } = reader(client)
+    const answerAll = async (answer: Promise<unknown>) => {
+      let done = false
+      void answer.then(() => (done = true))
+      while (!done) {
+        for (const sub of subs) if (!sub.closed) sub.onEose?.()
+        await vi.advanceTimersByTimeAsync(10)
+      }
+      return answer
+    }
+    // Boot asked all but the reserve the window keeps for clicks.
+    await answerAll(read('https://relay', Array.from({ length: (REQS_PER_WINDOW - 5) * 10 }, (_, i) => ({ kinds: [9], '#h': [`boot${i}`] })), ME))
+    const before = subs.length
+    const team = read('https://relay', [{ kinds: [9], '#h': ['team'], limit: 500 }], ME, { lane: 'ahead' })
+    const profile = read('https://relay', [{ kinds: [0], authors: ['other'] }], ME, { lane: 'ahead' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(subs.length).toBe(before)
+    const click = read('https://relay', [{ kinds: [9], '#h': ['room'] }], ME)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(subs.slice(before).map((sub) => sub.filters)).toEqual([[{ kinds: [9], '#h': ['room'] }]])
+    const message = { ...event('m'), kind: 9, created_at: 4, tags: [['h', 'room']] }
+    subs[before].onEvent(message as SignedEvent)
+    subs[before].onEose?.()
+    expect(await click).toEqual({ ok: true, events: [message] })
+    await answerAll(Promise.all([team, profile]))
   })
 
   it(`wait ${SPILL_AFTER_MS} ms for the socket, then go over HTTP, at most ${AHEAD_HTTP_PER_MINUTE} a minute`, async () => {
