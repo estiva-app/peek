@@ -83,11 +83,6 @@ const RELAY_HISTORY_CAP = 500
 const KIND_ROSTER = 39002
 const rosterChecks = new Map<string, Promise<boolean>>()
 
-/** Tests: a new page load, whose rosters have not been compared yet. */
-export function resetRosterChecksForTest(): void {
-  rosterChecks.clear()
-}
-
 async function stillMember(
   copy: EventSnapshot,
   teams: string[],

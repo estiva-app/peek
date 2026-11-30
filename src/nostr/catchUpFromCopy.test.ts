@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEventSnapshot, matchesSnapshotFilter, memorySnapshotStorage, type SnapshotFilter } from '@estiva-app/platform'
 import type { ReconcileOutcome, SignedEvent } from '@estiva-app/protocol'
-import { catchUpFromCopy, resetRosterChecksForTest } from './catchUpFromCopy'
+import { catchUpFromCopy } from './catchUpFromCopy'
 
 const ME = 'a'.repeat(64)
 let n = 0
@@ -430,15 +430,21 @@ describe('a reopen catches a question up from the copy (THE-6)', () => {
 })
 
 describe('a reopen asks first what is new, and compares in full after (THE-22)', () => {
-  const room = 'room-q'
-  const asked = [{ kinds: [9], '#h': [room] }]
+  // A room of its own per test: a page load compares each team's roster once.
+  let rooms = 0
+  let room = ''
+  let asked: Record<string, unknown>[] = []
+  let rosterQ: Record<string, unknown> = {}
+  beforeEach(() => {
+    room = `room-q${++rooms}`
+    asked = [{ kinds: [9], '#h': [room] }]
+    rosterQ = { kinds: [39002], '#d': [room] }
+  })
   // The room last had a whole answer at 5 000 s: what is newer, less the margin, is asked from 3 200 s.
   const quick = (later = vi.fn()) => ({ quickSince: () => 5_000, later, member: ME })
-  // The room's roster, naming this person: compared in full before the room is asked quickly.
-  const rosterQ = { kinds: [39002], '#d': [room] }
+  // The room's roster, naming these people: compared in full before the room is asked quickly.
   const roster = (...members: string[]) => event(39002, [['d', room], ...members.map((p) => ['p', p])], 900)
   const notRoster = (filters: Record<string, unknown>[]) => !filters.some((f) => (f.kinds as number[])?.includes(39002))
-  beforeEach(() => resetRosterChecksForTest())
 
   it('asks a room only for what is newer than its last whole answer, compares nothing now, and answers the whole room', async () => {
     const before = Array.from({ length: 20 }, (_, i) => event(9, [['h', room]], 1_000 + i))
