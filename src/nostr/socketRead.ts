@@ -295,26 +295,26 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
     filter's `limit`, newest first — what the relay would have answered it.
   */
   type Pack = { client: LiveClient; filters: Record<string, unknown>[]; promoted: boolean; resolve: (outcome: Outcome | 'alone' | 'http') => void }
-  const packs: Pack[] = []
-  let packing = false
-
+  type Queue = { packs: Pack[]; packing: boolean; click: boolean }
+  const ahead: Queue = { packs: [], packing: false, click: false }
   /*
     A click's read shares too (THE-22): a reopen asks about twenty one-filter reads in its first seconds, a profile, a
     manifest, an app's settings, each a whole REQ of the 40 the window allows, which pushed the Desk's own catch-ups
-    into the next window 6 s later. It goes before every read loaded ahead that nobody has joined.
+    into the next window 6 s later. Only with other clicks, in a queue of their own: never behind a read loaded ahead
+    that waits for what the window leaves over, nor in a REQ that answers only once that read has.
   */
+  const clicks: Queue = { packs: [], packing: false, click: true }
+
   function readPacked(client: LiveClient, filters: Record<string, unknown>[], click = false): Promise<Outcome | 'alone' | 'http'> {
     return new Promise((resolve) => {
-      const pack = { client, filters, promoted: click, resolve }
-      const behind = click ? packs.findIndex((waiting) => !waiting.promoted) : -1
-      if (behind === -1) packs.push(pack)
-      else packs.splice(behind, 0, pack)
-      void pumpPacks()
+      const queue = click ? clicks : ahead
+      queue.packs.push({ client, filters, promoted: click, resolve })
+      void pumpPacks(queue)
     })
   }
 
   /** The reads at the front that go out as one REQ, and their filters. */
-  function frontPack(): { pack: Pack[]; merged: Map<string, Record<string, unknown>> } {
+  function frontPack(packs: Pack[]): { pack: Pack[]; merged: Map<string, Record<string, unknown>> } {
     const client = packs[0].client
     const merged = new Map<string, Record<string, unknown>>()
     let count = 0
@@ -327,19 +327,20 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
     return { pack: packs.slice(0, count), merged }
   }
 
-  async function pumpPacks() {
-    if (packing) return
-    packing = true
+  async function pumpPacks(queue: Queue) {
+    if (queue.packing) return
+    queue.packing = true
+    const { packs } = queue
     try {
       while (packs.length > 0) {
         // Asked for as the person's own once they have acted: a click may be waiting on one of these.
-        const lane: ReadLane = packs[0].promoted ? 'click' : 'ahead'
+        const lane: ReadLane = queue.click || packs[0].promoted ? 'click' : 'ahead'
         // Over HTTP, each read of the pack goes as its own POST, so each counts against the allowance.
         let spilling = 0
         const packSpill = {
           afterMs: SPILL_AFTER_MS,
           allowed: () => {
-            const size = frontPack().pack.length
+            const size = frontPack(packs).pack.length
             const ok = lane === 'click' ? spill.allowed() : aheadSpill.allowed(size - 1)
             if (ok) spilling = lane === 'click' ? 1 : size
             return ok
@@ -350,7 +351,7 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
           continue
         }
         const release = await inFlight.acquire(lane)
-        const { pack, merged } = frontPack()
+        const { pack, merged } = frontPack(packs)
         packs.splice(0, pack.length)
         void reqInSlot(pack[0].client, [...merged.values()], release, false, pack.length > 1).then((outcome) => {
           for (const read of pack) {
@@ -362,7 +363,7 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
         })
       }
     } finally {
-      packing = false
+      queue.packing = false
     }
   }
 
@@ -529,7 +530,7 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
     reconcile,
     canReconcile,
     promoteAhead: () => {
-      for (const waiting of packs) waiting.promoted = true
+      for (const waiting of ahead.packs) waiting.promoted = true
       pacer.promote()
     },
     waiting: () => ({ pacer: pacer.waiting(), ...inFlight.state() }),

@@ -451,6 +451,36 @@ describe('reads loaded ahead (PEE-5)', () => {
     expect(subs.slice(before).some((sub) => String(sub.filters[0]['#h']).startsWith('ahead'))).toBe(false)
   })
 
+  it('a one-filter click is not held behind one-filter reads loaded ahead that wait for room, nor sent in their REQ (THE-22)', async () => {
+    vi.useFakeTimers()
+    const { client, subs } = fakeClient()
+    const { read } = reader(client)
+    const answerAll = async (answer: Promise<unknown>) => {
+      let done = false
+      void answer.then(() => (done = true))
+      while (!done) {
+        for (const sub of subs) if (!sub.closed) sub.onEose?.()
+        await vi.advanceTimersByTimeAsync(10)
+      }
+      return answer
+    }
+    // Boot asked all but the reserve the window keeps for clicks.
+    await answerAll(read('https://relay', Array.from({ length: (REQS_PER_WINDOW - 5) * 10 }, (_, i) => ({ kinds: [9], '#h': [`boot${i}`] })), ME))
+    const before = subs.length
+    const team = read('https://relay', [{ kinds: [9], '#h': ['team'], limit: 500 }], ME, { lane: 'ahead' })
+    const profile = read('https://relay', [{ kinds: [0], authors: ['other'] }], ME, { lane: 'ahead' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(subs.length).toBe(before)
+    const click = read('https://relay', [{ kinds: [9], '#h': ['room'] }], ME)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(subs.slice(before).map((sub) => sub.filters)).toEqual([[{ kinds: [9], '#h': ['room'] }]])
+    const message = { ...event('m'), kind: 9, created_at: 4, tags: [['h', 'room']] }
+    subs[before].onEvent(message as SignedEvent)
+    subs[before].onEose?.()
+    expect(await click).toEqual({ ok: true, events: [message] })
+    await answerAll(Promise.all([team, profile]))
+  })
+
   it(`wait ${SPILL_AFTER_MS} ms for the socket, then go over HTTP, at most ${AHEAD_HTTP_PER_MINUTE} a minute`, async () => {
     vi.useFakeTimers()
     const { client, subs } = fakeClient()
