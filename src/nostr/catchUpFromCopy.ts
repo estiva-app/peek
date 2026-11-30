@@ -135,8 +135,13 @@ function teamsOf(filter: Record<string, unknown>, held: SignedEvent[]): string[]
 export function quickable(filter: Record<string, unknown>): boolean {
   if (QUERY_ONLY.some((key) => key in filter) || isList(filter) || 'ids' in filter) return false
   const kinds = filter.kinds
-  return Array.isArray(kinds) && kinds.length > 0 && !kinds.some((kind) => MEMBERSHIP_KINDS.has(kind as number))
+  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.some((kind) => MEMBERSHIP_KINDS.has(kind as number))) return false
+  // The relay's floor covers events in a team; another event counts only as its author's newest version (record).
+  return Array.isArray(filter['#h']) || kinds.every((kind) => replaceableByAuthor(kind as number))
 }
+
+/** A kind only its author can replace, where the newest version is what counts (NIP-01: 0, 3, 10000–19999, 30000–39999). */
+const replaceableByAuthor = (kind: number) => kind === 0 || kind === 3 || (kind >= 10_000 && kind < 20_000) || (kind >= 30_000 && kind < 40_000)
 
 /** One read through {@link catchUpFromCopy}, for `window.__catchUps()`: what it caught up, and what it asked plainly. */
 export interface CatchUpRecord {
