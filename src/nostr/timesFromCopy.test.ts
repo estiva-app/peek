@@ -152,6 +152,18 @@ describe('the times read on a reopen (THE-21)', () => {
     expect(again.plain).not.toHaveBeenCalled()
   })
 
+  it('asks the times read in full when the team’s newest roster drops the person, though an older one still names them', async () => {
+    file(30851, 'i1', T0 - 500)
+    await timesFromCopy(RELAY, ME, [UNDER], options())
+    reload()
+    const again = options()
+    const roster = (at: number, members: string[]) => ({ id: id(), pubkey: 'f'.repeat(64), created_at: at, kind: 39002, tags: [['d', TEAM], ...members.map((p) => ['p', p])], content: '', sig: '' })
+    again.rosters = vi.fn(async () => ({ ok: true, events: [roster(T0 - 1_000, [ME]), roster(T0 + 100, ['c'.repeat(64)])] }))
+    await timesFromCopy(RELAY, ME, [UNDER], again)
+    expect(again.whole).toHaveBeenCalledTimes(1)
+    expect(again.plain).not.toHaveBeenCalled()
+  })
+
   it('asks in full again when the rows reach the filter’s limit, where the relay may have left some out', async () => {
     const small = { ...UNDER, limit: 2 }
     file(30851, 'i1', T0 - 500)
