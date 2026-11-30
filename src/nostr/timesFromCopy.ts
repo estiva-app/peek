@@ -70,12 +70,15 @@ function load(): Store {
 function save(): void {
   if (signedOut || !memory) return
   const entries = Object.entries(memory).sort(([, a], [, b]) => b.used - a.used)
-  let kept = entries.slice(0, TIMES_HELD_MOST)
-  let text = JSON.stringify(Object.fromEntries(kept))
-  while (text.length > TIMES_HELD_CHARS && kept.length > 0) {
-    kept = kept.slice(0, -1)
-    text = JSON.stringify(Object.fromEntries(kept))
+  const kept: [string, Held][] = []
+  let chars = 2
+  for (const entry of entries.slice(0, TIMES_HELD_MOST)) {
+    const size = JSON.stringify(entry[0]).length + JSON.stringify(entry[1]).length + 2
+    if (chars + size > TIMES_HELD_CHARS) break
+    kept.push(entry)
+    chars += size
   }
+  const text = JSON.stringify(Object.fromEntries(kept))
   // Forgotten in place: a read still on its way holds this object and writes its rows into it when it answers.
   const keep = new Set(kept.map(([key]) => key))
   for (const key of Object.keys(memory)) if (!keep.has(key)) delete memory[key]
@@ -163,16 +166,31 @@ function rowOf(root: SignedEvent): FileTimes {
 
 /** Each change newer than the row's, in the relay's order, replaces the current change of every field it sets. */
 export function fold(rows: Map<string, FileTimes>, changes: readonly SignedEvent[]): void {
-  const ordered = [...changes].sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1))
-  for (const change of ordered) {
-    const row = rows.get(tagOf(change, 'a') ?? '')
-    if (!row || row.changes.some((held) => held.id === change.id)) continue
-    const fields = fieldsOf(change)
-    if (fields.length === 0) continue
-    const kept = row.changes
-      .map((held) => ({ ...held, fields: held.fields.filter((field) => !fields.includes(field)) }))
-      .filter((held) => held.fields.length > 0)
-    rows.set(row.a, { ...row, changes: [...kept, { id: change.id, created_at: change.created_at, fields }] })
+  const later = (a: { id: string; created_at: number }, b: { id: string; created_at: number }) =>
+    a.created_at > b.created_at || (a.created_at === b.created_at && a.id > b.id)
+  const byFile = new Map<string, SignedEvent[]>()
+  for (const change of changes) {
+    const file = tagOf(change, 'a') ?? ''
+    if (rows.has(file)) byFile.set(file, [...(byFile.get(file) ?? []), change])
+  }
+  for (const [file, incoming] of byFile) {
+    const row = rows.get(file)!
+    // Each field's current change. The quick read's margin brings back changes already held, older ones among them:
+    // a field moves only to a change newer than the one it names.
+    const current = new Map<string, { id: string; created_at: number }>()
+    for (const held of row.changes) for (const field of held.fields) current.set(field, { id: held.id, created_at: held.created_at })
+    for (const change of incoming)
+      for (const field of fieldsOf(change)) {
+        const held = current.get(field)
+        if (!held || later(change, held)) current.set(field, { id: change.id, created_at: change.created_at })
+      }
+    const grouped = new Map<string, { id: string; created_at: number; fields: string[] }>()
+    for (const [field, { id, created_at }] of current) {
+      const entry = grouped.get(id) ?? { id, created_at, fields: [] }
+      entry.fields.push(field)
+      grouped.set(id, entry)
+    }
+    rows.set(file, { ...row, changes: [...grouped.values()] })
   }
 }
 
@@ -290,7 +308,8 @@ async function catchUp(
   for (const event of first.events) {
     if (event.kind === KIND_CHANGE) continue
     const row = rowOf(event)
-    if (!rows.has(row.a)) {
+    // A plain `#a` also matches a later `a`; the times read picks a file by the one it sits under (§6.7).
+    if (!rows.has(row.a) && quick.some(({ filter }) => picks(filter, row))) {
       rows.set(row.a, row)
       found.push(row.a)
     }

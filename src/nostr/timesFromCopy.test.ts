@@ -128,6 +128,19 @@ describe('the times read on a reopen (THE-21)', () => {
     for (const [asked] of again.plain.mock.calls) for (const filter of asked as Record<string, unknown>[]) expect(filter.since).toBe(T0 - 1_800)
   })
 
+  it('keeps a field on its newest change when the quick read brings back older changes it already passed', async () => {
+    const issue = file(30851, 'i1', T0 - 900)
+    change(address(issue), ['status'], T0 - 600)
+    change(address(issue), ['status', 'title'], T0 - 300)
+    await timesFromCopy(RELAY, ME, [UNDER], options())
+    clock = T0 + 60
+    reload()
+    const again = options()
+    const rows = await timesFromCopy(RELAY, ME, [UNDER], again)
+    expect(again.whole).not.toHaveBeenCalled()
+    expect(shape(rows)).toEqual(shape(relayTimes([UNDER])))
+  })
+
   it('asks the times read in full when the roster of a held row’s team no longer names the person', async () => {
     file(30851, 'i1', T0 - 500)
     await timesFromCopy(RELAY, ME, [UNDER], options())
@@ -163,7 +176,8 @@ describe('the times read on a reopen (THE-21)', () => {
     })
     const under = timesFromCopy(RELAY, ME, [UNDER], first)
     const byD = timesFromCopy(RELAY, ME, [BY_D], first)
-    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    for (let i = 0; i < 50 && answers.length < 2; i++) await Promise.resolve()
+    expect(answers).toHaveLength(2)
     answers[1]!()
     await byD
     answers[0]!()
