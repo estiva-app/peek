@@ -49,6 +49,33 @@ export interface CatchUpFromCopyOptions {
   /** Whether the relay speaks NIP-77; the relay's NIP-11 by default. */
   speaksNip77?(): boolean | Promise<boolean>
   smallestHeld?: number
+  /**
+   * When a question last had a whole answer, in seconds, if this is the first time this page load asks it: it is then
+   * asked only for what is newer, and compared in full afterwards through `later` (THE-22).
+   */
+  quickSince?(filter: Record<string, unknown>): number | undefined
+  /** The questions answered quickly, to compare in full in the background. */
+  later?(filters: Record<string, unknown>[]): void
+}
+
+/*
+  A reopen asks first what is new, and compares in full after (THE-22): about 40 comparisons of different shapes, one
+  frame each, kept the relay busy for two rounds of the allowance. The relay refuses any event more than 900 s from its
+  clock, and one in a team more than 960 s in the past, so "newer than the last whole answer, less this" misses no new
+  event; the margin also covers this device's clock being off by minutes. What it cannot see is what went away: a
+  deleted event, which the comparison after drops, and a team the person left, whose rosters are always compared first.
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reopen-asks-what-is-new-first-and-compares-in-full-after.md
+*/
+export const QUICK_MARGIN_SECS = 1_800
+/** Who is in which team: always compared in full, so a person removed from a team stops seeing it at once. */
+export const MEMBERSHIP_KINDS = new Set([9000, 9001, 9007, 9021, 9022, 13534, 30890, 39000, 39001, 39002])
+/** The most events the relay answers a filter with no `limit`: an answer this long may be cut. */
+const RELAY_HISTORY_CAP = 500
+
+function quickable(filter: Record<string, unknown>): boolean {
+  if (QUERY_ONLY.some((key) => key in filter) || isList(filter) || 'ids' in filter) return false
+  const kinds = filter.kinds
+  return Array.isArray(kinds) && kinds.length > 0 && !kinds.some((kind) => MEMBERSHIP_KINDS.has(kind as number))
 }
 
 /** One read through {@link catchUpFromCopy}, for `window.__catchUps()`: what it caught up, and what it asked plainly. */
@@ -258,6 +285,48 @@ export async function catchUpFromCopy(
   filters: Record<string, unknown>[],
   options: CatchUpFromCopyOptions,
 ): Promise<Answer | null> {
+  if (!options.quickSince) return catchUpInFull(copy, filters, options)
+  const full: CatchUpFromCopyOptions = { ...options, quickSince: undefined, later: undefined }
+  const quick: { filter: Record<string, unknown>; asking: Record<string, unknown> }[] = []
+  const rest: Record<string, unknown>[] = []
+  for (const filter of filters) {
+    const at = quickable(filter) && heldFor(copy, filter) !== null ? options.quickSince(filter) : undefined
+    if (at === undefined) rest.push(filter)
+    else quick.push({ filter, asking: { ...filter, since: Math.max(typeof filter.since === 'number' ? filter.since : 0, at - QUICK_MARGIN_SECS) } })
+  }
+  if (quick.length === 0) return catchUpInFull(copy, filters, full)
+  const answer = await options.ask(quick.map((item) => item.asking))
+  if (!answer.ok) return catchUpInFull(copy, filters, full)
+  const out: SignedEvent[] = []
+  const answered: Record<string, unknown>[] = []
+  for (const { filter, asking } of quick) {
+    const fetched = answer.events.filter((event) => matchesSnapshotFilter(asking as SnapshotFilter, event))
+    // As long as the relay's whole history window: more may have arrived than it sent, so it is compared now.
+    if (typeof filter.limit !== 'number' && fetched.length >= RELAY_HISTORY_CAP) {
+      rest.push(filter)
+      continue
+    }
+    // Taken in as a catch-up of the whole question would be, but for what went away, which the comparison after finds.
+    copy.caughtUp(filter as SnapshotFilter, withoutLimit(filter), fetched, [])
+    const held = (heldFor(copy, filter) ?? []).sort(byRelayOrder)
+    out.push(...(typeof filter.limit === 'number' ? held.slice(0, filter.limit) : held))
+    answered.push(filter)
+  }
+  if (answered.length) options.later?.(answered)
+  if (rest.length) {
+    let others = await catchUpInFull(copy, rest, full)
+    if (!others) {
+      others = await options.ask(rest)
+      if (others.ok) options.keep(rest, others.events)
+    }
+    if (!others.ok) return others
+    out.push(...others.events)
+  }
+  const seen = new Set<string>()
+  return { ok: true, events: out.filter((event) => !seen.has(event.id) && (seen.add(event.id), true)).sort(byRelayOrder) }
+}
+
+async function catchUpInFull(copy: EventSnapshot, filters: Record<string, unknown>[], options: CatchUpFromCopyOptions): Promise<Answer | null> {
   const smallest = options.smallestHeld ?? CATCH_UP_SMALLEST_HELD
   const singles: SnapshotFilter[] = []
   const plain: Record<string, unknown>[] = []

@@ -428,3 +428,55 @@ describe('a reopen catches a question up from the copy (THE-6)', () => {
     expect(await catchUpFromCopy(copy, asked, options(relay))).toEqual({ ok: false, events: [], reason: 'restricted: not a member' })
   })
 })
+
+describe('a reopen asks first what is new, and compares in full after (THE-22)', () => {
+  const room = 'room-q'
+  const asked = [{ kinds: [9], '#h': [room] }]
+  // The room last had a whole answer at 5 000 s: what is newer, less the margin, is asked from 3 200 s.
+  const quick = (later = vi.fn()) => ({ quickSince: () => 5_000, later })
+
+  it('asks a room only for what is newer than its last whole answer, compares nothing now, and answers the whole room', async () => {
+    const before = Array.from({ length: 20 }, (_, i) => event(9, [['h', room]], 1_000 + i))
+    const copy = await copyHolding(asked, before)
+    const arrived = event(9, [['h', room]], 4_500)
+    const relay = fakeRelay([...before, arrived])
+    const later = vi.fn()
+
+    const answer = await catchUpFromCopy(copy, asked, { ...options(relay), ...quick(later) })
+
+    expect(relay.reconciled).toEqual([])
+    expect(relay.plain).toEqual([[{ kinds: [9], '#h': [room], since: 3_200 }]])
+    expect(answer?.events.map((e) => e.id)).toEqual([arrived, ...before.slice().reverse()].map((e) => e.id))
+    expect(copy.held(asked[0] as SnapshotFilter)?.map((e) => e.id)).toContain(arrived.id)
+    expect(later).toHaveBeenCalledWith(asked)
+  })
+
+  it("compares who is in a team in full at once: a person removed from it stops seeing the team's roster", async () => {
+    const roster = [{ kinds: [39002], '#d': ['team-q'] }]
+    const members = event(39002, [['d', 'team-q']], 1_000)
+    const copy = await copyHolding(roster, [members])
+    const relay = fakeRelay([])
+    const later = vi.fn()
+
+    const answer = await catchUpFromCopy(copy, roster, { ...options(relay), ...quick(later), smallestHeld: 1 })
+
+    expect(relay.reconciled.map((f) => f.kinds)).toEqual([[39002]])
+    expect(answer).toEqual({ ok: true, events: [] })
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('still shows a message deleted while Peek was closed, until the comparison after drops it', async () => {
+    const before = Array.from({ length: 20 }, (_, i) => event(9, [['h', room]], 1_000 + i))
+    const copy = await copyHolding(asked, before)
+    const [deleted, ...kept] = before
+    const relay = fakeRelay(kept)
+    let after: Record<string, unknown>[] = []
+
+    const first = await catchUpFromCopy(copy, asked, { ...options(relay), ...quick(vi.fn((filters) => (after = filters))) })
+    expect(first?.events.map((e) => e.id)).toContain(deleted.id)
+
+    const compared = await catchUpFromCopy(copy, after, options(relay))
+    expect(compared?.events.map((e) => e.id)).not.toContain(deleted.id)
+    expect(copy.held(asked[0] as SnapshotFilter)?.map((e) => e.id)).not.toContain(deleted.id)
+  })
+})

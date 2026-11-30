@@ -73,6 +73,7 @@ import { relayBudget } from './relayBudget'
 import { RelayReadError } from './relayRead'
 import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
 import { catchUpFromCopy } from './catchUpFromCopy'
+import { lastCaughtUp, noteCaughtUp } from './caughtUpAt'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
 /**
@@ -333,6 +334,8 @@ const plainOnTheWay = new Map<string, Shared<Answered>>()
  */
 const listReconcilesOnTheWay = new Map<string, Shared<ReconcileOutcome>>()
 export const LIST_RECONCILE_STANDS_MS = 5_000
+/** A question answered quickly on a reopen is compared in full this long after, in the ahead lane (THE-22). */
+export const COMPARE_AFTER_MS = 20_000
 
 /** A test's reads left unanswered are not the next test's to join (a read on the wire ends within 15 s, never here). */
 export function resetReadsOnTheWayForTests(): void {
@@ -351,6 +354,7 @@ async function askRelay(
 ): Promise<{ ok: boolean; events: SignedEvent[]; reason?: string }> {
   const laneNow = typeof lane === 'function' ? lane : () => lane
   const asked = laneNow()
+  const askedAt = Math.floor(Date.now() / 1000)
   if (!socketReader && asked === 'ahead') return { ok: false, events: [], reason: 'ahead: no socket reader' }
   const click = asked !== 'ahead'
   if (click) clickReads.open += 1
@@ -409,10 +413,15 @@ async function askRelay(
             },
             ask,
             keep: (asking, events) => keepRelayAnswer(relayUrl, asking, pubkey, events),
+            // The first time this page load asks a question the copy holds: only what is newer, compared in full after (THE-22).
+            quickSince: (filter) => lastCaughtUp(relayUrl, pubkey, filter),
+            later: (answered) =>
+              void setTimeout(() => void askRelay(relayUrl, answered, token, pubkey, 'ahead').catch(() => {}), COMPARE_AFTER_MS),
           })
         : null
     if (answer) kept = true
     else answer = await ask(filters)
+    if (answer.ok && pubkey) noteCaughtUp(relayUrl, pubkey, filters, askedAt)
   } catch (error) {
     // Never answered: Estiva ID would not sign, or the relay was not reached. Said for the failure a screen draws next (34396209).
     heardFailure(error)
