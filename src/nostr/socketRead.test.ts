@@ -200,6 +200,39 @@ describe('socket reads', () => {
     expect(await answer).toEqual({ ok: true, events: [] })
   })
 
+  it("a person's one-filter reads asked in the same moment share one REQ, and each gets what its own filter matches (THE-22)", async () => {
+    const { client, subs } = fakeClient()
+    const { read } = reader(client)
+    const profile = { ...event('p'), kind: 0, created_at: 5 }
+    const settings = { ...event('s'), kind: 30078, created_at: 3, tags: [['d', 'peek']] }
+    const a = read('https://relay', [{ kinds: [0], authors: [ME], limit: 1 }], ME)
+    const b = read('https://relay', [{ kinds: [30078], authors: [ME], '#d': ['peek'], limit: 1 }], ME)
+    await vi.waitFor(() => expect(subs.length).toBeGreaterThan(0))
+    expect(subs.map((sub) => sub.filters)).toEqual([[{ kinds: [0], authors: [ME], limit: 1 }, { kinds: [30078], authors: [ME], '#d': ['peek'], limit: 1 }]])
+    for (const e of [profile, settings]) subs[0].onEvent(e as SignedEvent)
+    subs[0].onEose?.()
+    expect(await a).toEqual({ ok: true, events: [profile] })
+    expect(await b).toEqual({ ok: true, events: [settings] })
+  })
+
+  it('a shared REQ closed for a Folder the reader is not in asks each read again alone: the others still get their events (THE-22)', async () => {
+    const { client, subs } = fakeClient()
+    const { read } = reader(client)
+    const message = { ...event('m'), kind: 9, created_at: 4, tags: [['h', 'mine']] }
+    const other = read('https://relay', [{ kinds: [9], '#h': ['other'] }], ME)
+    const mine = read('https://relay', [{ kinds: [9], '#h': ['mine'] }], ME)
+    await vi.waitFor(() => expect(subs.length).toBeGreaterThan(0))
+    expect(subs[0].filters).toEqual([{ kinds: [9], '#h': ['other'] }, { kinds: [9], '#h': ['mine'] }])
+    subs[0].onClosed?.('restricted: not a channel member')
+    await vi.waitFor(() => expect(subs).toHaveLength(3))
+    expect(subs.slice(1).map((sub) => sub.filters)).toEqual([[{ kinds: [9], '#h': ['other'] }], [{ kinds: [9], '#h': ['mine'] }]])
+    subs[1].onClosed?.('restricted: not a channel member')
+    subs[2].onEvent(message as SignedEvent)
+    subs[2].onEose?.()
+    expect(await other).toEqual({ ok: true, events: [] })
+    expect(await mine).toEqual({ ok: true, events: [message] })
+  })
+
   it("passes the relay's other refusals through as the answer", async () => {
     const { client, subs } = fakeClient()
     const answer = reader(client).read('https://relay', [{ kinds: [1059] }], ME)

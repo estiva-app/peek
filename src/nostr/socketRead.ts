@@ -298,9 +298,17 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
   const packs: Pack[] = []
   let packing = false
 
-  function readPacked(client: LiveClient, filters: Record<string, unknown>[]): Promise<Outcome | 'alone' | 'http'> {
+  /*
+    A click's read shares too (THE-22): a reopen asks about twenty one-filter reads in its first seconds, a profile, a
+    manifest, an app's settings, each a whole REQ of the 40 the window allows, which pushed the Desk's own catch-ups
+    into the next window 6 s later. It goes before every read loaded ahead that nobody has joined.
+  */
+  function readPacked(client: LiveClient, filters: Record<string, unknown>[], click = false): Promise<Outcome | 'alone' | 'http'> {
     return new Promise((resolve) => {
-      packs.push({ client, filters, promoted: false, resolve })
+      const pack = { client, filters, promoted: click, resolve }
+      const behind = click ? packs.findIndex((waiting) => !waiting.promoted) : -1
+      if (behind === -1) packs.push(pack)
+      else packs.splice(behind, 0, pack)
       void pumpPacks()
     })
   }
@@ -344,7 +352,7 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
         const release = await inFlight.acquire(lane)
         const { pack, merged } = frontPack()
         packs.splice(0, pack.length)
-        void reqInSlot(pack[0].client, [...merged.values()], release).then((outcome) => {
+        void reqInSlot(pack[0].client, [...merged.values()], release, false, pack.length > 1).then((outcome) => {
           for (const read of pack) {
             if (outcome.kind === 'events') read.resolve({ kind: 'events', events: answerOf(read.filters, outcome.events) })
             // The relay's verdict on one filter is not the others': each is asked again alone.
@@ -358,7 +366,7 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
     }
   }
 
-  async function reqInSlot(client: LiveClient, filters: Record<string, unknown>[], release: () => void, first = false): Promise<Outcome> {
+  async function reqInSlot(client: LiveClient, filters: Record<string, unknown>[], release: () => void, first = false, shared = false): Promise<Outcome> {
     let outcome: Outcome
     try {
       if (client.state() !== 'live') return { kind: 'lost', why: client.state() }
@@ -368,8 +376,9 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
     }
     // A REQ naming only Folders the reader is not in is CLOSED; `/query` answers
     // the same filters `200 []` (`repair_requested_channel_access` just leaves
-    // them out). The callers were written against the second.
-    if (outcome.kind === 'closed' && outcome.reason.startsWith('restricted: not a channel member')) {
+    // them out). The callers were written against the second. A REQ several reads shared says it of one of them, not
+    // which: each is asked again alone, and the one naming that Folder is answered `[]` then.
+    if (!shared && outcome.kind === 'closed' && outcome.reason.startsWith('restricted: not a channel member')) {
       outcome = { kind: 'events', events: [] }
     }
     const refusal = outcome.kind === 'closed' ? refusalOf(0, outcome.reason) : null
@@ -421,8 +430,8 @@ export function createSocketReader(options: SocketReaderOptions): LanedSocketRea
     if (reqs > (lane === 'ahead' ? REQS_PER_WINDOW - AHEAD_RESERVE : REQS_PER_WINDOW)) return overHttp('too wide', { reqs, liveWaitMs })
     let outcomes: Outcome[] | null = null
     let pacerWaitMs = 0
-    if (lane === 'ahead' && reqs === 1 && packable(filters)) {
-      const packed = await readPacked(client, filters)
+    if ((lane === 'ahead' || lane === 'click') && reqs === 1 && packable(filters)) {
+      const packed = await readPacked(client, filters, lane === 'click')
       if (packed === 'http') return overHttp('spilled', { reqs, liveWaitMs, pacerWaitMs: now() - asked - liveWaitMs })
       if (packed !== 'alone') outcomes = [packed]
     }
