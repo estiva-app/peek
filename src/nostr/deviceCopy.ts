@@ -36,6 +36,7 @@ import {
 } from '@estiva-app/platform'
 import { QUERY_ONLY, byRelayOrder, isList } from './catchUpFromCopy'
 import { caughtUpNoted, caughtUpSaved, clearCaughtUp, copyIdleIs } from './caughtUpAt'
+import { clearTimesCopy } from './timesFromCopy'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { clearPagePictures } from '@/lib/pagePicture'
 import { clearRailMemory } from '@/lib/railMemory'
@@ -120,6 +121,7 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
     clearRecents()
     clearTopicOrder()
     clearCaughtUp()
+    clearTimesCopy()
   }
   const wiped = previous && previous !== scope ? base.clear().catch(() => undefined) : Promise.resolve()
   rememberOwner(scope)
@@ -291,6 +293,8 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   clearTopicOrder({ signOut: true })
   // When each question last had a whole answer names the teams and people it asked about (THE-22).
   clearCaughtUp({ signOut: true })
+  // When each file last changed names the files and teams this person reads (THE-21).
+  clearTimesCopy({ signOut: true })
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
   await settled(
