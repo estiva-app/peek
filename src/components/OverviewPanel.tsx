@@ -15,7 +15,8 @@ import { referenceOfValue } from '@/lib/embedValue'
  */
 function HighlightText({ file }: { file: ForeignObject }) {
   const body = file.slots.body
-  if (file.kind !== KIND_NAMED_FILE || !file.slots.word || !body?.value) return null
+  // A deleted entry's card says so and offers Restore; its old text is not drawn under it as if it stood.
+  if (file.kind !== KIND_NAMED_FILE || !file.slots.word || file.deleted || file.unreachable || !body?.value) return null
   const blocks = toRenderTree(body.value, body.format ?? 'marker')
   return (
     <div className="px-4 pb-2" data-highlight-text={file.address}>

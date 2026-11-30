@@ -45,6 +45,11 @@ describe('a Journal entry in Peek’s Overview', () => {
     expect(screen.getByText('We keep five minutes in OPT-3.')).toBeTruthy()
   })
 
+  it('a deleted entry shows no text under its card', () => {
+    render(<OverviewPanel file={entry({ value: 'Words of a deleted entry', format: 'marker' }, { deleted: { by: 'c'.repeat(64), at: 1_795_970_000 } } as Partial<ForeignObject>)} />)
+    expect(screen.queryByText('Words of a deleted entry')).toBeNull()
+  })
+
   it('a file that is not a Journal entry shows no text here', () => {
     const issue = entry({ value: 'An issue description', format: 'marker' }, { kind: 30851, noun: 'issue' })
     delete (issue.slots as Record<string, unknown>).word
