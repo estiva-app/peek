@@ -602,13 +602,20 @@ describe('FilePage opens a file by address, not against the listing', () => {
         appName: 'Peek',
         openUrl: 'https://peek.estiva.app/o/naddr1entry',
         about: PROJECT_ADDRESS,
-        slots: { title: { value: 'Ship the Journal first' }, status: { value: 'Accepted', stored: 'accepted' } },
+        slots: {
+          title: { value: 'Ship the Journal first' },
+          subtitle: { value: 'The Journal goes ahead of marking in Peek and Leaf.' },
+          status: { value: 'Accepted', stored: 'accepted' },
+        },
       } as Partial<ForeignObject>)
       mount(linkOf(ENTRY_ADDRESS))
       expect(header().getByText('Decision: Ship the Journal first')).toBeInTheDocument()
       expect(header().getByText('Accepted')).toBeInTheDocument()
       expect(header().getByRole('link', { name: /The Journal/ }).getAttribute('href')).toBe(PROJECT_URL)
       expect(header().queryByRole('link', { name: /^Open/ })).toBeNull()
+      // What was decided is read on its card, in the Overview, as another app's file is.
+      fireEvent.click(header().getByRole('button', { name: 'Show side panel' }))
+      expect(screen.getByText('The Journal goes ahead of marking in Peek and Leaf.')).toBeInTheDocument()
     })
 
     it('a topic — Peek’s own file — is unchanged: no chip and no "Open"', () => {

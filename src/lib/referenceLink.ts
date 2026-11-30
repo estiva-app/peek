@@ -87,10 +87,11 @@ export function referenceLink(
     A highlight opens where interop says, and while no app is made for highlights that is Peek itself (THEJ-1): its
     link is then a route here, which the router takes without a reload or a second tab.
   */
-  if (object.kind === KIND_NAMED_FILE && object.openUrl) {
+  // The path is Peek's own `/o/<naddr>`, never the opener's: a template such as `https://<here>//elsewhere/…` is
+  // this origin and still a link to another site (review on peek#735).
+  if (object.kind === KIND_NAMED_FILE && object.openUrl && object.naddr) {
     try {
-      const url = new URL(object.openUrl)
-      if (url.origin === origin) return { place: 'file', href: `${url.pathname}${url.search}` }
+      if (new URL(object.openUrl).origin === origin) return { place: 'file', href: `/o/${object.naddr}` }
     } catch {
       return null
     }
