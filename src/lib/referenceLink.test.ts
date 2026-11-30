@@ -71,6 +71,13 @@ describe('referenceLink', () => {
     expect(link).toEqual({ place: 'app', href: 'https://ship.estiva.app/i/abc' })
   })
 
+  it('a Journal entry opens in Peek, without a reload, while Peek is where highlights open; else in the app made for them (THEJ-1)', () => {
+    const here = referenceLink('nostr:naddr1entry', object({ kind: 30852, openUrl: 'https://peek.estiva.app/o/naddr1entry' }), 'https://peek.estiva.app')
+    expect(here).toEqual({ place: 'file', href: '/o/naddr1entry' })
+    const there = referenceLink('nostr:naddr1entry', object({ kind: 30852, openUrl: 'https://memory.example/h/naddr1entry' }), 'https://peek.estiva.app')
+    expect(there).toEqual({ place: 'app', href: 'https://memory.example/h/naddr1entry' })
+  })
+
   it('leads nowhere for a reference nothing resolved, or one that may not be read', () => {
     expect(referenceLink(TOPIC_URI, undefined)).toBeNull()
     expect(referenceLink(TOPIC_URI, null)).toBeNull()

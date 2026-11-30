@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { IconDotsVertical, IconExternalLink, IconHash, IconUsers } from '@tabler/icons-react'
-import { KIND_BARE_FILE, type ForeignObject } from '@estiva-app/interop'
+import { KIND_BARE_FILE, KIND_NAMED_FILE, type ForeignObject } from '@estiva-app/interop'
+import { rowNameOf } from '@/lib/rowName'
 import { Breadcrumb, Button, Chip, ConversationLayout, KindIcon, PageHeader, Panel, Toolbar, ToolbarButton, WithTooltip, ArchivedNotice, DeletedNotice, isPlainClick, thingKindOf, useShortcut } from '@estiva-app/ui'
 import { useToggleOpenWork } from '@/components/views/useToggleOpenWork'
 import { OPEN_WORK_KEY } from '@/lib/openWorkKey'
@@ -288,6 +289,28 @@ export function useFilePane(
     if (column && address) rememberOpenedFrom(address, column)
     navigate(href)
   }
+  /*
+    A Journal entry, or any highlight (THEJ-1): its word before its title, its status, and the file it is about as a
+    chip that opens it in its own app — a project in Ship. Peek draws it as every app does, since no app claims it.
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
+  */
+  const highlight = file?.kind === KIND_NAMED_FILE ? file : undefined
+  const aboutAddress = highlight?.about
+  const aboutFile = useResolvedReferences(aboutAddress ? [aboutAddress] : NO_REFERENCES)[aboutAddress ?? '']
+  const about = aboutFile && typeof aboutFile === 'object' && !aboutFile.unreachable ? aboutFile : undefined
+  const aboutUrl = about ? openInAppUrl(about) : undefined
+  const highlightChips = highlight ? (
+    <>
+      {highlight.slots.status?.value && <Chip label={highlight.slots.status.value} />}
+      {about && aboutUrl && (
+        <Chip
+          label={about.slots.title?.value ?? 'Untitled'}
+          leadingIcon={<KindIcon kind={thingKindOf(about.kind)} tone="inherit" />}
+          href={aboutUrl}
+        />
+      )}
+    </>
+  ) : undefined
   const parentHref = parentAddress && parent && typeof parent === 'object' ? filePath(parentAddress, parent.slots.title?.value) : null
   const trail =
     elsewhere && file ? (
@@ -297,7 +320,7 @@ export function useFilePane(
           ...(parentAddress && parentHref && parent && typeof parent === 'object'
             ? [{ label: parent.slots.title?.value ?? 'Untitled', href: parentHref, onClick: go(parentHref, 'folders', parentAddress) }]
             : []),
-          { label: title, icon: <KindIcon kind={thingKindOf(file.kind)} tone="inherit" /> },
+          { label: highlight ? rowNameOf(highlight, title) : title, icon: <KindIcon kind={thingKindOf(file.kind)} tone="inherit" /> },
         ]}
       />
     ) : undefined
@@ -365,6 +388,11 @@ export function useFilePane(
                   Open
                 </Button>
               </WithTooltip>
+              </>
+            ) : highlightChips ? (
+              <>
+                {teamChip}
+                {highlightChips}
               </>
             ) : (
               teamChip

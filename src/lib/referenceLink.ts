@@ -29,7 +29,7 @@
  * thread opener are the chip's business.
  */
 import { addressToPointer } from '@estiva-app/protocol'
-import { KIND_BARE_FILE, objectRef, writtenOpenerOf, type ForeignObject } from '@estiva-app/interop'
+import { KIND_BARE_FILE, KIND_NAMED_FILE, objectRef, writtenOpenerOf, type ForeignObject } from '@estiva-app/interop'
 import { currentRouteWords, filePath } from '@/lib/objectUrl'
 import { MESSAGE_KIND, TOPIC_KIND } from '@/nostr/manifest'
 
@@ -51,7 +51,11 @@ const EVENT_ID = /^[0-9a-f]{64}$/i
  */
 export const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url)
 
-export function referenceLink(uri: string, object: ForeignObject | null | undefined): ReferenceLink | null {
+export function referenceLink(
+  uri: string,
+  object: ForeignObject | null | undefined,
+  origin: string = typeof window === 'undefined' ? '' : window.location.origin,
+): ReferenceLink | null {
   if (!object || object.unreachable) return null
 
   if (object.kind === TOPIC_KIND && object.address) {
@@ -77,6 +81,19 @@ export function referenceLink(uri: string, object: ForeignObject | null | undefi
     // An address no file can have (a `d` that is not a random lowercase uuid) has no link (LIN-3).
     const href = filePath(object.address, title && !title.isPubkey ? title.value : undefined)
     return href ? { place: 'file', href } : null
+  }
+
+  /*
+    A highlight opens where interop says, and while no app is made for highlights that is Peek itself (THEJ-1): its
+    link is then a route here, which the router takes without a reload or a second tab.
+  */
+  if (object.kind === KIND_NAMED_FILE && object.openUrl) {
+    try {
+      const url = new URL(object.openUrl)
+      if (url.origin === origin) return { place: 'file', href: `${url.pathname}${url.search}` }
+    } catch {
+      return null
+    }
   }
 
   return object.openUrl ? { place: 'app', href: object.openUrl } : null
