@@ -167,6 +167,23 @@ describe('a reopen catches a question up from the copy (THE-6)', () => {
     expect(answer!.events.filter((e) => e.tags[0][1] === files[1])).toHaveLength(9)
   })
 
+  it("catches up forty files' newest comment as one question when none had one, downloading only the comment made while Peek was closed (THE-22)", async () => {
+    // The Desk's topic activity asks each listed file for its newest comment; on Miky's Desk 372 of 407 answer nothing.
+    const files = Array.from({ length: 40 }, (_, i) => `30851:${ME}:issue-${i}`)
+    const newest = files.map((a) => ({ kinds: [1111], '#A': [a], limit: 1 }))
+    const copy = await copyHolding(newest, [])
+    const fresh = event(1111, [['A', files[3]]], 3_000)
+    const relay = fakeRelay([fresh])
+
+    const answer = await catchUpFromCopy(copy, newest, options(relay))
+
+    expect(relay.reconcile).toHaveBeenCalledTimes(1)
+    expect(relay.reconciled[0]['#A']).toHaveLength(40)
+    expect(relay.asked()).toEqual([])
+    expect(relay.fetchedIds()).toEqual([fresh.id])
+    expect(answer?.events.map((e) => e.id)).toEqual([fresh.id])
+  })
+
   it('asks a question the copy holds too little of as before, beside the catch-up, and keeps its answer', async () => {
     const before = Array.from({ length: 20 }, (_, i) => event(9, [['h', room]], 1_000 + i))
     const profile = { kinds: [0], authors: [ME] }
