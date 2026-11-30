@@ -151,6 +151,31 @@ describe('the times read on a reopen (THE-21)', () => {
     expect(again.whole).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps both of two times reads on their way at once, the later answered first', async () => {
+    file(30851, 'i1', T0 - 500)
+    file(30840, 't1', T0 - 400, `30850:${ME}:p2`)
+    const BY_D = { fields: 'times', kinds: [30840], '#d': ['t1'] }
+    const first = options()
+    const answers: (() => void)[] = []
+    first.whole.mockImplementation(async (filters: Record<string, unknown>[]) => {
+      await new Promise<void>((resolve) => answers.push(resolve))
+      return relayTimes(filters)
+    })
+    const under = timesFromCopy(RELAY, ME, [UNDER], first)
+    const byD = timesFromCopy(RELAY, ME, [BY_D], first)
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    answers[1]!()
+    await byD
+    answers[0]!()
+    await under
+
+    reload()
+    const again = options()
+    await timesFromCopy(RELAY, ME, [UNDER], again)
+    await timesFromCopy(RELAY, ME, [BY_D], again)
+    expect(again.whole).not.toHaveBeenCalled()
+  })
+
   it('keeps nothing after sign-out, so the next person’s reopen asks in full', async () => {
     file(30851, 'i1', T0 - 500)
     await timesFromCopy(RELAY, ME, [UNDER], options())

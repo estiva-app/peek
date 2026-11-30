@@ -43,6 +43,8 @@ export interface TimesFromCopyOptions {
 
 let memory: Store | null = null
 let signedOut = false
+/** Moved by every clear: a read asked before one keeps nothing, since its rows were the previous person's. */
+let cleared = 0
 /** Each team's roster checked once a page load, as `catchUpFromCopy` checks a quick question's teams. */
 const rosterChecks = new Map<string, Promise<boolean>>()
 
@@ -74,7 +76,9 @@ function save(): void {
     kept = kept.slice(0, -1)
     text = JSON.stringify(Object.fromEntries(kept))
   }
-  memory = Object.fromEntries(kept)
+  // Forgotten in place: a read still on its way holds this object and writes its rows into it when it answers.
+  const keep = new Set(kept.map(([key]) => key))
+  for (const key of Object.keys(memory)) if (!keep.has(key)) delete memory[key]
   try {
     storage()?.setItem(STORE_KEY, text)
   } catch {
@@ -213,6 +217,11 @@ export async function timesFromCopy(
 ): Promise<FileTimes[]> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000))
   const askedAt = now()
+  const since = cleared
+  const keep = (key: string, held: Held) => {
+    // Into the store as it is now: another read may have saved, and replaced what this one started from, meanwhile.
+    if (since === cleared) load()[key] = held
+  }
   const store = load()
   const candidates: { filter: Record<string, unknown>; key: string; held: Held }[] = []
   let rest: Record<string, unknown>[] = []
@@ -238,7 +247,7 @@ export async function timesFromCopy(
           rest.push(filter)
           continue
         }
-        store[key] = { ...held, at: askedAt, rows, used: askedAt }
+        keep(key, { ...held, at: askedAt, rows, used: askedAt })
         out.push(...rows)
       }
     } else rest.push(...quick.map(({ filter }) => filter))
@@ -250,7 +259,7 @@ export async function timesFromCopy(
       if (!judged(filter)) continue
       const mine = rows.filter((row) => picks(filter, row))
       if (mayBeCut(filter, mine.length)) continue
-      store[keyOf(relayUrl, pubkey, filter)] = { at: askedAt, rows: mine, used: askedAt }
+      keep(keyOf(relayUrl, pubkey, filter), { at: askedAt, rows: mine, used: askedAt })
     }
     out.push(...rows)
   }
@@ -300,6 +309,7 @@ async function catchUp(
 /** Sign-out, or another person's copy: the rows name the files and teams this person reads. */
 export function clearTimesCopy({ signOut = false } = {}): void {
   if (signOut) signedOut = true
+  cleared += 1
   memory = {}
   rosterChecks.clear()
   try {
