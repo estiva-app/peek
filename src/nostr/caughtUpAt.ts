@@ -14,6 +14,21 @@ type Times = Record<string, [at: number, since: number]>
 let memory: Times | null = null
 /** Questions answered in this page load: asked again, they catch up in full, as before THE-22. */
 const thisLoad = new Set<string>()
+/*
+  A time is written to the device only once the copy holding that answer is saved: a tab closed between the answer and
+  the copy's save (about 1–3 s) would otherwise reopen asking only what is newer than events the copy never kept.
+  Each time waits by the order it was noted in; the copy says up to which one it has saved.
+*/
+const waiting: { seq: number; key: string; time: [number, number] }[] = []
+let noted = 0
+/** A copy with nothing to save writes no save: past this, a time noted while nothing waited to be kept is written. */
+export const CAUGHT_UP_WRITE_AFTER_MS = 10_000
+let fallback: ReturnType<typeof setTimeout> | undefined
+/** Whether nothing waits to be taken into the copy now; the device copy says, once it loads. */
+let copyIdle = () => true
+export function copyIdleIs(check: () => boolean): void {
+  copyIdle = check
+}
 
 function storage(): Storage | null {
   try {
@@ -63,15 +78,36 @@ export function lastCaughtUp(relayUrl: string, pubkey: string, filter: Record<st
   return Array.isArray(known) && sinceOf(filter) >= known[1] ? known[0] : undefined
 }
 
-/** These questions had a whole answer as of `at` (seconds, when they were asked). */
-export function noteCaughtUp(relayUrl: string, pubkey: string, filters: Record<string, unknown>[], at: number): void {
-  const times = load()
+/**
+ * These questions had a whole answer as of `at` (seconds, when they were asked). The time is kept once the copy is
+ * saved with that answer in it ({@link caughtUpSaved}); `idle` says whether nothing waits to be kept into the copy now.
+ */
+export function noteCaughtUp(relayUrl: string, pubkey: string, filters: Record<string, unknown>[], at: number, idle = copyIdle): void {
+  if (signedOut || !filters.length) return
+  noted += 1
   for (const filter of filters) {
     const key = keyOf(relayUrl, pubkey, filter)
     thisLoad.add(key)
-    const known = times[key]
-    // A narrower window answered does not cover the wider one asked before it.
-    times[key] = Array.isArray(known) && known[1] < sinceOf(filter) ? known : [at, sinceOf(filter)]
+    // The latest answer's window: a later window is covered by it, an earlier (wider) one compares in full.
+    waiting.push({ seq: noted, key, time: [at, sinceOf(filter)] })
+  }
+  if (fallback !== undefined) clearTimeout(fallback)
+  fallback = setTimeout(() => {
+    fallback = undefined
+    if (idle()) caughtUpSaved(noted)
+  }, CAUGHT_UP_WRITE_AFTER_MS)
+}
+
+/** The order of the last time noted: a copy save that starts now holds every answer noted up to it, once kept. */
+export const caughtUpNoted = () => noted
+
+/** The copy was saved holding every answer noted up to `upTo`: their times are kept on the device. */
+export function caughtUpSaved(upTo: number): void {
+  if (signedOut || !waiting.length || waiting[0].seq > upTo) return
+  const times = load()
+  while (waiting.length && waiting[0].seq <= upTo) {
+    const { key, time } = waiting.shift()!
+    times[key] = time
   }
   const keys = Object.keys(times)
   if (keys.length > CAUGHT_UP_MOST)
@@ -83,11 +119,30 @@ export function noteCaughtUp(relayUrl: string, pubkey: string, filters: Record<s
   }
 }
 
+/** After a sign-out nothing is noted: a read still on its way, or the comparison after, would write it back. */
+let signedOut = false
+
+/** Sign-out, or another person's copy: the questions asked say which teams and people this person follows. */
+export function clearCaughtUp({ signOut = false } = {}): void {
+  if (signOut) signedOut = true
+  if (fallback !== undefined) clearTimeout(fallback)
+  fallback = undefined
+  memory = {}
+  waiting.length = 0
+  thisLoad.clear()
+  try {
+    storage()?.removeItem(STORE_KEY)
+  } catch {
+    // Nothing kept without storage.
+  }
+}
+
 /** For tests: a reload forgets this page load and keeps what the device holds; `device` forgets that too. */
 export function resetCaughtUpForTest({ device = false } = {}): void {
-  if (device) {
-    memory = {}
-    storage()?.removeItem(STORE_KEY)
-  }
+  if (device) clearCaughtUp()
+  signedOut = false
+  if (fallback !== undefined) clearTimeout(fallback)
+  fallback = undefined
+  waiting.length = 0
   thisLoad.clear()
 }

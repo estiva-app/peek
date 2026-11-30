@@ -72,7 +72,7 @@ import { heardFailure } from '@/lib/heardFailures'
 import { relayBudget } from './relayBudget'
 import { RelayReadError } from './relayRead'
 import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
-import { catchUpFromCopy } from './catchUpFromCopy'
+import { catchUpFromCopy, quickable } from './catchUpFromCopy'
 import { lastCaughtUp, noteCaughtUp } from './caughtUpAt'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
@@ -415,13 +415,15 @@ async function askRelay(
             keep: (asking, events) => keepRelayAnswer(relayUrl, asking, pubkey, events),
             // The first time this page load asks a question the copy holds: only what is newer, compared in full after (THE-22).
             quickSince: (filter) => lastCaughtUp(relayUrl, pubkey, filter),
+            member: pubkey,
             later: (answered) =>
               void setTimeout(() => void askRelay(relayUrl, answered, token, pubkey, 'ahead').catch(() => {}), COMPARE_AFTER_MS),
           })
         : null
     if (answer) kept = true
     else answer = await ask(filters)
-    if (answer.ok && pubkey) noteCaughtUp(relayUrl, pubkey, filters, askedAt)
+    // Only what can be asked quickly: the rest would only say, on the device, which people and searches were asked.
+    if (answer.ok && pubkey) noteCaughtUp(relayUrl, pubkey, filters.filter(quickable), askedAt)
   } catch (error) {
     // Never answered: Estiva ID would not sign, or the relay was not reached. Said for the failure a screen draws next (34396209).
     heardFailure(error)

@@ -35,6 +35,7 @@ import {
   type SnapshotStorage,
 } from '@estiva-app/platform'
 import { QUERY_ONLY, byRelayOrder, isList } from './catchUpFromCopy'
+import { caughtUpNoted, caughtUpSaved, clearCaughtUp, copyIdleIs } from './caughtUpAt'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { clearPagePictures } from '@/lib/pagePicture'
 import { clearRailMemory } from '@/lib/railMemory'
@@ -118,12 +119,17 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
     cardShapes.clear()
     clearRecents()
     clearTopicOrder()
+    clearCaughtUp()
   }
   const wiped = previous && previous !== scope ? base.clear().catch(() => undefined) : Promise.resolve()
   rememberOwner(scope)
   const storage: SnapshotStorage = {
     load: (s) => wiped.then(() => base.load(s)),
-    save: (s, change) => base.save(s, change),
+    // A save holds every answer taken in before it starts: the times noted for those are kept with it (THE-22).
+    save: (s, change) => {
+      const upTo = toKeep.length ? toKeep[0].noted - 1 : caughtUpNoted()
+      return base.save(s, change).then(() => caughtUpSaved(upTo))
+    },
     clear: () => base.clear(),
   }
   const snapshot = createEventSnapshot({ storage, scope, version: DEVICE_COPY_VERSION })
@@ -154,7 +160,11 @@ export function copyKeptBeforeOpen(): boolean {
 }
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
-const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[] }[] = []
+/** `noted`: the caught-up time noted last when the answer came, so a save before it is taken in keeps none after. */
+const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[]; noted: number }[] = []
+
+// A caught-up time noted while nothing waits to be taken in is held by the copy already (THE-22).
+copyIdleIs(() => toKeep.length === 0)
 let keeping = false
 
 function keepWhenIdle(): void {
@@ -248,7 +258,7 @@ export function keepRelayAnswer(
   events: SignedEvent[],
 ): void {
   if (!pubkey || leaving) return
-  toKeep.push({ snapshot: copyFor(relayUrl, pubkey), filters, events })
+  toKeep.push({ snapshot: copyFor(relayUrl, pubkey), filters, events, noted: caughtUpNoted() })
   keepWhenIdle()
 }
 
@@ -279,6 +289,8 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   clearRecents()
   // The Topics column's last order says which topics you are in and when each was last active (TOPI-10).
   clearTopicOrder({ signOut: true })
+  // When each question last had a whole answer names the teams and people it asked about (THE-22).
+  clearCaughtUp({ signOut: true })
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
   await settled(
