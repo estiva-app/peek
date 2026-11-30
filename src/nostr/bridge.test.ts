@@ -141,6 +141,58 @@ describe('the same read asked again while its answer is on the way (THE-19)', ()
 })
 
 /*
+  Every reopen asked the times read in full: six reads, about 170 KB as Miky (THE-21, 30 Nov). A times answer only grows
+  (SPEC §6.13), so a page load after one that asked it sends only plain reads of what is newer.
+*/
+describe('a times read asked on an earlier page load (THE-21)', () => {
+  const TEAM = 'team-1'
+  const PARENT = `30850:${ME}:p1`
+  const FILTER = { fields: 'times', kinds: [30851], '#a': [PARENT], limit: 1000 }
+  const ROW = { a: `30851:${ME}:i1`, created_at: 1_790_000_000, h: TEAM, under: PARENT, changes: [] }
+  let posts: string[]
+  const kept = new Map<string, string>()
+
+  beforeEach(() => {
+    posts = []
+    kept.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: { body: string }) => {
+        posts.push(init.body)
+        if (init.body.includes('"times"')) return new Response(JSON.stringify({ times: [ROW] }), { status: 200 })
+        const roster = { id: 'r1', pubkey: 'f'.repeat(64), created_at: 1, kind: 39002, tags: [['d', TEAM], ['p', ME]], content: '', sig: 's' }
+        return new Response(JSON.stringify(init.body.includes('39002') ? [roster] : []), { status: 200 })
+      }),
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** A page load: the modules start again, the device's storage stays. */
+  async function pageLoad() {
+    vi.resetModules()
+    const bridge = await import('./bridge')
+    bridge.setSocketReader(null)
+    return bridge
+  }
+
+  it('is answered on the next page load without asking the times read again, and says the same rows', async () => {
+    const first = await pageLoad()
+    await expect(first.queryRelayTimes('https://relay', [FILTER], 'token', ME)).resolves.toEqual([ROW])
+    posts = []
+    const next = await pageLoad()
+    await expect(next.queryRelayTimes('https://relay', [FILTER], 'token', ME)).resolves.toEqual([ROW])
+    expect(posts.filter((body) => body.includes('"times"'))).toEqual([])
+    expect(posts.some((body) => body.includes('"since"'))).toBe(true)
+  })
+})
+
+/*
   A read the loader sends over HTTP cannot be taken back once it is on the wire,
   and a click 1 s after Desk that found one there drew 200–300 ms later (PEE-5).
   So it waits until the person's own reads have been quiet for 2 s, at most 8 s.

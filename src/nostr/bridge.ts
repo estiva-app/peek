@@ -74,6 +74,7 @@ import { RelayReadError } from './relayRead'
 import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
 import { catchUpFromCopy, quickable } from './catchUpFromCopy'
 import { lastCaughtUp, noteCaughtUp } from './caughtUpAt'
+import { timesFromCopy } from './timesFromCopy'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
 /**
@@ -473,7 +474,34 @@ export function queryRelayTimes(
   pubkey?: string,
 ): Promise<FileTimes[]> {
   // Asked twice within milliseconds by a team's listing, 162 KB each (THE-19): the second joins the first.
-  return sharedWhileAsked(timesOnTheWay, [relayUrl, pubkey], filters, () => askTimes(relayUrl, filters, token, pubkey)).then((rows) => [...rows])
+  // A question asked before is answered from the rows kept on the device, caught up by what is new (THE-21).
+  const answer = () =>
+    pubkey
+      ? timesFromCopy(relayUrl, pubkey, filters, {
+          whole: (asking) => askTimes(relayUrl, asking, token, pubkey),
+          plain: (asking) => askPlain(relayUrl, asking, token, pubkey),
+          rosters: (teams) => queryRelay(relayUrl, [{ kinds: [39002], '#d': teams }], token, pubkey),
+        })
+      : askTimes(relayUrl, filters, token, pubkey)
+  return sharedWhileAsked(timesOnTheWay, [relayUrl, pubkey], filters, answer).then((rows) => [...rows])
+}
+
+/**
+ * A plain read kept out of the event copy: what is newer than a times answer the device holds (THE-21). Its `since`
+ * changes every visit, so as a question of the copy's own it would be remembered and compared once per reopen, for
+ * events only the times rows need.
+ */
+async function askPlain(
+  relayUrl: string,
+  filters: Record<string, unknown>[],
+  token: string,
+  pubkey: string,
+): Promise<{ ok: boolean; events: SignedEvent[]; reason?: string }> {
+  const answered = socketReader ? await socketReader(relayUrl, filters, pubkey, { lane: 'click' }) : null
+  if (answered) return answered
+  const { status, text } = await bridgePost(relayUrl, '/query', filters, token, pubkey)
+  if (isRelayBusyResponse(status, text)) return { ok: false, events: [], reason: RELAY_BUSY_MESSAGE }
+  return parseQueryResponse(status, text)
 }
 
 async function askTimes(relayUrl: string, filters: Record<string, unknown>[], token: string, pubkey?: string): Promise<FileTimes[]> {
