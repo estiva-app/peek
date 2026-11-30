@@ -3,6 +3,7 @@ import { followingOf, teamMembersOf, unreadOnPlace, type Following, type TeamMem
 import { KIND_BARE_FILE, KIND_CHANNEL_METADATA, topLevelFolders, type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { heldToken } from '@/auth/heldSession'
+import { useMembership } from '@/api/internal/membership'
 import type { StreamMessage } from '@/nostr/channelStreams'
 import { dOfAddress, entryNames, listedOf, readTeamsAsViewer, readTeamsFromCopy, type ListedEntry, type TeamsRead } from '@/nostr/teams'
 import { useReadFrontier } from '@/nostr/useReadStateSync'
@@ -380,11 +381,11 @@ export function chatHasUnread(team: Team, stream: readonly StreamMessage[], merg
 }
 
 /** What is new for `viewer` in a team's chat, a line each with its reason and words (ACT-3), newest first: the messages its dot lights for. */
-export function chatNews(team: Team, stream: readonly StreamMessage[], merged: Readonly<Record<string, number>>, viewer: string): RowNewsItem[] {
+export function chatNews(team: Team, stream: readonly StreamMessage[], merged: Readonly<Record<string, number>>, viewer: string, mine?: ReadonlySet<string>): RowNewsItem[] {
   if (!team.chat.in) return []
   const chat = chatMessagesOf(stream)
   const messages = chat.map(asPlaceMessage)
-  const unread = unreadOnPlace(messages, merged, { stream: team.id, me: viewer, following: team.chat })
+  const unread = unreadOnPlace(messages, merged, { stream: team.id, me: viewer, mine, following: team.chat })
   const byId = new Map(chat.map((m) => [m.id, m]))
   return newestFirst(explainUnread(messages, unread, viewer, (m) => ({ root: byId.get(m.id)?.root ?? m.id, words: m.content })))
 }
@@ -417,6 +418,7 @@ export function useTeamChatNews(teams: readonly Team[] | null, { reactions: with
   const { streams } = useChannelStreams(ids)
   const { merged, ready } = useReadFrontier()
   const reactions = useReactionsToMe(withReactions)
+  const { mine } = useMembership()
   return useMemo(() => {
     const unread: Record<string, boolean> = {}
     const news: Record<string, RowNewsItem[]> = {}
@@ -425,7 +427,7 @@ export function useTeamChatNews(teams: readonly Team[] | null, { reactions: with
     for (const team of teams ?? []) {
       const stream = team.chat.in ? streams[team.id] : []
       if (!stream) continue
-      const lines = chatNews(team, stream, merged, viewer)
+      const lines = chatNews(team, stream, merged, viewer, mine)
       // A reaction to your message in the chat, at the level you follow it at (ACT-7).
       const reacted = reactionNews(reactions, team.id, merged, { following: team.chat })
       const all = reacted.length > 0 ? newestFirst(lines, reacted) : lines
@@ -436,5 +438,5 @@ export function useTeamChatNews(teams: readonly Team[] | null, { reactions: with
       }
     }
     return { unread, news, tones }
-  }, [teams, streams, merged, ready, viewer, reactions])
+  }, [teams, streams, merged, ready, viewer, reactions, mine])
 }

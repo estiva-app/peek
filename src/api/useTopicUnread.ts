@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { heldToken } from '@/auth/heldSession'
+import { useMembership } from '@/api/internal/membership'
 import { PEEK_HORIZON_DAYS } from '@/nostr/readState'
 import { useReadFrontier } from '@/nostr/useReadStateSync'
 import { topicChannelFlags } from './topicUnread'
@@ -86,6 +87,7 @@ export function useTopicUnread(
     measured from `at`, and a render must not consult `Date.now()`.
   */
   const held = useChannelStreams(channels)
+  const { mine } = useMembership()
 
   return useMemo(() => {
     const unread: Record<string, boolean> = {}
@@ -102,6 +104,7 @@ export function useTopicUnread(
       const flags = topicChannelFlags(folder, messages, {
         marker: frontier.marker,
         me,
+        mine,
         nowSeconds: held.at,
         horizonSeconds: PEEK_HORIZON_DAYS * 24 * 60 * 60,
       })
@@ -110,5 +113,5 @@ export function useTopicUnread(
       if (flags.news.length > 0) news[id] = flags.news
     }
     return { unread, urgent, news }
-  }, [held, frontier, pairs])
+  }, [held, frontier, pairs, mine])
 }

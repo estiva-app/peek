@@ -39,6 +39,8 @@ export function fileHasUnread(
     floor: number | undefined
     /** The viewer's pubkey; their own messages do not count. */
     me: string | undefined
+    /** The viewer's own agents (`useMembership().mine`); their messages do not count either (PEE-79). */
+    mine?: ReadonlySet<string>
     /** Now and the horizon, both unix seconds — the absent-marker rule needs them. */
     nowSeconds: number
     horizonSeconds: number
@@ -55,7 +57,8 @@ export function fileUnreadMessages<M extends ConversationMessage>(messages: read
 type FileFrontier = Parameters<typeof fileHasUnread>[1]
 
 function isNewInFile(message: ConversationMessage, frontier: FileFrontier): boolean {
-  if (frontier.me && message.by === frontier.me) return false
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-profile-says-whose-it-is.md
+  if ((frontier.me && message.by === frontier.me) || frontier.mine?.has(message.by)) return false
   const isRoot = message.root === message.id
   const marker = isRoot
     ? frontier.file

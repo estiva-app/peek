@@ -47,6 +47,8 @@ export function topicChannelFlags(
     marker: (context: string | undefined) => number | undefined
     /** The viewer's pubkey; their own messages do not count. */
     me: string | undefined
+    /** The viewer's own agents; their messages do not count either (PEE-79). */
+    mine?: ReadonlySet<string>
     /** Now and the horizon, both unix seconds — the absent-marker rule needs them. */
     nowSeconds: number
     horizonSeconds: number
@@ -58,6 +60,7 @@ export function topicChannelFlags(
     thread: (root: string) => frontier.marker(threadContext(root)),
     floor: frontier.marker(REPLY_FLOOR_CONTEXT),
     me: frontier.me,
+    mine: frontier.mine,
     nowSeconds: frontier.nowSeconds,
     horizonSeconds: frontier.horizonSeconds,
   }

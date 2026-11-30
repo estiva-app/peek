@@ -360,7 +360,7 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
       dms,
       effective,
       openWork.dmIds,
-      { marker: frontier.marker, me, nowSeconds: Math.floor(now / 1000), horizonSeconds },
+      { marker: frontier.marker, me, mine: membership.mine, nowSeconds: Math.floor(now / 1000), horizonSeconds },
       now,
     )
     const messagesOf = new Map(dms.map((dm) => [dm.partner, dm.messages]))
@@ -380,6 +380,7 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
         termsOf: membership.termsOf,
         isMentioned: membership.isMentioned,
         me,
+        mine: membership.mine,
         nowSeconds: Math.floor(now / 1000),
         horizonSeconds,
       },
@@ -395,7 +396,7 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
     const rows: { item: ScreenerItem; at: number }[] = [...dmRows, ...fileRows]
     rows.sort((a, b) => b.at - a.at)
     return { items: rows.map((r) => r.item), previews }
-  }, [effective, dms, now, files, frontier, membership.termsOf, membership.isMentioned, openWork.fileAddresses, openWork.dmIds])
+  }, [effective, dms, now, files, frontier, membership.termsOf, membership.isMentioned, membership.mine, openWork.fileAddresses, openWork.dmIds])
 
   /*
     Publish the decisions the person owns, not the change that produced them.
@@ -453,10 +454,11 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
       isMentioned: membership.isMentioned,
       isUrgent: membership.isUrgent,
       me: heldToken()?.pubkey,
+      mine: membership.mine,
       nowSeconds: Math.floor(now / 1000),
       horizonSeconds: PEEK_HORIZON_DAYS * 24 * 60 * 60,
     })
-  }, [files, openWork.items, frontier, now, membership.state, membership.termsOf, membership.isMentioned, membership.isUrgent])
+  }, [files, openWork.items, frontier, now, membership.state, membership.termsOf, membership.isMentioned, membership.isUrgent, membership.mine])
 
   // Gated on the decisions alone. Both halves' rows are additive, so arriving
   // late costs a row a moment, where waiting on every channel and every followed

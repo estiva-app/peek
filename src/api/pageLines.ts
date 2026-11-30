@@ -32,6 +32,7 @@ import {
 import type { UnreadDotTone } from '@estiva-app/ui'
 import { fileIdOf, KIND, MAX_FILTERS_PER_QUERY, type SignedEvent } from '@estiva-app/protocol'
 import { heldToken } from '@/auth/heldSession'
+import { useMembership } from '@/api/internal/membership'
 import { channelStreamFilters, rootOf, streamMessagesByFolder, type StreamMessage } from '@/nostr/channelStreams'
 import { viewerQuery } from '@/nostr/foreign'
 import { PEEK_HORIZON_DAYS } from '@/nostr/readState'
@@ -126,25 +127,27 @@ export function useTeamChatPageDot(team: Team, placeHref: string): PageDot {
   const teams = useMemo(() => [team], [team])
   const { unread, news, tones } = useTeamChatNews(teams, { reactions: true })
   const me = heldToken()?.pubkey
+  const { mine } = useMembership()
   return useMemo(
     () => ({
       lit: unread[team.id] === true,
       tone: tones[team.id] ?? 'blue',
       held: asLines(news[team.id] ?? NO_LINES, placeHref, 'chat'),
-      sources: me ? chatSource(team, me, placeHref) : undefined,
+      sources: me ? chatSource(team, me, mine, placeHref) : undefined,
     }),
-    [team, unread, news, tones, me, placeHref],
+    [team, unread, news, tones, me, mine, placeHref],
   )
 }
 
-/** Only a chat the viewer is in lights, so only that one lists (`chatNews`). */
-const chatSource = (team: Team, me: string, href: string, where?: string): PageSource[] =>
-  team.chat.in ? [{ type: 'chat', team: team.id, href, ...(where ? { where } : {}), judge: { stream: team.id, me, following: team.chat } }] : []
+/** Only a chat the viewer is in lights, so only that one lists (`chatNews`); the viewer's own agents light nothing (PEE-79). */
+const chatSource = (team: Team, me: string, mine: ReadonlySet<string>, href: string, where?: string): PageSource[] =>
+  team.chat.in ? [{ type: 'chat', team: team.id, href, ...(where ? { where } : {}), judge: { stream: team.id, me, mine, following: team.chat } }] : []
 
 /** A DM (`Header`): the dot its row has in People. `channel` is the DM's channel uuid, once it has one. */
 export function useDmPageDot(dmId: string, channel: string | undefined, placeHref: string): PageDot {
   const { dmHasUnread, dmNews, dmTone } = useUnread()
   const me = heldToken()?.pubkey
+  const { mine } = useMembership()
   const lit = dmHasUnread(dmId)
   const tone = dmTone(dmId)
   const items = dmNews(dmId)
@@ -156,12 +159,12 @@ export function useDmPageDot(dmId: string, channel: string | undefined, placeHre
       held: asLines(items, placeHref, 'dm'),
       sources:
         me && channel && stream
-          ? [{ type: 'dm', channel, href: placeHref, judge: { stream, me, member: true, floor: horizon() } }]
+          ? [{ type: 'dm', channel, href: placeHref, judge: { stream, me, mine, member: true, floor: horizon() } }]
           : me
             ? []
             : undefined,
     }),
-    [lit, tone, items, me, channel, stream, placeHref],
+    [lit, tone, items, me, mine, channel, stream, placeHref],
   )
 }
 
@@ -183,6 +186,7 @@ export function useTeamPageDot(
   const teams = useMemo(() => [team], [team])
   const chat = useTeamChatNews(teams, { reactions: true })
   const me = heldToken()?.pubkey
+  const { mine } = useMembership()
   return useMemo(() => {
     const titleOf = (file: ForeignObject) => file.slots.title?.value ?? 'Untitled'
     const held = [
@@ -209,7 +213,7 @@ export function useTeamPageDot(
       sources:
         me && judged
           ? [
-              ...chatSource(team, me, chatHref, chatWhere),
+              ...chatSource(team, me, mine, chatHref, chatWhere),
               ...files.filter((file) => badges.judges[file.ref]).flatMap((file): PageSource[] => {
                 const href = filePath(file.address!, file.slots.title?.value)
                 return href
@@ -219,7 +223,7 @@ export function useTeamPageDot(
             ]
           : undefined,
     }
-  }, [team, files, badges, chat, listed, me, chatHref, chatWhere])
+  }, [team, files, badges, chat, listed, me, mine, chatHref, chatWhere])
 }
 
 /** The earliest a list reads from: the horizon, to the hour, so the same list asks the same read all hour. */

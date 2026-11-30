@@ -97,6 +97,13 @@ describe('a member file screens while somebody else’s comment on it is unread 
     expect(fold([file([comment({ author: ME })])], { marker: S - 10 })).toEqual([])
   })
 
+  it('a comment by your own agent never screens for you, and still does for another member (PEE-79)', () => {
+    const byMyAgent = [file([comment({ author: 'my-agent' })])]
+    const forMe = foldFileScreenerRows(byMyAgent, NO_DECISIONS, new Set(), { ...frontier(S - 10), mine: new Set(['my-agent']) }, T + 60_000)
+    expect(forMe).toEqual([])
+    expect(fold(byMyAgent, { marker: S - 10 }).map((r) => r.item.authorPubkey)).toEqual(['my-agent'])
+  })
+
   it('the newest unread comment is the preview, whatever order they arrive in', () => {
     const rows = fold(
       [file([comment({ id: 'c2', body: 'newer', createdAt: S + 5 }), comment({ id: 'c1', body: 'older' })])],

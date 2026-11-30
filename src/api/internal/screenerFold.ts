@@ -205,6 +205,8 @@ export interface ScreenerDmFrontier {
   /** One context's merged marker, unix seconds; absent = undefined. */
   marker: (context: string | undefined) => number | undefined
   me: string | undefined
+  /** The viewer's own agents: their messages make no row (PEE-79). */
+  mine?: ReadonlySet<string>
   nowSeconds: number
   horizonSeconds: number
 }
@@ -249,6 +251,7 @@ export function foldDmScreenerRows(
       thread: (root: string) => frontier.marker(threadContext(root)),
       floor: frontier.marker(REPLY_FLOOR_CONTEXT),
       me: frontier.me,
+      mine: frontier.mine,
       nowSeconds: frontier.nowSeconds,
       horizonSeconds: frontier.horizonSeconds,
     }
