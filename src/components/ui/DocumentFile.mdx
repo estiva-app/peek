@@ -1,0 +1,36 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Primitives/DocumentFile" />
+
+# DocumentFile
+
+A file or picture inside another app's text, drawn as a message's attachment is.
+
+**Seen in** — No story of its own: it draws inside `RichText`, in a part (`PartCard`) and under a Journal entry's card in a file's Overview (`OverviewPanel`).
+
+## When
+
+- As `RichText`'s `renderBlock` for an `attachment` block (SPEC §13.3), wherever Peek reads text another app wrote: a part of a page, a Journal entry's text.
+- In the panel's editor of such text, with `download` off.
+
+## When not
+
+- For a file attached to a message. That is the message's own attachment list, drawn by the conversation card.
+- For a link to a file. That is **LinkChip** or the file's card, drawn by `MessageChip` and `MessageCard`.
+
+## How
+
+```tsx
+import { DocumentFile } from '@/components/ui/DocumentFile'
+
+<RichText blocks={blocks} renderBlock={(b) => (b.type === 'attachment' ? <DocumentFile attrs={b.attrs} /> : undefined)} />
+```
+
+- `attrs`: the block's attributes (`url`, `m`, `size`, `filename`, `thumb`, `alt`).
+- `fetchImage`: defaults to `blobObjectUrl`, the authenticated fetch from this workspace's relay.
+- `download`: on by default; off in an editor, where saving happens on blur.
+
+## What it owns
+
+- **Peek's half:** the authenticated fetch of the file from the relay, and a picture's words (the writer's alt text, else its name, never empty).
+- **The look is the kit's AttachmentCard.** See it in the estiva-ui Storybook.
