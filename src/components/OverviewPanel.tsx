@@ -6,14 +6,13 @@ import { DocumentFile } from '@/components/ui/DocumentFile'
 import { MessageCard } from '@/components/ui/MessageLinks'
 import { referenceOfValue } from '@/lib/embedValue'
 
-/**
- * A Journal entry's text, read-only under its card (THEJ-3): the words Ship's Journal column shows, so a person a
- * mention brought here reads what was decided without leaving (Miky, 30 Nov). Only a highlight's: its reading is the
- * one named file with a `word`, and no app owns it, so there is no "Open" to its text elsewhere. Drawn in the format
- * its change declares (§13.4): a Claude-written entry is a block document, one typed in Ship's box is marker text.
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
- */
+/** A Journal entry's text, read-only under its card in the Overview. */
 function HighlightText({ file }: { file: ForeignObject }) {
+  // THEJ-3: the words Ship's Journal column shows, so a person a mention brought here reads what was decided without
+  // leaving (Miky, 30 Nov). Only a highlight's: its reading is the one named file with a `word`, and no app owns it, so
+  // there is no "Open" to its text elsewhere. Drawn in the format its change declares (§13.4): a Claude-written entry
+  // is a block document, one typed in Ship's box is marker text.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
   const body = file.slots.body
   // A deleted entry's card says so and offers Restore; its old text is not drawn under it as if it stood.
   if (file.kind !== KIND_NAMED_FILE || !file.slots.word || file.deleted || file.unreachable || !body?.value) return null
