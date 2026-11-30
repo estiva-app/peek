@@ -49,7 +49,94 @@ export interface CatchUpFromCopyOptions {
   /** Whether the relay speaks NIP-77; the relay's NIP-11 by default. */
   speaksNip77?(): boolean | Promise<boolean>
   smallestHeld?: number
+  /**
+   * When a question last had a whole answer, in seconds, if this is the first time this page load asks it: it is then
+   * asked only for what is newer, and compared in full afterwards through `later` (THE-22).
+   */
+  quickSince?(filter: Record<string, unknown>): number | undefined
+  /** The questions answered quickly, to compare in full in the background. */
+  later?(filters: Record<string, unknown>[]): void
+  /** Whose reads these are: a question holding a team's events is asked quickly only while its roster names them. */
+  member?: string
 }
+
+/*
+  A reopen asks first what is new, and compares in full after (THE-22): about 40 comparisons of different shapes, one
+  frame each, kept the relay busy for two rounds of the allowance. The relay refuses any event more than 900 s from its
+  clock, and one in a team more than 960 s in the past, so "newer than the last whole answer, less this" misses no new
+  event; the margin also covers this device's clock being off by minutes. What it cannot see is what went away: a
+  deleted event, which the comparison after drops, and a team the person left, whose rosters are always compared first.
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reopen-asks-what-is-new-first-and-compares-in-full-after.md
+*/
+export const QUICK_MARGIN_SECS = 1_800
+/** Who is in which team: always compared in full, so a person removed from a team stops seeing it at once. */
+export const MEMBERSHIP_KINDS = new Set([9000, 9001, 9007, 9021, 9022, 13534, 30890, 39000, 39001, 39002])
+/** The most events the relay answers a filter with no `limit`: an answer this long may be cut. */
+const RELAY_HISTORY_CAP = 500
+
+/*
+  A relay leaves out what a person may no longer read: a quick ask for a team they were removed from answers nothing
+  new, and the copy would go on showing what it holds. So before a question holding a team's events is answered quickly,
+  that team's roster is compared in full, once a page load, and the question is asked quickly only while the roster
+  still names the person. Every other question waits for its comparison, as before.
+*/
+const KIND_ROSTER = 39002
+const rosterChecks = new Map<string, Promise<boolean>>()
+
+async function stillMember(
+  copy: EventSnapshot,
+  teams: string[],
+  member: string,
+  options: CatchUpFromCopyOptions,
+): Promise<Set<string>> {
+  const keyOf = (team: string) => `${options.relayUrl} ${member} ${team}`
+  const unchecked = teams.filter((team) => !rosterChecks.has(keyOf(team)))
+  if (unchecked.length) {
+    const rosters = [{ kinds: [KIND_ROSTER], '#d': unchecked }]
+    const compared = (async () => {
+      let answer = await catchUpInFull(copy, rosters, options)
+      if (!answer) {
+        answer = await options.ask(rosters)
+        if (answer.ok) options.keep(rosters, answer.events)
+      }
+      return answer
+    })()
+    for (const team of unchecked)
+      rosterChecks.set(
+        keyOf(team),
+        compared.then(
+          (answer) =>
+            answer.ok &&
+            answer.events
+              .filter((event) => event.kind === KIND_ROSTER && event.tags.some((tag) => tag[0] === 'd' && tag[1] === team))
+              .sort(byRelayOrder)
+              .slice(0, 1)
+              .some((roster) => roster.tags.some((tag) => tag[0] === 'p' && tag[1] === member)),
+          () => false,
+        ),
+      )
+  }
+  const named = await Promise.all(teams.map(async (team) => [team, await rosterChecks.get(keyOf(team))!] as const))
+  return new Set(named.filter(([, yes]) => yes).map(([team]) => team))
+}
+
+/** The teams a question's answer belongs to: those it names, and those of the events the copy holds for it. */
+function teamsOf(filter: Record<string, unknown>, held: SignedEvent[]): string[] {
+  const teams = new Set<string>(Array.isArray(filter['#h']) ? (filter['#h'] as string[]) : [])
+  for (const event of held) for (const tag of event.tags) if (tag[0] === 'h' && tag[1]) teams.add(tag[1])
+  return [...teams]
+}
+
+export function quickable(filter: Record<string, unknown>): boolean {
+  if (QUERY_ONLY.some((key) => key in filter) || isList(filter) || 'ids' in filter) return false
+  const kinds = filter.kinds
+  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.some((kind) => MEMBERSHIP_KINDS.has(kind as number))) return false
+  // The relay's floor covers events in a team; another event counts only as its author's newest version (record).
+  return Array.isArray(filter['#h']) || kinds.every((kind) => replaceableByAuthor(kind as number))
+}
+
+/** A kind only its author can replace, where the newest version is what counts (NIP-01: 0, 3, 10000–19999, 30000–39999). */
+const replaceableByAuthor = (kind: number) => kind === 0 || kind === 3 || (kind >= 10_000 && kind < 20_000) || (kind >= 30_000 && kind < 40_000)
 
 /** One read through {@link catchUpFromCopy}, for `window.__catchUps()`: what it caught up, and what it asked plainly. */
 export interface CatchUpRecord {
@@ -258,6 +345,58 @@ export async function catchUpFromCopy(
   filters: Record<string, unknown>[],
   options: CatchUpFromCopyOptions,
 ): Promise<Answer | null> {
+  if (!options.quickSince) return catchUpInFull(copy, filters, options)
+  const full: CatchUpFromCopyOptions = { ...options, quickSince: undefined, later: undefined }
+  const quick: { filter: Record<string, unknown>; asking: Record<string, unknown> }[] = []
+  const rest: Record<string, unknown>[] = []
+  const candidates: { filter: Record<string, unknown>; at: number; teams: string[] }[] = []
+  for (const filter of filters) {
+    // Only a question this copy answered before: a copy emptied or rebuilt since holds none of what came before.
+    const held = quickable(filter) && copy.answer([filter as SnapshotFilter]) !== null ? heldFor(copy, filter) : null
+    const at = held && options.member ? options.quickSince(filter) : undefined
+    if (at === undefined) rest.push(filter)
+    else candidates.push({ filter, at, teams: teamsOf(filter, held!) })
+  }
+  const teams = [...new Set(candidates.flatMap((item) => item.teams))]
+  const members = teams.length ? await stillMember(copy, teams, options.member!, full) : new Set<string>()
+  for (const { filter, at, teams: its } of candidates) {
+    if (!its.every((team) => members.has(team))) rest.push(filter)
+    else quick.push({ filter, asking: { ...filter, since: Math.max(typeof filter.since === 'number' ? filter.since : 0, at - QUICK_MARGIN_SECS) } })
+  }
+  if (quick.length === 0) return catchUpInFull(copy, filters, full)
+  const answer = await options.ask(quick.map((item) => item.asking))
+  if (!answer.ok) return catchUpInFull(copy, filters, full)
+  const out: SignedEvent[] = []
+  const answered: Record<string, unknown>[] = []
+  for (const { filter, asking } of quick) {
+    const fetched = answer.events.filter((event) => matchesSnapshotFilter(asking as SnapshotFilter, event))
+    // As long as the answer may be (its `limit`, or the relay's whole history window): more may have arrived than it
+    // sent, and what it left out would be a hole between the copy and the newest, so it is compared now.
+    if (fetched.length >= (typeof filter.limit === 'number' ? filter.limit : RELAY_HISTORY_CAP)) {
+      rest.push(filter)
+      continue
+    }
+    // Taken in as a catch-up of the whole question would be, but for what went away, which the comparison after finds.
+    copy.caughtUp(filter as SnapshotFilter, withoutLimit(filter), fetched, [])
+    const held = (heldFor(copy, filter) ?? []).sort(byRelayOrder)
+    out.push(...(typeof filter.limit === 'number' ? held.slice(0, filter.limit) : held))
+    answered.push(filter)
+  }
+  if (answered.length) options.later?.(answered)
+  if (rest.length) {
+    let others = await catchUpInFull(copy, rest, full)
+    if (!others) {
+      others = await options.ask(rest)
+      if (others.ok) options.keep(rest, others.events)
+    }
+    if (!others.ok) return others
+    out.push(...others.events)
+  }
+  const seen = new Set<string>()
+  return { ok: true, events: out.filter((event) => !seen.has(event.id) && (seen.add(event.id), true)).sort(byRelayOrder) }
+}
+
+async function catchUpInFull(copy: EventSnapshot, filters: Record<string, unknown>[], options: CatchUpFromCopyOptions): Promise<Answer | null> {
   const smallest = options.smallestHeld ?? CATCH_UP_SMALLEST_HELD
   const singles: SnapshotFilter[] = []
   const plain: Record<string, unknown>[] = []
