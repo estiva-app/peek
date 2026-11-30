@@ -162,10 +162,17 @@ describe('a bare file opens beside the Folder it lives in', () => {
     `/o/<naddr>` before the manifests are read. Before, Peek said it could not
     open a link it had written itself.
   */
-  it('a named file, which Peek does not draw, is still nothing Peek can open', async () => {
-    queryRelay.mockClear()
-    expect(await resolve(`30852:${AUTHOR}:${FILE_D}`)).toBeNull()
-    expect(queryRelay).not.toHaveBeenCalled()
+  /*
+    THEJ-1 (Miky, 30 November): every app shows a highlight, as it shows a conversation, so a Journal entry's link
+    opens here — the Desk's Open on a mention under one goes through this. Any other named type is still not Peek's.
+  */
+  it('a Journal entry opens in Peek; another named type is still nothing Peek can open', async () => {
+    const address = `30852:${AUTHOR}:${FILE_D}`
+    const named = (k: string) => ({ ...bareFile([['d', FILE_D], ['k', k], ['h', FOLDER]]), kind: 30852 })
+    queryRelay.mockResolvedValueOnce({ ok: true, events: [named('osnova.highlight')] })
+    expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toEqual({ folder: FOLDER, file: address })
+    queryRelay.mockResolvedValueOnce({ ok: true, events: [named('acme.invoice')] })
+    expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toBeNull()
   })
 
   it.each([30842, 30850, 30851])('a file of kind %i opens too, fetched by its own kind', async (kind) => {

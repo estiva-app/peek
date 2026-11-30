@@ -94,8 +94,10 @@ vi.mock('@/api/internal/membership', () => ({
     }
   },
 }))
+/** Files that are Journal entries: a highlight whose word interop reads as its noun (THEJ-1). */
+let decisions = new Set<string>()
 const fileObject = (address: string) => ({
-  kind: 30840,
+  ...(decisions.has(address) ? { kind: 30852, noun: 'decision' } : { kind: 30840 }),
   slots: { title: { value: `Title of ${address.slice(-1)}` } },
   comments: [{ id: `c-${address}`, author: 'someone', body: `comment on ${address.slice(-1)}`, createdAt: 1_787_000_000 }],
 })
@@ -158,6 +160,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   refuseReads = false
   archivedFiles = new Set()
+  decisions = new Set()
   archivedAbove = new Map()
   dmStream = [dmMessage()]
   openWorkFileAddresses = new Set()
@@ -225,6 +228,16 @@ describe('followed files (FOL-34)', () => {
     await waitFor(() => expect(fileRows(result.current.items)).toEqual([A, B].sort()))
     const marked = Object.fromEntries(result.current.items.flatMap((i) => (i.kind === 'file' ? [[i.address, i.archived === true]] : [])))
     expect(marked).toEqual({ [A]: true, [B]: false })
+  })
+
+  it('a mention under a Journal entry names its row by the entry’s word and title; a topic’s row stays its title (THEJ-1)', async () => {
+    followsState = 'present'
+    followed = new Set([A, B])
+    decisions = new Set([A])
+    const { result } = await setup()
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([A, B].sort()))
+    const names = Object.fromEntries(result.current.items.flatMap((i) => (i.kind === 'file' ? [[i.address, i.title]] : [])))
+    expect(names).toEqual({ [A]: `Decision: Title of ${A.slice(-1)}`, [B]: `Title of ${B.slice(-1)}` })
   })
 
   it('a file whose project someone archived stays while unread, marked archived too (PEE-68)', async () => {

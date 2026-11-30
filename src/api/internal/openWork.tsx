@@ -59,6 +59,7 @@ import { useOpenWorkSync } from '@/nostr/useOpenWorkSync'
 import { openWorkKey, type OpenWorkRef } from '@/nostr/openWork'
 import type { OpenWorkItem } from '@/api/types'
 import { RELAY_URL } from '@/api/relayUrl'
+import { rowNameOf } from '@/lib/rowName'
 
 /** Overlay keys. The two prefixes cannot shadow each other. */
 const PERSON = 'dm:'
@@ -228,7 +229,7 @@ export function OpenWorkProvider({ children }: { children: ReactNode }) {
           id: `ow_file_${entry.address}`,
           kind: 'file',
           address: entry.address,
-          title: object.slots.title?.value ?? 'File',
+          title: rowNameOf(object),
           object,
         })
       } else if (entry.kind === 'dm') {

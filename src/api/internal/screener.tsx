@@ -56,6 +56,7 @@ import { useReadFrontier } from '@/nostr/useReadStateSync'
 import { PEEK_HORIZON_DAYS } from '@/nostr/readState'
 import { screenerKey, type InstantMap } from '@/nostr/screener'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
+import { rowNameOf } from '@/lib/rowName'
 import {
   dmPartnerFromScreenerRowId,
   dmPreviewMessages,
@@ -157,7 +158,7 @@ function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
                 ? {
                     address,
                     kind: object.kind,
-                    title: object.slots.title?.value ?? 'File',
+                    title: rowNameOf(object),
                     summary: object.slots.subtitle?.value,
                     archived: isArchived(object),
                     comments: object.comments,
@@ -188,7 +189,7 @@ function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
             const next = { ...prev }
             for (const address of found) {
               const object = objects[address]!
-              next[address] = { address, kind: object.kind, title: object.slots.title?.value ?? 'File', archived: isArchived(object), comments: object.comments }
+              next[address] = { address, kind: object.kind, title: rowNameOf(object), archived: isArchived(object), comments: object.comments }
             }
             return next
           }),

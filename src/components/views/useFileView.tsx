@@ -9,7 +9,7 @@ import { conversationPlaceholder, useFileConversationView, type ConversationPart
 import { FileActivityPanel } from '@/components/FileActivityPanel'
 import { OverviewPanel } from '@/components/OverviewPanel'
 import { TopicFiles } from '@/components/TopicFiles'
-import { KIND_BARE_FILE, isArchived } from '@estiva-app/interop'
+import { KIND_BARE_FILE, KIND_NAMED_FILE, isArchived } from '@estiva-app/interop'
 import {
   listedFile,
   mayChangeTopicIn,
@@ -205,7 +205,8 @@ export function useFileView({
     button opens it (`useSidePanel`, Katerina, 13 October).
   */
   const home = file ? referenceLink(file.naddr ?? file.address ?? file.ref, file) : null
-  const cardFile = file && home?.place === 'app' && (file.naddr ?? file.address) ? file : undefined
+  // A highlight opens here, yet its card is still how it is read: its summary, status and who decided (THEJ-1).
+  const cardFile = file && (home?.place === 'app' || file.kind === KIND_NAMED_FILE) && (file.naddr ?? file.address) ? file : undefined
   const canShow = !!cardFile || ownView
   /*
     A topic's files (TOP-3), above Activity: a topic keeps its own list, and

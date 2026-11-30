@@ -55,6 +55,8 @@ import {
   ARCHIVED_FIELD,
   SUMMARY_FIELD,
   KIND_BARE_FILE,
+  KIND_NAMED_FILE,
+  HIGHLIGHT_TYPE,
   KIND_CHANNEL_METADATA,
   linkReader,
   urlPatternsOf,
@@ -1659,8 +1661,8 @@ export async function listFoldersAsViewer(
  * names a file *inside* that Folder rather than the Folder itself: the page
  * lands on the Folder and opens that file's conversation beside it.
  */
-/** The file kinds `FilePage` draws, which a reference opens on: a topic, a page, a project and an issue. */
-const PEEK_DRAWS: readonly number[] = [KIND_BARE_FILE, 30842, 30850, 30851]
+/** The file kinds `FilePage` draws, which a reference opens on: a topic, a page, a project, an issue, and a highlight. */
+const PEEK_DRAWS: readonly number[] = [KIND_BARE_FILE, 30842, 30850, 30851, KIND_NAMED_FILE]
 
 export type ReferencePlace = {
   folder: string
@@ -1738,14 +1740,17 @@ export async function placeForReferenceAsViewer(
       Every file Peek draws, not only a bare one (LIN-3): a page, a project and
       an issue have their page in Peek too (`FilePage`, at their word's link),
       and before the manifests are read their link is `/o/<naddr>` (SPEC §7.7
-      rule 3). A named file (30852) Peek's file view does not draw, so it stays
-      "nothing Peek can open" rather than a page that cannot read it.
+      rule 3). Of the named files (30852), a highlight is drawn here as every
+      app draws it (THEJ-1); any other named type resolves to nothing, so its
+      page says Peek cannot open it.
+      why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
     */
     if (PEEK_DRAWS.includes(pointer.kind) && pointer.identifier) {
       const [file] = await viewerQuery(relayUrl, token)([
         { kinds: [pointer.kind], authors: [pointer.pubkey], '#d': [pointer.identifier], limit: 1 },
       ])
-      const folder = file ? folderOf(file) : null
+      const drawn = file && (file.kind !== KIND_NAMED_FILE || file.tags.some((t) => t[0] === 'k' && t[1] === HIGHLIGHT_TYPE))
+      const folder = drawn ? folderOf(file) : null
       return folder ? { folder, file: pointerToAddress(pointer) } : null
     }
     // Another app's addressable object is not ours to open, however

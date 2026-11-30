@@ -585,6 +585,39 @@ describe('FilePage opens a file by address, not against the listing', () => {
       expect(open.getAttribute('href')).toBe(ISSUE_URL)
     })
 
+    /*
+      A Journal entry (THEJ-1; Miky, 30 November: every app shows a highlight, as it shows a conversation, and a
+      mention under one opens it in Peek). Its word before its title, its status, and the project it is about as a
+      link into Ship — no "Open", since Peek is where it opens.
+    */
+    it('a Journal entry: its word and title, its status, and the project it is about as a link into Ship', () => {
+      const ENTRY_ADDRESS = `30852:${SHIP}:7ae17257-e8ce-47ce-a618-ef3dcd7471d1`
+      const PROJECT_URL = 'https://ship.estiva.app/project/the-journal-0ebd5fdd-c58a-416e-b8a7-cbdcec77b77f'
+      objects.byAddress[PROJECT_ADDRESS] = { ...project, noun: 'project', openUrl: PROJECT_URL, slots: { title: { value: 'The Journal' } } }
+      objects.byAddress[ENTRY_ADDRESS] = foreign({
+        ref: ENTRY_ADDRESS,
+        address: ENTRY_ADDRESS,
+        kind: 30852,
+        noun: 'decision',
+        appName: 'Peek',
+        openUrl: 'https://peek.estiva.app/o/naddr1entry',
+        about: PROJECT_ADDRESS,
+        slots: {
+          title: { value: 'Ship the Journal first' },
+          subtitle: { value: 'The Journal goes ahead of marking in Peek and Leaf.' },
+          status: { value: 'Accepted', stored: 'accepted' },
+        },
+      } as Partial<ForeignObject>)
+      mount(linkOf(ENTRY_ADDRESS))
+      expect(header().getByText('Decision: Ship the Journal first')).toBeInTheDocument()
+      expect(header().getByText('Accepted')).toBeInTheDocument()
+      expect(header().getByRole('link', { name: /The Journal/ }).getAttribute('href')).toBe(PROJECT_URL)
+      expect(header().queryByRole('link', { name: /^Open/ })).toBeNull()
+      // What was decided is read on its card, in the Overview, as another app's file is.
+      fireEvent.click(header().getByRole('button', { name: 'Show side panel' }))
+      expect(screen.getByText('The Journal goes ahead of marking in Peek and Leaf.')).toBeInTheDocument()
+    })
+
     it('a topic — Peek’s own file — is unchanged: no chip and no "Open"', () => {
       objects.byAddress[TOPIC_ADDRESS] = { ...topic, appName: 'Peek', noun: 'topic', openUrl: 'https://peek.estiva.app/o/naddr1x' }
       mount(linkOf(TOPIC_ADDRESS))
