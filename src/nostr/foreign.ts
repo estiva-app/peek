@@ -2195,6 +2195,7 @@ export async function applyActionAsViewer(
   */
   const folder = folderOf(root)
   if (!folder) return fail('That object has no team, so there is nowhere to write.')
+  const namedType = pointer.kind === KIND_NAMED_FILE ? root.tags.find((t) => t[0] === 'k')?.[1] : undefined
 
   // `@me` lets the UI offer "assign to me" without the caller composing a
   // pubkey. It resolves against the signed-in viewer, which is the only
@@ -2283,6 +2284,9 @@ export async function applyActionAsViewer(
     ...(args.note ? { note: args.note } : {}),
     pubkey: token.pubkey,
     ...listing,
+    // A named-type file's change says its type (SPEC §6.2, `K`), read off its first record's `k`: a highlight's
+    // Status and Decided by, answered where it opens (THE-26). interop refuses the change without it.
+    ...(namedType ? { type: namedType } : {}),
   }
 
   if (inOrderWrite && changedField && typeof value === 'string') {
