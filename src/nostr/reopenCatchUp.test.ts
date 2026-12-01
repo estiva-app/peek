@@ -122,6 +122,30 @@ describe('reopening Peek asks the relay only for what changed (THE-6)', () => {
     expect(answer.events[0].id).toBe(arrived.id)
   })
 
+  it('asks another company’s relay plainly on a reopen, though Peek’s own relay speaks NIP-77, and gets the whole room', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ supported_nips: [1, 11, 77] }))))
+    const OTHER = 'https://other-company-relay'
+    const room = [{ kinds: [9], '#h': [ROOM] }]
+    // Enough that a catch-up from the copy would be worth it on Peek's own relay.
+    const before = Array.from({ length: 30 }, (_, i) => message(i))
+    // The copy an earlier visit left of a shared team on the other relay.
+    const storage = memorySnapshotStorage()
+    const earlier = createEventSnapshot({ storage, scope: snapshotScope(OTHER, ME), version: DEVICE_COPY_VERSION })
+    await earlier.ready
+    earlier.absorb(room, before)
+    await earlier.flush()
+    resetDeviceCopyForTest(storage)
+    const arrived = message(99)
+    const { client, reqs, reconciled } = liveRelay([...before, arrived])
+    readOver(client)
+
+    const answer = await queryRelay(OTHER, room, 'token', ME)
+
+    expect(reconciled).toEqual([])
+    expect(reqs).toEqual([room])
+    expect(answer.events.map((e) => e.id).sort()).toEqual([...before, arrived].map((e) => e.id).sort())
+  })
+
   it('ends a silent relay when it catches up with nothing new, so the rail stops saying the relay is not answering', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ supported_nips: [1, 11, 77] }))))
     resetFreshnessForTests()

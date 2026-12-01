@@ -15,6 +15,7 @@ import {
   readFromCopy,
   resetDeviceCopyForTest,
 } from './deviceCopy'
+import { caughtUpAt } from './reopen'
 import { rememberRecent, resetRecentsForTests } from '@/lib/recents'
 import { readTopicOrder, resetTopicOrderForTest, writeTopicOrder } from '@/lib/topicOrder'
 
@@ -200,6 +201,28 @@ describe('the Topics column’s last order on the device (TOPI-10)', () => {
     // Theirs is kept from their own next read.
     writeTopicOrder(SOMEONE, new Map([[PRIVATE_TOPIC, 1_800_000_000]]))
     expect(readTopicOrder(SOMEONE).size).toBe(1)
+  })
+})
+
+describe('when each question last had a whole answer, on the device (THE-22)', () => {
+  // The questions name the teams and people this person reads: they go with the copy.
+  const TEAM_QUESTION = { kinds: [9, 1111], '#h': ['board-only'] }
+  /** A question answered whole, and the copy saved holding it: its time is kept on the device. */
+  const caughtUpAndSaved = (at: number) => {
+    caughtUpAt.noteCaughtUp(RELAY, ME, [TEAM_QUESTION], at, () => false)
+    caughtUpAt.caughtUpSaved(caughtUpAt.caughtUpNoted())
+  }
+  // Each test a new page load on a fresh device: an earlier test's sign-out stays with its own page.
+  beforeEach(() => caughtUpAt.reload({ device: true }))
+
+  it('signing out removes them, and a save still finishing in this tab cannot write them back', async () => {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    caughtUpAndSaved(1_800_000_000)
+    expect(kept.get('peek.caughtUpAt')).toContain('board-only')
+    await clearDeviceCopy()
+    expect(kept.has('peek.caughtUpAt')).toBe(false)
+    caughtUpAndSaved(1_800_000_100)
+    expect(kept.has('peek.caughtUpAt')).toBe(false)
   })
 })
 
