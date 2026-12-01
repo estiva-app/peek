@@ -25,9 +25,11 @@ vi.mock('@/nostr/readFrom', () => ({
   },
 }))
 vi.mock('@/nostr/mutes', () => ({ fetchMutes: async () => ({ state: 'present', keys: [] }) }))
-vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: 'c'.repeat(64) }) }))
+// Who is signed in in this tab: the viewer, unless a test signs someone else in.
+const viewer = vi.hoisted(() => ({ pubkey: 'c'.repeat(64) }))
+vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: viewer.pubkey }) }))
 vi.mock('@/lib/useRefreshTriggers', () => ({ useRefreshTriggers: () => {} }))
-vi.mock('@/auth/estivaId', () => ({ validToken: () => ({ pubkey: 'c'.repeat(64) }), storedToken: () => ({ pubkey: 'c'.repeat(64) }) }))
+vi.mock('@/auth/estivaId', () => ({ validToken: () => ({ pubkey: viewer.pubkey }), storedToken: () => ({ pubkey: viewer.pubkey }) }))
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test' }))
 // The workspace's profiles: undefined until they are read, then the agent whose verified tag names the viewer.
 const people = vi.hoisted(() => ({ value: undefined as { pubkey: string; name: string; bot?: true; owner?: string }[] | undefined }))
@@ -55,8 +57,21 @@ afterEach(() => {
   relay.asked = []
   relay.held = []
   people.value = undefined
+  viewer.pubkey = ME
   localStorage.clear()
 })
+
+/** A first open on this device: the profiles land after the first read and say which agents are the viewer's. */
+async function openOnceWith(profiles: NonNullable<typeof people.value>) {
+  const first = open()
+  await waitFor(() => expect(first.result.current.state).toBe('known'))
+  people.value = profiles
+  first.rerender()
+  await act(async () => {})
+  first.unmount()
+  relay.asked = []
+  people.value = undefined
+}
 
 describe('MembershipProvider — reopening Peek on a device that has seen the viewer’s agents (THEJ-2)', () => {
   it('asks for the agents’ files in the first read, and reads nothing more when the profiles land', async () => {
@@ -82,6 +97,31 @@ describe('MembershipProvider — reopening Peek on a device that has seen the vi
     expect(again.result.current.termsOf(ENTRY).member).toBe(true)
     await act(async () => {})
     expect(relay.asked).toHaveLength(1)
+  })
+
+  it('an agent that is no longer the viewer’s is not asked for on the next reopen', async () => {
+    relay.held = [comment]
+    await openOnceWith(mikysAgent)
+    // The agent's profile now names someone else as its owner.
+    await openOnceWith([{ ...mikysAgent[0], owner: QA2 }])
+
+    const { result } = open()
+    await waitFor(() => expect(result.current.state).toBe('known'))
+    expect(relay.asked).toHaveLength(1)
+    expect(asksForAgentFiles(relay.asked[0])).toBe(false)
+    expect(result.current.termsOf(ENTRY).member).toBe(false)
+  })
+
+  it('someone else signing in in the same tab is not given the previous person’s agents', async () => {
+    relay.held = [comment]
+    await openOnceWith(mikysAgent)
+    const { result, rerender } = open()
+    await waitFor(() => expect(result.current.mine).toEqual(new Set([AGENT])))
+
+    viewer.pubkey = QA2
+    rerender()
+    // What every judge is told is theirs: nothing of the previous person's.
+    expect(result.current.mine).toEqual(new Set())
   })
 
   it('a device that never saw the viewer’s agents asks without them, as before', async () => {
