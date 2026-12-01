@@ -9,6 +9,11 @@
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
  *   to measure at Miky's scale (ALO-17). `--reads`: each run also keeps every relay read (when, ms, bytes, filter).
  *   `--ship-query <q>`: every Ship leg opens with `?<q>`, such as `issueFields=on`, a tab's opt-in to a switch (ISS-4).
+ *   node scripts/app-speed.mjs --legs ship-topics-reopen,ship-projects-reopen,ship-issues-reopen,ship-project-reopen,ship-issue-reopen,ship-topic-reopen
+ *     --as miky --session <session.json> --runs 1 --pause 75 [--with-peek] --json <file>
+ *     ("Ship opens instantly": each Ship screen opened, then reopened in a new tab; the reopen's draw, when it stopped
+ *     changing, reads and MB both doors, what a copy would hold, and with --with-peek, Peek's Desk open beside it and
+ *     which app the relay refused. Its table again: node scripts/app-speed-reopen.mjs <file>.)
  *   node scripts/app-speed.mjs --together [--runs 5]   (APP-9: Leaf, Ship, Peek and the agent cold at the same moment)
  *   node scripts/app-speed.mjs --table /tmp/before.json
  *   node scripts/app-speed.mjs --compare /tmp/before.json /tmp/after.json
@@ -62,7 +67,7 @@ import { promisify } from 'node:util'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { reopenTable } from './app-speed-reopen.mjs'
+import { reopenTable, shipReopenTable } from './app-speed-reopen.mjs'
 
 const run = promisify(execFile)
 const args = process.argv.slice(2)
@@ -139,7 +144,8 @@ const SHIP_AWAIT = [
   ['^ship\\.', '^/projects$', ['Active', { re: '\\d+ / \\d+' }]],
   ['^ship\\.', '^/issue/', ["Ship's address for a file opens it only when one author holds its d", 'Who, when']],
   ['^ship\\.', '^/issues$', ['Assigned to me']],
-  ['^ship\\.', '^/topics$', ['Other topics', 'Archived']],
+  // Topics' tabs, drawn once its lists are read (ship#445 renamed "Other topics").
+  ['^ship\\.', '^/topics$', ['Other initiatives', 'Archived']],
   // A topic's page: its title, and a conversation in its column once that is read (TOPI-8).
   ['^ship\\.', '^/topic/', ['Conversation across apps', 'Other suggestions and requirements for conversations']],
 ]
@@ -230,6 +236,30 @@ const AWAY_NEXT = (() => {
   return ['--tab', '/version.json', '--wait', String(Math.round(Number(AWAY) * 60000))]
 })()
 
+/**
+ * A reopen of a Ship screen ("Ship opens instantly", milestone 1): open it, let it go quiet on both doors, then open
+ * it again in a new tab of the same browser with the first one closed, as Miky does. The report is the reopen's
+ * alone. `--with-peek`: Peek's Desk is opened in a second tab as the same person once Ship's first open is quiet, and
+ * stays open through the reopen; its refusals in that time are read from it afterwards (`peekRefusals`), so a run
+ * says which app the relay's quota refused.
+ */
+const SHIP_SCREENS = {
+  'ship-topics': () => ship('/topics'),
+  'ship-projects': () => ship('/projects'),
+  'ship-issues': () => ship('/issues'),
+  'ship-project': () => SHIP_PROJECT,
+  'ship-issue': () => SHIP_ISSUE,
+  'ship-topic': () => SHIP_TOPIC,
+}
+const WITH_PEEK = args.includes('--with-peek')
+const PEEK_REFUSALS = `JSON.stringify({ peekRefusals: __sp.refusals.map((r) => ({ ...r, wall: __sp.origin + r.at })) })`
+const shipReopen = (leg, path) => [
+  '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, '--wait', '5000',
+  ...(WITH_PEEK ? ['--also', 'https://peek.estiva.app/app/desk', ...settle(60000), ...wholeAll, '--switch', '-'] : []),
+  '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
+  ...(WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []),
+]
+
 const LEGS = {
   weekly: () => ['--base', 'https://leaf.estiva.app', '--url', WEEKLY.path, ...settle(150000), ...whole, ...report('weekly')],
   'weekly-from-peek': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${WEEKLY.address}`,
@@ -261,6 +291,7 @@ const LEGS = {
   'desk-reopen': () => ['--base', 'https://peek.estiva.app', '--url', '/app/desk', ...settle(60000), ...wholeAll,
     '--eval', FIRST_OPEN, '--wait', '5000', '--eval', COPY_COUNT, '--wait', '10000', '--eval', COPY_COUNT, ...SQUEEZE_NEXT, ...AWAY_NEXT, '--tab', '/app/desk', ...settle(60000), ...wholeAll, '--eval', COPY_COUNT,
     '--eval', CATCH_UPS, '--eval', COPY_DRAW, ...report('desk-reopen')],
+  ...Object.fromEntries(Object.entries(SHIP_SCREENS).map(([leg, path]) => [`${leg}-reopen`, () => shipReopen(leg, path)])),
   'peek-topic-all': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('All'), ...report('peek-topic-all')],
   'peek-topic-important': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('Important'), ...report('peek-topic-important')],
   ...Object.fromEntries(Object.keys(PAGES).map((leg) => [leg, () => ['--base', 'https://peek.estiva.app', '--url', PAGES[leg][0], ...settle(60000), ...whole, ...report(leg)]])),
@@ -292,8 +323,12 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined) {
   const firstOpen = first ? JSON.parse(first.result).firstOpen : undefined
   const drew = (out.steps ?? []).find((s) => typeof s.result === 'string' && s.result.startsWith('{"copyDraw"'))
   const copyDraw = drew ? JSON.parse(drew.result).copyDraw : undefined
+  // --with-peek: the Peek tab's refusals from the Ship reopen's start on.
+  const peek = (out.steps ?? []).find((s) => typeof s.result === 'string' && s.result.startsWith('{"peekRefusals"'))
+  const shipStart = step ? JSON.parse(step.result).origin : undefined
+  const peekRefusals = peek ? JSON.parse(peek.result).peekRefusals.filter((r) => shipStart === undefined || r.wall >= shipStart) : undefined
   return step
-    ? { ...JSON.parse(step.result), ...(copy.length ? { copy } : {}), ...(catchUps ? { catchUps } : {}), ...(firstOpen ? { firstOpen } : {}), ...(copyDraw ? { copyDraw } : {}), failure: failure || undefined }
+    ? { ...JSON.parse(step.result), ...(copy.length ? { copy } : {}), ...(catchUps ? { catchUps } : {}), ...(firstOpen ? { firstOpen } : {}), ...(copyDraw ? { copyDraw } : {}), ...(peekRefusals ? { peekRefusals } : {}), failure: failure || undefined }
     : { label: leg, failure: failure || died || 'no report' }
 }
 
@@ -482,7 +517,7 @@ if (args.includes('--compare')) {
   // Peek's Topics column (TOPI-7), cold: one of QA-1's topics, a row drawn once the column's reads land.
   if (legs.includes('topics')) awaitList.push(['^peek\\.', '^/app/topics/?$', [option('topics-await', TOPICS_AWAIT)]])
   // Peek's Desk (ACT-9), cold: its Open work heading; the whole load is the measure, the rows' dots read what it holds.
-  if (legs.some((l) => l.startsWith('desk'))) awaitList.push(['^peek\\.', '^/app/desk/?$', ['Open work']])
+  if (legs.some((l) => l.startsWith('desk')) || WITH_PEEK) awaitList.push(['^peek\\.', '^/app/desk/?$', ['Open work']])
   // Before Weekly Plans' Peek entry, whose path pattern would match this topic too.
   if (legs.some((l) => l.startsWith('peek-topic-'))) awaitList.unshift(['^peek\\.', QA_TOPIC.path, [QA_TOPIC.own]])
   // The title-dot pages (ACT-4), each by its own path, ahead of the patterns above that would match a topic's too.
@@ -490,7 +525,12 @@ if (args.includes('--compare')) {
   for (const leg of legs) if (PAGES[leg]) awaitList.unshift(['^peek\\.', `${escapeRe(PAGES[leg][0].split('?')[0].replace(/^\/(topic|document)\//, '/'))}/?$`, [PAGES[leg][1]]])
   const awaitFile = join(scratch, 'recorder.js')
   // desk-reopen's extra recording (every socket frame's moment, the page's changes) stays off for the other legs.
-  const watch = legs.includes('desk-reopen') ? 'window.__spWatch = true;\n' : ''
+  const watch = legs.some((l) => l.endsWith('-reopen')) ? 'window.__spWatch = true;\n' : ''
+  if (WITH_PEEK && !legs.every((l) => SHIP_SCREENS[l.replace(/-reopen$/, '')] && l.endsWith('-reopen'))) throw new Error('--with-peek measures the ship-*-reopen legs only')
+  // `--pause <s>`: a rest before each browser leg but the first, so one leg's reads do not spend the next one's quota
+  // (about 75 s as Miky).
+  const pause = Number(option('pause', '0')) * 1000
+  let legsRun = 0
   writeFileSync(awaitFile, `window.__spAwait = ${JSON.stringify(awaitList)};\n${watch}${readFileSync(RECORDER, 'utf8')}`)
   const keep = (n, reports) => {
     for (const r of reports) {
@@ -514,11 +554,15 @@ if (args.includes('--compare')) {
     for (const leg of legs) {
       const reports = []
       if (leg === 'agent') for (const [name, a] of AGENT_CALLS) reports.push(await agentCall(name, a))
-      else reports.push(await browserLeg(leg, awaitFile, AS, SESSION))
+      else {
+        if (pause && legsRun++) await new Promise((r) => setTimeout(r, pause))
+        reports.push(await browserLeg(leg, awaitFile, AS, SESSION))
+      }
       keep(n, reports)
     }
   }
   console.log(table(result))
   if (result.rows['desk-reopen']) console.log(`\nReopen of the Desk from the copy (${result.as}):\n${reopenTable(result.rows['desk-reopen'])}`)
+  if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(`\nReopen of Ship (${result.as}):\n${shipReopenTable(result)}`)
   console.error(`\nRaw runs: ${out}`)
 }
