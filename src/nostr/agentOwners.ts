@@ -43,8 +43,35 @@ export function rememberedOwnAgents(me: string | undefined): ReadonlySet<string>
   }
 }
 
+/** Set by sign-out: this tab writes none again, whatever profiles still arrive. */
+let signedOut = false
+
+/**
+ * Remove every person's remembered agents from this browser: it names who used Peek here, and what Peek
+ * kept goes at sign-out or when someone else signs in (record peek-keeps-a-plain-copy-on-the-device-until-sign-out).
+ * `signOut`: this tab writes none again.
+ */
+export function clearOwnAgents({ signOut = false }: { signOut?: boolean } = {}): void {
+  if (signOut) signedOut = true
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(OWN_AGENTS_KEY)) keys.push(key)
+    }
+    for (const key of keys) localStorage.removeItem(key)
+  } catch {
+    // Without storage nothing was kept.
+  }
+}
+
+/** A new page load, for tests: an earlier test's sign-out stays with its own page. */
+export function resetOwnAgentsForTest(): void {
+  signedOut = false
+}
+
 export function rememberOwnAgents(me: string | undefined, agents: ReadonlySet<string>): void {
-  if (!me) return
+  if (!me || signedOut) return
   try {
     if (agents.size === 0) localStorage.removeItem(OWN_AGENTS_KEY + me)
     else localStorage.setItem(OWN_AGENTS_KEY + me, JSON.stringify([...agents]))

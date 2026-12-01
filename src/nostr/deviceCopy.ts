@@ -46,6 +46,7 @@ import { cardShapes } from '@/lib/cardShapes'
 import { clearUnavailableCards } from '@/lib/unavailableCards'
 import { clearRecents } from '@/lib/recents'
 import { clearTopicOrder } from '@/lib/topicOrder'
+import { clearOwnAgents } from './agentOwners'
 
 /**
  * Bump when what Peek folds from the copy changes meaning: a copy written
@@ -122,6 +123,7 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
     cardShapes.clear()
     clearRecents()
     clearTopicOrder()
+    clearOwnAgents()
     caughtUpAt.clear()
     clearTimesCopy()
   }
@@ -293,6 +295,8 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   clearRecents()
   // The Topics column's last order says which topics you are in and when each was last active (TOPI-10).
   clearTopicOrder({ signOut: true })
+  // The person's own agents name who used Peek here (THEJ-2).
+  clearOwnAgents({ signOut: true })
   // When each question last had a whole answer names the teams and people it asked about (THE-22).
   caughtUpAt.clear({ signOut: true })
   // When each file last changed names the files and teams this person reads (THE-21).
