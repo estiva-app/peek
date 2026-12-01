@@ -128,6 +128,14 @@ const FILE_REFRESH_MS = 60_000
  */
 export const ARCHIVED_WITH = { archivedWith: true, withoutText: true }
 
+/*
+  A deleted file never screens, whatever is said on it; restored, its rows come
+  back (Miky, 1 Dec, SPD-8). Only the file's own delete counts: a delete touches
+  only the file. The copy draws none, since the list read leaves a deleted file
+  out, and the relay's answer read one back by its changes on some reopens only:
+  a row arriving 9–12 s in, the last change on Miky's Desk.
+*/
+
 function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
   const { resolveObjects } = useForeignObjects()
   /*
@@ -154,7 +162,7 @@ function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
             const next = { ...prev }
             for (const address of asked) {
               const object = objects[address]
-              next[address] = object
+              next[address] = object && !object.deleted
                 ? {
                     address,
                     kind: object.kind,
@@ -184,7 +192,7 @@ function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
       resolveObjects(asked, 'copy', ARCHIVED_WITH).then(
         (objects) =>
           setHeld((prev) => {
-            const found = asked.filter((address) => !(address in prev) && objects[address])
+            const found = asked.filter((address) => !(address in prev) && objects[address] && !objects[address].deleted)
             if (!found.length) return prev
             const next = { ...prev }
             for (const address of found) {
