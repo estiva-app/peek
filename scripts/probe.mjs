@@ -595,7 +595,9 @@ function peekSlotVersion() {
 function pinnedSlots(pubkey, base) {
   const hex = (label) => createHash('sha256').update(`probe-read-state:${label}:${pubkey}`).digest('hex')
   return {
-    origin: new URL(base).origin,
+    // Every app a tab may open, not only --base: a Peek tab beside Ship (app-speed --with-peek) would otherwise mint a
+    // fresh slot under the person's key each run.
+    origins: [new URL(base).origin, 'https://peek.estiva.app', 'https://ship.estiva.app'],
     slots: {
       'estiva-peek:read-state-slot': { slotId: hex('peek').slice(0, 32), clientId: `peek-${hex('peek-client').slice(0, 8)}` },
       'ship.readstate.slot': { slotId: hex('ship').slice(0, 32), clientId: `ship-${hex('ship-client').slice(0, 8)}` },
@@ -606,8 +608,8 @@ function pinnedSlots(pubkey, base) {
 }
 
 /** Runs in the page, before the app: plant the slots unless the app already holds one, each with what it needs beside it. */
-function pinReadStateSlot({ origin, slots, beside }) {
-  if (location.origin !== origin) return
+function pinReadStateSlot({ origins, slots, beside }) {
+  if (!origins.includes(location.origin)) return
   for (const [key, identity] of Object.entries(slots)) {
     if (localStorage.getItem(key)) continue
     localStorage.setItem(key, JSON.stringify(identity))
