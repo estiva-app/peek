@@ -16,6 +16,7 @@ import {
   resetDeviceCopyForTest,
 } from './deviceCopy'
 import { caughtUpAt } from './reopen'
+import { rememberedOwnAgents, rememberOwnAgents, resetOwnAgentsForTest } from './agentOwners'
 import { rememberRecent, resetRecentsForTests } from '@/lib/recents'
 import { readTopicOrder, resetTopicOrderForTest, writeTopicOrder } from '@/lib/topicOrder'
 
@@ -201,6 +202,33 @@ describe('the Topics column’s last order on the device (TOPI-10)', () => {
     // Theirs is kept from their own next read.
     writeTopicOrder(SOMEONE, new Map([[PRIVATE_TOPIC, 1_800_000_000]]))
     expect(readTopicOrder(SOMEONE).size).toBe(1)
+  })
+})
+
+describe('the person’s own agents, remembered on the device (THEJ-2)', () => {
+  // They name who used Peek on this browser: they go with the copy.
+  const AGENT = 'c'.repeat(64)
+  beforeEach(() => resetOwnAgentsForTest())
+
+  it('signing out removes them, and profiles still arriving in this tab cannot write them back', async () => {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    rememberOwnAgents(ME, new Set([AGENT]))
+    expect(rememberedOwnAgents(ME)).toEqual(new Set([AGENT]))
+    await clearDeviceCopy()
+    expect([...kept.keys()].filter((k) => k.includes(ME))).toEqual([])
+    rememberOwnAgents(ME, new Set([AGENT]))
+    expect(rememberedOwnAgents(ME).size).toBe(0)
+  })
+
+  it('somebody else signing in does not find the previous person’s agents', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    expect(await readFromCopy(RELAY, [filter], ME)).toBeNull()
+    rememberOwnAgents(ME, new Set([AGENT]))
+
+    resetDeviceCopyForTest(storage) // a new page, signed in as somebody else
+    await readFromCopy(RELAY, [filter], SOMEONE)
+    expect([...kept.keys()].filter((k) => k.includes(ME))).toEqual([])
   })
 })
 
