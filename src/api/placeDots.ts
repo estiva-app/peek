@@ -53,7 +53,7 @@ export function topicFollowingOf(args: { address: string; folder: string; me: st
   })
 }
 
-type PlaceJudgeArgs = { context: string; me: string; following: Following; muted: boolean; merged: Readonly<Record<string, number>>; floor: number; isMentioned: (id: string) => boolean }
+type PlaceJudgeArgs = { context: string; me: string; mine?: ReadonlySet<string>; following: Following; muted: boolean; merged: Readonly<Record<string, number>>; floor: number; isMentioned: (id: string) => boolean }
 
 /** Whether the place's stream has something new for `me` at the level they follow it at. */
 export function placeHasUnread(messages: readonly StreamMessage[], judge: PlaceJudgeArgs): boolean {
@@ -66,7 +66,7 @@ export function placeHasUnread(messages: readonly StreamMessage[], judge: PlaceJ
  */
 export function placeNews(messages: readonly StreamMessage[], judge: PlaceJudgeArgs): RowNewsItem[] {
   const asPlace = asRuleMessages(messages, judge.me, judge.isMentioned)
-  const unread = unreadOnPlace(asPlace, judge.merged, { stream: judge.context, me: judge.me, following: judge.following, muted: judge.muted, floor: judge.floor })
+  const unread = unreadOnPlace(asPlace, judge.merged, { stream: judge.context, me: judge.me, mine: judge.mine, following: judge.following, muted: judge.muted, floor: judge.floor })
   const rootById = new Map(messages.map((m) => [m.id, m.root]))
   return explainUnread(asPlace, unread, judge.me, (m) => ({ root: rootById.get(m.id) ?? m.id }))
 }
@@ -127,7 +127,8 @@ export function listedHaveUnread(news: ListedNews, judge: ListedJudgeArgs): bool
   return news.some(({ file, events, under }) => unreadOnListed(file, events, under, judge).length > 0)
 }
 
-export type ListedJudgeArgs = { me: string; following: Following; muted: boolean; merged: Readonly<Record<string, number>>; floor: number }
+/** `mine`: the viewer's own agents, whose messages light nothing for them (PEE-79, `useMembership().mine`). */
+export type ListedJudgeArgs = { me: string; mine?: ReadonlySet<string>; following: Following; muted: boolean; merged: Readonly<Record<string, number>>; floor: number }
 
 /**
  * How a topic or a space is judged for `me` (ACT-4): its own stream by the place rule, and each file it lists in that
@@ -166,7 +167,7 @@ export function listedReadsOf({ held, judge }: ListedFill): { file: string; sinc
 function unreadOnListed(file: string, events: readonly SignedEvent[], under: boolean | undefined, judge: ListedJudgeArgs): SignedEvent[] {
   const stream = fileContext(file)
   if (!stream || events.length === 0) return []
-  const place = { stream, me: judge.me, following: judge.following, muted: judge.muted, floor: judge.floor, ...(under ? { under } : {}) }
+  const place = { stream, me: judge.me, mine: judge.mine, following: judge.following, muted: judge.muted, floor: judge.floor, ...(under ? { under } : {}) }
   return unreadOnListedFile(events, judge.merged, place)
 }
 

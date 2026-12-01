@@ -13,6 +13,9 @@ vi.mock('@/nostr/useMembershipSync', () => ({ useMembershipSync: () => sync.valu
 const ME = 'c'.repeat(64)
 vi.mock('@/auth/estivaId', () => ({ validToken: () => ({ pubkey: ME }), storedToken: () => ({ pubkey: ME }) }))
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test' }))
+// The workspace's profiles, as `namedProfilesOf` reads them: `owner` is set only when the agent's tag verified.
+const people = vi.hoisted(() => ({ value: [] as { pubkey: string; name: string; bot?: true; owner?: string }[] }))
+vi.mock('@/api/people', () => ({ useWorkspaceProfiles: () => people.value }))
 
 import { MembershipProvider, useMembership } from './membership'
 
@@ -36,6 +39,20 @@ const seam = (over: Record<string, unknown> = {}) => {
 }
 
 describe('useMembership — what a judge is told', () => {
+  it('names the viewer’s own agents for every judge, and never a colleague’s (PEE-79)', () => {
+    const MY_AGENT = 'a'.repeat(64)
+    const THEIR_AGENT = 'b'.repeat(64)
+    people.value = [
+      { pubkey: MY_AGENT, name: 'Claude (steered by me)', bot: true, owner: ME },
+      { pubkey: THEIR_AGENT, name: 'Claude (steered by them)', bot: true, owner: 'd'.repeat(64) },
+    ]
+    try {
+      expect(seam().mine).toEqual(new Set([MY_AGENT]))
+    } finally {
+      people.value = []
+    }
+  })
+
   it('a file folded as a member is one, since when it joined', () => {
     const m = seam({ files: new Map([[THEIRS, { member: true, since: 7 }]]) })
     expect(m.termsOf(THEIRS)).toEqual({ member: true, since: 7, muted: false })

@@ -28,9 +28,10 @@
  * value — `unknown`, nobody a member, controls that do nothing — rather than a
  * throw, so the rows can be drawn on their own.
  */
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react'
-import { membershipJudges, streamTermsOf, type StreamTerms } from '@estiva-app/conversation'
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react'
+import { membershipJudges, ownAgentsOf, streamTermsOf, type StreamTerms } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
+import { useWorkspaceProfiles } from '@/api/people'
 import { heldToken } from '@/auth/heldSession'
 import { type MembershipState, useMembershipSync } from '@/nostr/useMembershipSync'
 import { RELAY_URL } from '@/api/relayUrl'
@@ -39,6 +40,13 @@ export interface MembershipSeam {
   state: MembershipState
   /** The viewer's pubkey, or undefined with no live token. */
   me: string | undefined
+  /**
+   * The viewer's own agents, by the verified owner tag on each agent's profile:
+   * their messages count as the viewer's own, so they light no dot and no
+   * Screener row for the viewer (PEE-79). Every unread judge takes it as `mine`.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-profile-says-whose-it-is.md
+   */
+  mine: ReadonlySet<string>
   /** Whether the viewer is a member of a file. For a control; a gate reads `termsOf`. */
   isMember: (key: string) => boolean
   /**
@@ -77,6 +85,7 @@ const NO_CHANGES: readonly SignedEvent[] = []
 const INERT: MembershipSeam = {
   state: 'unknown',
   me: undefined,
+  mine: new Set(),
   isMember: () => false,
   judges: () => false,
   termsOf: () => NOT_A_MEMBER,
@@ -110,6 +119,14 @@ export function MembershipProvider({ children }: { children: ReactNode }) {
   // with Convex unreachable.
   const sync = useMembershipSync(RELAY_URL)
   const me = viewerPubkey()
+  const profiles = useWorkspaceProfiles()
+  // The same set while its keys are the same: the profiles are re-read on every focus, and a new set would re-judge every dot.
+  const held = useRef<ReadonlySet<string>>(INERT.mine)
+  const mine = useMemo(() => {
+    const next = ownAgentsOf(profiles ?? [], me)
+    if (next.size !== held.current.size || [...next].some((k) => !held.current.has(k))) held.current = next
+    return held.current
+  }, [profiles, me])
 
   // The rule is `@estiva-app/conversation`'s, so Ship's Topics judges a topic as Peek does (SHIPS-2).
   const read = useMemo(() => ({ files: sync.files, floor: sync.floor }), [sync.files, sync.floor])
@@ -130,6 +147,7 @@ export function MembershipProvider({ children }: { children: ReactNode }) {
     () => ({
       state: sync.state,
       me,
+      mine,
       isMember: (key) => termsOf(key).member,
       judges,
       termsOf,
@@ -142,7 +160,7 @@ export function MembershipProvider({ children }: { children: ReactNode }) {
       setMember: sync.setMember,
       refresh: sync.refresh,
     }),
-    [sync.state, sync.setMember, sync.refresh, sync.changes, sync.named, sync.floor, me, termsOf, judges, isMentioned, isUrgent, memberFiles],
+    [sync.state, sync.setMember, sync.refresh, sync.changes, sync.named, sync.floor, me, mine, termsOf, judges, isMentioned, isUrgent, memberFiles],
   )
   return <MembershipContext.Provider value={value}>{children}</MembershipContext.Provider>
 }

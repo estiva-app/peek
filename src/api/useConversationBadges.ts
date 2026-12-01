@@ -369,13 +369,15 @@ export function useConversationBadges(
         if (!teamsKnown) continue
         const following = followingOfTopic(file.address, file.folder, me)
         const muted = membership.termsOf(file.address).muted
-        judges[ref] = { place: { stream: context, me, following, muted, floor }, listed: { me, following, muted, floor } }
+        const mine = membership.mine
+        judges[ref] = { place: { stream: context, me, mine, following, muted, floor }, listed: { me, mine, following, muted, floor } }
         // The lines of the row's card are the dot's own unread messages (ACT-3): lit exactly when there are some.
         const lines = placeNews(
           messages.filter((m) => m.root === m.id || m.at >= THREAD_RULE_FROM),
           {
             context,
             me,
+            mine,
             following,
             muted,
             merged: frontier.merged,
@@ -401,7 +403,7 @@ export function useConversationBadges(
       // stays dark (CON-34's Done-when: lit rows the same before and after).
       const judged = messages.filter((m) => m.root === m.id || m.at >= THREAD_RULE_FROM)
       const streamTerms = membership.termsOf(context)
-      const at = { merged: frontier.merged, me, nowSeconds, horizonSeconds: PEEK_HORIZON_DAYS * 24 * 60 * 60 }
+      const at = { merged: frontier.merged, me, mine: membership.mine, nowSeconds, horizonSeconds: PEEK_HORIZON_DAYS * 24 * 60 * 60 }
       const lit = streamHasUnread(judged, context, streamTerms, at, membership.isMentioned)
       if (lit) blue.add(ref)
       unread[ref] = lit || reactions.length > 0
@@ -423,7 +425,7 @@ export function useConversationBadges(
         const held = file.address ? listed.get(file.address) : undefined
         if (!held?.length || !file.folder) continue
         const address = file.address!
-        const judge = { me, following: followingOfTopic(address, file.folder, me), muted: membership.termsOf(address).muted, merged: frontier.merged, floor }
+        const judge = { me, mine: membership.mine, following: followingOfTopic(address, file.folder, me), muted: membership.termsOf(address).muted, merged: frontier.merged, floor }
         const lines = listedNews(held, judge)
         // A reaction to your message on a file the topic lists, or one a level under, at either level (ACT-7): the
         // same files the listed rule walks, each its own conversation.

@@ -91,15 +91,20 @@ vi.mock('@/api/internal/membership', () => ({
       termsOf: () => ({ member: true, muted: false }),
       isMentioned: () => false,
       isUrgent: () => false,
+      mine,
     }
   },
 }))
 /** Files that are Journal entries: a highlight whose word interop reads as its noun (THEJ-1). */
 let decisions = new Set<string>()
+/** The viewer's own agents (`useMembership().mine`, PEE-79). */
+let mine: ReadonlySet<string> = new Set()
+/** Who wrote each file's comment; 'someone' when not named. */
+let commentAuthors = new Map<string, string>()
 const fileObject = (address: string) => ({
   ...(decisions.has(address) ? { kind: 30852, noun: 'decision' } : { kind: 30840 }),
   slots: { title: { value: `Title of ${address.slice(-1)}` } },
-  comments: [{ id: `c-${address}`, author: 'someone', body: `comment on ${address.slice(-1)}`, createdAt: 1_787_000_000 }],
+  comments: [{ id: `c-${address}`, author: commentAuthors.get(address) ?? 'someone', body: `comment on ${address.slice(-1)}`, createdAt: 1_787_000_000 }],
 })
 let refuseReads = false
 let archivedFiles = new Set<string>()
@@ -161,6 +166,8 @@ beforeEach(() => {
   refuseReads = false
   archivedFiles = new Set()
   decisions = new Set()
+  mine = new Set()
+  commentAuthors = new Map()
   archivedAbove = new Map()
   dmStream = [dmMessage()]
   openWorkFileAddresses = new Set()
@@ -249,6 +256,16 @@ describe('followed files (FOL-34)', () => {
     await waitFor(() => expect(fileRows(result.current.items)).toEqual([A, B].sort()))
     const marked = Object.fromEntries(result.current.items.flatMap((i) => (i.kind === 'file' ? [[i.address, i.archived === true]] : [])))
     expect(marked).toEqual({ [A]: true, [B]: false })
+  })
+
+  it('a comment by your own agent makes no row for you, a teammate’s does, and your DM with your own agent still does (PEE-79)', async () => {
+    followsState = 'present'
+    followed = new Set([A, B])
+    commentAuthors = new Map([[A, 'my-agent']])
+    mine = new Set(['my-agent', GREG])
+    const { result } = await setup()
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([B]))
+    expect(result.current.items.map((i) => i.kind).sort()).toEqual(['dm', 'file'])
   })
 
   it('folds the DM half beside the file rows, newest first, from the DM channels', async () => {

@@ -3,6 +3,7 @@ import { REPLY_FLOOR_CONTEXT, URGENT_TAG, channelContext, fileContext, threadCon
 import { isUrgentFor } from '@/nostr/channelStreams'
 import { PEEK_HORIZON_DAYS } from '@/nostr/readState'
 import { useReadFrontier } from '@/nostr/useReadStateSync'
+import { useMembership } from '@/api/internal/membership'
 import { fileHasUnread, replyOnlyThread } from './fileUnread'
 
 const HORIZON_SECONDS = PEEK_HORIZON_DAYS * 24 * 60 * 60
@@ -28,6 +29,7 @@ const contextOf = (stream: ReplyStream) => (stream.kind === 'file' ? fileContext
  */
 function useStreamJudge(stream: ReplyStream | null, me: string | null, streamOfRoot?: StreamOfRoot): ((root: string) => Judge) | undefined {
   const frontier = useReadFrontier()
+  const { mine } = useMembership()
   // The clock places only the 90-day absent-marker horizon, so the mount's is
   // close enough — and a render must not consult `Date.now()`.
   const [nowSeconds] = useState(() => Math.floor(Date.now() / 1000))
@@ -39,6 +41,7 @@ function useStreamJudge(stream: ReplyStream | null, me: string | null, streamOfR
       thread: (root: string) => frontier.marker(threadContext(root)),
       floor: frontier.marker(REPLY_FLOOR_CONTEXT),
       me: me ?? undefined,
+      mine,
       nowSeconds,
       horizonSeconds: HORIZON_SECONDS,
     })
@@ -54,7 +57,7 @@ function useStreamJudge(stream: ReplyStream | null, me: string | null, streamOfR
       if (!judge) byContext.set(at, (judge = judgeAt(at)))
       return judge
     }
-  }, [context, me, frontier, nowSeconds, streamOfRoot])
+  }, [context, me, mine, frontier, nowSeconds, streamOfRoot])
 }
 
 const asReplies = (root: string, list: readonly Message[]) => list.map((reply) => ({ id: reply.id, root, by: reply.author, at: reply.createdAt }))

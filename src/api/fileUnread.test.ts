@@ -44,6 +44,12 @@ describe("fileHasUnread — a file's own marker decides", () => {
     expect(fileHasUnread([root(ROOT, 500), reply('r', 2000, ROOT, ME)], frontier({ file: 1000 }))).toBe(false)
   })
 
+  it('never counts your own agent’s message as new to you, and does for anyone else (PEE-79)', () => {
+    const byMyAgent = [root(ROOT, 2000, 'my-agent')]
+    expect(fileHasUnread(byMyAgent, { ...frontier({ file: 1000 }), mine: new Set(['my-agent']) })).toBe(false)
+    expect(fileHasUnread(byMyAgent, frontier({ file: 1000 }))).toBe(true)
+  })
+
   it('is quiet with nothing in the conversation', () => {
     expect(fileHasUnread([], frontier({ file: 1000 }))).toBe(false)
     expect(fileHasUnread([], frontier())).toBe(false)
