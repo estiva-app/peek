@@ -15,7 +15,7 @@ import {
   readFromCopy,
   resetDeviceCopyForTest,
 } from './deviceCopy'
-import { caughtUpAt } from './reopen'
+import { caughtUpAt, timesCopy } from './reopen'
 import { rememberedOwnAgents, rememberOwnAgents, resetOwnAgentsForTest } from './agentOwners'
 import { rememberRecent, resetRecentsForTests } from '@/lib/recents'
 import { readTopicOrder, resetTopicOrderForTest, writeTopicOrder } from '@/lib/topicOrder'
@@ -251,6 +251,29 @@ describe('when each question last had a whole answer, on the device (THE-22)', (
     expect(kept.has('peek.caughtUpAt')).toBe(false)
     caughtUpAndSaved(1_800_000_100)
     expect(kept.has('peek.caughtUpAt')).toBe(false)
+  })
+})
+
+describe('when each file last changed, on the device (THE-21, SPD-3)', () => {
+  // The rows name the files and teams this person reads: they go with the copy.
+  const TIMES = { fields: 'times', kinds: [30851], '#a': [`30850:${ME}:plan`] }
+  const ROW = { a: `30851:${ME}:board-only-issue`, created_at: 1_800_000_000, h: 'board-only', under: `30850:${ME}:plan`, changes: [] }
+  const reads = () => ({
+    whole: async () => [ROW],
+    plain: async () => ({ ok: true, events: [] }),
+    rosters: async () => ({ ok: false, events: [] }),
+  })
+  // Each test a new page load on a fresh device: an earlier test's sign-out stays with its own page.
+  beforeEach(() => timesCopy.reload({ device: true }))
+
+  it('signing out removes them, and a times read after it keeps nothing', async () => {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    await timesCopy.read(RELAY, ME, [TIMES], reads())
+    expect(kept.get('peek.timesCopy')).toContain('board-only-issue')
+    await clearDeviceCopy()
+    expect(kept.has('peek.timesCopy')).toBe(false)
+    await timesCopy.read(RELAY, ME, [TIMES], reads())
+    expect(kept.has('peek.timesCopy')).toBe(false)
   })
 })
 
