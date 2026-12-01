@@ -47,7 +47,7 @@ describe('useMembership — what a judge is told', () => {
       { pubkey: THEIR_AGENT, name: 'Claude (steered by them)', bot: true, owner: 'd'.repeat(64) },
     ]
     try {
-      expect([...seam().mine]).toEqual([MY_AGENT])
+      expect(seam().mine).toEqual(new Set([MY_AGENT]))
     } finally {
       people.value = []
     }

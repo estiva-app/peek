@@ -28,7 +28,7 @@
  * value — `unknown`, nobody a member, controls that do nothing — rather than a
  * throw, so the rows can be drawn on their own.
  */
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react'
 import { membershipJudges, ownAgentsOf, streamTermsOf, type StreamTerms } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { useWorkspaceProfiles } from '@/api/people'
@@ -120,7 +120,13 @@ export function MembershipProvider({ children }: { children: ReactNode }) {
   const sync = useMembershipSync(RELAY_URL)
   const me = viewerPubkey()
   const profiles = useWorkspaceProfiles()
-  const mine = useMemo(() => ownAgentsOf(profiles ?? [], me), [profiles, me])
+  // The same set while its keys are the same: the profiles are re-read on every focus, and a new set would re-judge every dot.
+  const held = useRef<ReadonlySet<string>>(INERT.mine)
+  const mine = useMemo(() => {
+    const next = ownAgentsOf(profiles ?? [], me)
+    if (next.size !== held.current.size || [...next].some((k) => !held.current.has(k))) held.current = next
+    return held.current
+  }, [profiles, me])
 
   // The rule is `@estiva-app/conversation`'s, so Ship's Topics judges a topic as Peek does (SHIPS-2).
   const read = useMemo(() => ({ files: sync.files, floor: sync.floor }), [sync.files, sync.floor])
