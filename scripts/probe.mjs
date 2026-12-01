@@ -359,7 +359,7 @@ try {
         else other = page
         page = next
         if (!opened) await page.goto(new URL(value, options.base).href)
-        entry.result = await signedIn(page)
+        entry.result = await signedIn(page, value)
         // Copied when the tab is signed in: what it loaded on the way in, not what a later step makes it load.
         entry.documents = [...documents]
         if (!entry.result) throw new Error(`not signed in; ended on ${page.url()}`)
@@ -533,8 +533,9 @@ function controls(page) {
  * `leaf.estiva-id`, so any `<app>.estiva-id` key in `localStorage` counts: it
  * is what `create-estiva-app` scaffolds, so the next app is covered too.
  */
-async function signedIn(page) {
-  const base = new URL(options.base).origin
+/** `path` may be another app's address (app-speed --with-peek opens Peek beside Ship): signed in at its own origin. */
+async function signedIn(page, path) {
+  const base = new URL(path ?? options.base, options.base).origin
   try {
     await page.waitForFunction(
       (origin) =>
