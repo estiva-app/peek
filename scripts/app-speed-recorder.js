@@ -44,6 +44,37 @@
   // it, and when its EOSE came (`done`); `sp.socket` sums every frame both ways.
   sp.subs = []
   sp.socket = { in: 0, out: 0, lastIn: null, times: [] }
+
+  // What a copy on the device would hold after this open (a `-reopen` leg's `__spWatch` only): every event answered,
+  // a replaceable one by its coordinate as the copy keeps it (platform event-snapshot.ts replaceableKey), and every
+  // distinct `#d` filter asked, the most answered lists the copy would remember. Hashed, so a report stays small and
+  // app-speed.mjs can join six screens' sets.
+  const hash = (text) => {
+    let a = 0xdeadbeef, b = 0x41c6ce57
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i)
+      a = Math.imul(a ^ c, 2654435761)
+      b = Math.imul(b ^ c, 1597334677)
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
+  }
+  sp.kept = new Set()
+  sp.lists = new Set()
+  const keep = (event) => {
+    if (!window.__spWatch || !event || typeof event !== 'object') return
+    const { kind } = event
+    const d = (event.tags ?? []).find((t) => t[0] === 'd')?.[1] ?? ''
+    const coordinate = kind === 0 || kind === 3 || (kind >= 10000 && kind < 20000) ? `${kind}:${event.pubkey}` : kind >= 30000 && kind < 40000 ? `${kind}:${event.pubkey}:${d}` : null
+    sp.kept.add(hash(coordinate ?? event.id))
+  }
+  const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).sort().join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${k}:${canonical(v[k])}`).join(',')}}` : JSON.stringify(v))
+  const asked = (filters) => {
+    if (!window.__spWatch) return
+    // Only a `#d` list is one the copy remembers as answered (event-snapshot.ts listShape).
+    for (const f of filters) if (f && typeof f === 'object' && Array.isArray(f['#d'])) sp.lists.add(hash(canonical(f)))
+  }
   let sockets = 0
   const NativeWS = window.WebSocket
   /*
@@ -121,6 +152,11 @@
           if (sub && verb === 'EVENT') {
             sub.bytes += text.length
             sub.events++
+            if (window.__spWatch) {
+              try {
+                keep(JSON.parse(text)[2])
+              } catch {}
+            }
           }
           // A catch-up's rounds (NIP-77, THE-6): its bytes are the question's; an error ends it.
           if (sub && (verb === 'NEG-MSG' || verb === 'NEG-ERR')) sub.bytes += text.length
@@ -167,6 +203,7 @@
           try {
             const frame = JSON.parse(text)
             // A NEG-OPEN is one question, the relay meters it as one REQ: its filter, then the client's first message.
+            asked(type === 'REQ' ? frame.slice(2) : [frame[2]])
             const filters = JSON.stringify(type === 'REQ' ? frame.slice(2) : [frame[2]])
             const shape = shapeOf(filters)?.slice(0, 400)
             const sub = { via: 'ws', socket: this.__spN, sub: frame[1], at: now(), filter: filters.slice(0, 2000), shape: type === 'REQ' ? shape : `NEG ${shape}`, out: text.length, bytes: 0, events: 0, done: null }
@@ -222,6 +259,13 @@
             const kinds = {}
             for (const e of Array.isArray(answer) ? answer : answer.events ?? []) if (e && typeof e === 'object') kinds[e.kind] = (kinds[e.kind] ?? 0) + JSON.stringify(e).length
             entry.kinds = kinds
+            if (/\/(query|events)$/.test(url.pathname)) {
+              for (const e of Array.isArray(answer) ? answer : answer.events ?? []) keep(e)
+              try {
+                const body = JSON.parse(init?.body ?? 'null')
+                asked(Array.isArray(body) ? body : body?.filters ?? [body])
+              } catch {}
+            }
           } catch {}
         }).catch(() => {}).finally(() => { entry.pending = false })
       }
@@ -320,7 +364,10 @@
       // What came over the socket, which `mb` (HTTP only) leaves out.
       mbSocket: sp.socket.in / 1e6,
       // desk-reopen: every question both ways, for app-speed.mjs to find the Desk's own and when they were answered.
-      ...(label.startsWith('desk-reopen') ? { wire: sp.asks() } : {}),
+      ...(label.startsWith('desk-reopen') || label.endsWith('-reopen') ? { wire: sp.asks() } : {}),
+      // A Ship reopen leg: what this open would put in a copy (above), and this document's start, so the Peek tab's
+      // refusals can be told apart by time (app-speed.mjs --with-peek).
+      ...(label.startsWith('ship-') && label.endsWith('-reopen') ? { kept: [...sp.kept], lists: [...sp.lists], origin: sp.first } : {}),
       statuses: reads.reduce((s, h) => ({ ...s, [h.status ?? h.error ?? 'pending']: (s[h.status ?? h.error ?? 'pending'] ?? 0) + 1 }), {}),
       refusals: sp.refusals,
       ...(sp.squeeze ? { squeeze: sp.squeeze } : {}),

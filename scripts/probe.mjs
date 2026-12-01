@@ -359,7 +359,7 @@ try {
         else other = page
         page = next
         if (!opened) await page.goto(new URL(value, options.base).href)
-        entry.result = await signedIn(page)
+        entry.result = await signedIn(page, value)
         // Copied when the tab is signed in: what it loaded on the way in, not what a later step makes it load.
         entry.documents = [...documents]
         if (!entry.result) throw new Error(`not signed in; ended on ${page.url()}`)
@@ -533,8 +533,9 @@ function controls(page) {
  * `leaf.estiva-id`, so any `<app>.estiva-id` key in `localStorage` counts: it
  * is what `create-estiva-app` scaffolds, so the next app is covered too.
  */
-async function signedIn(page) {
-  const base = new URL(options.base).origin
+/** `path` may be another app's address (app-speed --with-peek opens Peek beside Ship): signed in at its own origin. */
+async function signedIn(page, path) {
+  const base = new URL(path ?? options.base, options.base).origin
   try {
     await page.waitForFunction(
       (origin) =>
@@ -594,7 +595,9 @@ function peekSlotVersion() {
 function pinnedSlots(pubkey, base) {
   const hex = (label) => createHash('sha256').update(`probe-read-state:${label}:${pubkey}`).digest('hex')
   return {
-    origin: new URL(base).origin,
+    // Every app a tab may open, not only --base: a Peek tab beside Ship (app-speed --with-peek) would otherwise mint a
+    // fresh slot under the person's key each run.
+    origins: [new URL(base).origin, 'https://peek.estiva.app', 'https://ship.estiva.app'],
     slots: {
       'estiva-peek:read-state-slot': { slotId: hex('peek').slice(0, 32), clientId: `peek-${hex('peek-client').slice(0, 8)}` },
       'ship.readstate.slot': { slotId: hex('ship').slice(0, 32), clientId: `ship-${hex('ship-client').slice(0, 8)}` },
@@ -605,8 +608,8 @@ function pinnedSlots(pubkey, base) {
 }
 
 /** Runs in the page, before the app: plant the slots unless the app already holds one, each with what it needs beside it. */
-function pinReadStateSlot({ origin, slots, beside }) {
-  if (location.origin !== origin) return
+function pinReadStateSlot({ origins, slots, beside }) {
+  if (!origins.includes(location.origin)) return
   for (const [key, identity] of Object.entries(slots)) {
     if (localStorage.getItem(key)) continue
     localStorage.setItem(key, JSON.stringify(identity))

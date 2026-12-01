@@ -120,10 +120,83 @@ export function reopenTable(runs) {
   return lines.join('\n')
 }
 
+/** The copy's limits (@estiva-app/platform event-snapshot.ts SNAPSHOT_MAX_EVENTS, SNAPSHOT_MAX_LISTS). */
+const COPY_MAX_EVENTS = 20000
+const COPY_MAX_LISTS = 500
+
+/**
+ * One Ship reopen ("Ship opens instantly", milestone 1), times from the first document of the tab's sign-in as the
+ * other legs': when the screen's texts were drawn, when its page area last changed before the relay went quiet, the
+ * questions both doors and the megabytes both ways, what it would put in a copy, and what the relay refused in Ship
+ * and, with --with-peek, in the Peek tab beside it.
+ */
+export function shipReopenSummary(report) {
+  const wire = report.wire
+  if (!wire) return null
+  const bounce = report.bounceMs ?? 0
+  const at = (t) => (t == null ? null : t + bounce)
+  const changes = (wire.changes ?? []).filter((t) => wire.quietAt === null || t <= wire.quietAt + 1000)
+  const http = wire.asks.filter((a) => a.via === 'http').length
+  const mbSocket = wire.socket.mbIn + wire.socket.mbOut
+  return {
+    drawn: at(report.marks?.allTexts),
+    settled: at(changes.at(-1) ?? report.marks?.allTexts),
+    quiet: at(wire.quietAt),
+    reads: wire.asks.length,
+    socketReads: wire.asks.length - http,
+    httpReads: http,
+    // HTTP: every relay read's answer (report.mb); the socket: every frame both ways.
+    mb: mbSocket + (report.mb ?? 0),
+    mbSocket,
+    mbHttp: report.mb ?? 0,
+    events: report.kept?.length ?? null,
+    lists: report.lists?.length ?? null,
+    refusedShip: report.refusals?.length ?? 0,
+    refusedPeek: report.peekRefusals?.length ?? null,
+  }
+}
+
+const mid = (xs) => median(xs.filter((x) => typeof x === 'number'))
+const mb1 = (x) => (x == null ? '–' : `${x.toFixed(1)} MB`)
+
+/** Ship's reopen legs as a table, medians per screen, then one visit to every screen measured against the copy's limits. */
+export function shipReopenTable(result) {
+  const legs = Object.keys(result.rows).filter((l) => l.startsWith('ship-') && l.endsWith('-reopen'))
+  const withPeek = legs.some((l) => result.rows[l].some((r) => r.peekRefusals))
+  const lines = [
+    `| Screen | Runs | Drawn | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: Ship${withPeek ? ' / Peek' : ''} |`,
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+  ]
+  for (const leg of legs) {
+    const runs = result.rows[leg]
+    const ss = runs.map(shipReopenSummary).filter(Boolean)
+    const never = ss.filter((s) => s.drawn === null).length
+    const refused = `${ss.reduce((n, s) => n + s.refusedShip, 0)}${withPeek ? ` / ${ss.reduce((n, s) => n + (s.refusedPeek ?? 0), 0)}` : ''}`
+    lines.push(`| ${leg.replace(/^ship-|-reopen$/g, '')} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |`)
+  }
+  // One visit to every screen measured: the same run of each leg, its sets joined, the largest run.
+  const runCount = Math.max(0, ...legs.map((l) => result.rows[l].length))
+  let visit = null
+  for (let i = 0; i < runCount; i++) {
+    const kept = new Set(), lists = new Set()
+    for (const l of legs) for (const k of result.rows[l][i]?.kept ?? []) kept.add(k)
+    for (const l of legs) for (const k of result.rows[l][i]?.lists ?? []) lists.add(k)
+    if (!visit || kept.size > visit.events) visit = { events: kept.size, lists: lists.size }
+  }
+  if (visit) lines.push('', `One visit to these ${legs.length} screens would put ${visit.events.toLocaleString('en')} events and ${visit.lists} lists in a copy, against its limits of ${COPY_MAX_EVENTS.toLocaleString('en')} and ${COPY_MAX_LISTS}${visit.events > COPY_MAX_EVENTS || visit.lists > COPY_MAX_LISTS ? ': OVER' : ''}. (Events counted as the copy keeps them, a replaceable one once; lists as distinct \`#d\` filters asked, an upper bound.)`)
+  for (const leg of legs) for (const r of result.rows[leg]) {
+    if (r.failure) lines.push(`- ${leg} failed: ${String(r.failure).slice(0, 200)}`)
+    for (const f of r.refusals ?? []) lines.push(`- ${leg}: Ship refused at ${s1(f.at)}: ${(f.body ?? f.path ?? '').slice(0, 100)}`)
+    for (const f of r.peekRefusals ?? []) lines.push(`- ${leg}: Peek refused at ${s1(f.wall - r.origin)}: ${(f.body ?? f.path ?? '').slice(0, 100)}`)
+  }
+  return lines.join('\n')
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const result = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+  if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(shipReopenTable(result))
   const runs = result.rows['desk-reopen'] ?? []
-  console.log(reopenTable(runs))
+  if (runs.length) console.log(reopenTable(runs))
   for (const [i, r] of runs.entries()) {
     const s = reopenSummary(r)
     console.log(`run ${i + 1} stores:`, JSON.stringify(s?.stores), 'Desk changed in seconds:', JSON.stringify(s?.changeSeconds), `socket events ${s?.socketEvents}, small round ${s?.roundMs} ms`)
