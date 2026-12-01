@@ -147,7 +147,6 @@ const chatSource = (team: Team, me: string, mine: ReadonlySet<string>, href: str
 export function useDmPageDot(dmId: string, channel: string | undefined, placeHref: string): PageDot {
   const { dmHasUnread, dmNews, dmTone } = useUnread()
   const me = heldToken()?.pubkey
-  const { mine } = useMembership()
   const lit = dmHasUnread(dmId)
   const tone = dmTone(dmId)
   const items = dmNews(dmId)
@@ -159,12 +158,14 @@ export function useDmPageDot(dmId: string, channel: string | undefined, placeHre
       held: asLines(items, placeHref, 'dm'),
       sources:
         me && channel && stream
-          ? [{ type: 'dm', channel, href: placeHref, judge: { stream, me, mine, member: true, floor: horizon() } }]
+          ? // A DM with your own agent is a conversation with it: its answers light (no `mine` here).
+            // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/your-own-agent-still-reaches-you-when-it-names-you-or-in-your-dm.md
+            [{ type: 'dm', channel, href: placeHref, judge: { stream, me, member: true, floor: horizon() } }]
           : me
             ? []
             : undefined,
     }),
-    [lit, tone, items, me, mine, channel, stream, placeHref],
+    [lit, tone, items, me, channel, stream, placeHref],
   )
 }
 

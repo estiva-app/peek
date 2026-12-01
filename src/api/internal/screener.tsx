@@ -360,7 +360,7 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
       dms,
       effective,
       openWork.dmIds,
-      { marker: frontier.marker, me, mine: membership.mine, nowSeconds: Math.floor(now / 1000), horizonSeconds },
+      { marker: frontier.marker, me, nowSeconds: Math.floor(now / 1000), horizonSeconds },
       now,
     )
     const messagesOf = new Map(dms.map((dm) => [dm.partner, dm.messages]))
