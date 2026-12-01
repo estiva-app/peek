@@ -140,8 +140,8 @@ const atLevel = (word) => [
  */
 const SHIP_AWAIT = [
   ['^ship\\.', '^/project/', ['The inbox for bugs and feedback on Ship', { re: '\\d+/\\d+' }]],
-  // Projects opens on Active, each row counting "7 / 11" (SHIPS-7).
-  ['^ship\\.', '^/projects$', ['Active', { re: '\\d+ / \\d+' }]],
+  // Projects opens on Active, each row's ring counting "7/11" (SHIPS-7; the kit's ItemList since ship#462).
+  ['^ship\\.', '^/projects$', ['Active', { re: '\\d+ ?/ ?\\d+' }]],
   ['^ship\\.', '^/issue/', ["Ship's address for a file opens it only when one author holds its d", 'Who, when']],
   ['^ship\\.', '^/issues$', ['Assigned to me']],
   // Topics' tabs, drawn once its lists are read (ship#445 renamed "Other topics").
