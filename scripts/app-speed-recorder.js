@@ -367,7 +367,7 @@
       ...(label.startsWith('desk-reopen') || label.endsWith('-reopen') ? { wire: sp.asks() } : {}),
       // A Ship reopen leg: what this open would put in a copy (above), and this document's start, so the Peek tab's
       // refusals can be told apart by time (app-speed.mjs --with-peek).
-      ...(label.startsWith('ship-') && label.endsWith('-reopen') ? { kept: [...sp.kept], lists: [...sp.lists], origin: sp.origin } : {}),
+      ...(label.startsWith('ship-') && label.endsWith('-reopen') ? { kept: [...sp.kept], lists: [...sp.lists], origin: sp.first } : {}),
       statuses: reads.reduce((s, h) => ({ ...s, [h.status ?? h.error ?? 'pending']: (s[h.status ?? h.error ?? 'pending'] ?? 0) + 1 }), {}),
       refusals: sp.refusals,
       ...(sp.squeeze ? { squeeze: sp.squeeze } : {}),
