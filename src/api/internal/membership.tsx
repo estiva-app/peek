@@ -32,6 +32,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode
 import { membershipJudges, ownAgentsOf, streamTermsOf, type StreamTerms } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { useWorkspaceProfiles } from '@/api/people'
+import { setAgentOwners } from '@/nostr/agentOwners'
 import { heldToken } from '@/auth/heldSession'
 import { type MembershipState, useMembershipSync } from '@/nostr/useMembershipSync'
 import { RELAY_URL } from '@/api/relayUrl'
@@ -117,21 +118,24 @@ function viewerPubkey(): string | undefined {
 export function MembershipProvider({ children }: { children: ReactNode }) {
   // Where the relay lives: a build-time value since REM-2, so membership works
   // with Convex unreachable.
-  const sync = useMembershipSync(RELAY_URL)
   const me = viewerPubkey()
   const profiles = useWorkspaceProfiles()
   // The same set while its keys are the same: the profiles are re-read on every focus, and a new set would re-judge every dot.
   const held = useRef<ReadonlySet<string>>(INERT.mine)
   const mine = useMemo(() => {
+    // Every agent's owner, for the folds of who is in a file or a place (THEJ-2).
+    setAgentOwners(profiles ?? [])
     const next = ownAgentsOf(profiles ?? [], me)
     if (next.size !== held.current.size || [...next].some((k) => !held.current.has(k))) held.current = next
     return held.current
   }, [profiles, me])
+  // What the viewer's own agents created is the viewer's too: read for, and judged as theirs (THEJ-2).
+  const sync = useMembershipSync(RELAY_URL, mine)
 
   // The rule is `@estiva-app/conversation`'s, so Ship's Topics judges a topic as Peek does (SHIPS-2).
   const read = useMemo(() => ({ files: sync.files, floor: sync.floor }), [sync.files, sync.floor])
-  const termsOf = useCallback((key: string): StreamTerms => streamTermsOf(key, read, me, sync.muted), [read, me, sync.muted])
-  const judges = useCallback((key: string) => membershipJudges(key, read, me), [read, me])
+  const termsOf = useCallback((key: string): StreamTerms => streamTermsOf(key, read, me, sync.muted, mine), [read, me, sync.muted, mine])
+  const judges = useCallback((key: string) => membershipJudges(key, read, me, mine), [read, me, mine])
   const isMentioned = useCallback((id: string) => sync.mentioned.has(id), [sync.mentioned])
   const isUrgent = useCallback((id: string) => sync.urgent.has(id), [sync.urgent])
   const memberFiles = useMemo(

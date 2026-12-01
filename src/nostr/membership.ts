@@ -39,8 +39,8 @@ export interface MembershipRead extends SharedRead {
 const KIND_CHANGE = 1851
 const KIND_COMMENT = 1111
 
-/** Fold what the three filters returned, with Peek's urgent set. Pure: the clock is `nowSeconds`. */
-export function foldMemberships(pubkey: string, events: readonly SignedEvent[], nowSeconds: number): MembershipRead {
+/** Fold what the filters returned, with Peek's urgent set. Pure: the clock is `nowSeconds`; `agents` are the viewer's own (THEJ-2). */
+export function foldMemberships(pubkey: string, events: readonly SignedEvent[], nowSeconds: number, agents?: ReadonlySet<string>): MembershipRead {
   const urgent = new Set<string>()
   const changes = new Map<string, SignedEvent[]>()
   const named = new Map<string, SignedEvent>()
@@ -55,15 +55,32 @@ export function foldMemberships(pubkey: string, events: readonly SignedEvent[], 
     else changes.set(place, [event])
   }
   const oldestFirst = [...named.values()].sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1))
-  return { ...foldShared(pubkey, events, nowSeconds), urgent, changes, named: oldestFirst }
+  return { ...foldShared(pubkey, events, nowSeconds, agents), urgent, changes, named: oldestFirst }
 }
 
-/** The membership read, or `undefined` when the relay did not answer — never an empty guess. */
+/**
+ * The membership read, or `undefined` when the relay did not answer — never an empty guess. With the viewer's own
+ * `agents`, it also finds the comments on the files they created, which are the viewer's too (SPEC §11.8, THEJ-2).
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-owner-is-a-member-of-the-files-their-agent-writes.md
+ */
 export async function fetchMembership(
   seam: RelaySeam,
   nowSeconds = Math.floor(Date.now() / 1000),
   source: ReadSource = 'relay',
-): Promise<MembershipRead | undefined> {
-  const { ok, events } = await readFrom(source, seam.relayUrl, membershipQueries(seam.pubkey, nowSeconds), seam.accessToken, seam.pubkey)
-  return ok ? foldMemberships(seam.pubkey, events, nowSeconds) : undefined
+  agents?: ReadonlySet<string>,
+  held?: readonly SignedEvent[],
+): Promise<(MembershipRead & { events: readonly SignedEvent[] }) | undefined> {
+  // With a read already `held` (made at the same `nowSeconds`), only the filters `agents` add are asked: the profiles
+  // that name the viewer's agents land after the first read, and the rest of it is not read twice.
+  const queries = held ? agentFilesQueries(seam.pubkey, nowSeconds, agents) : membershipQueries(seam.pubkey, nowSeconds, undefined, agents)
+  const { ok, events } = await readFrom(source, seam.relayUrl, queries, seam.accessToken, seam.pubkey)
+  if (!ok) return undefined
+  const all = held ? [...new Map([...held, ...events].map((e) => [e.id, e])).values()] : events
+  return { ...foldMemberships(seam.pubkey, all, nowSeconds, agents), events: all }
+}
+
+/** The filters the viewer's own `agents` add to the membership read: the comments on the files they created. */
+export function agentFilesQueries(pubkey: string, nowSeconds: number, agents?: ReadonlySet<string>): Record<string, unknown>[] {
+  const without = new Set(membershipQueries(pubkey, nowSeconds).map((filter) => JSON.stringify(filter)))
+  return membershipQueries(pubkey, nowSeconds, undefined, agents).filter((filter) => !without.has(JSON.stringify(filter)))
 }

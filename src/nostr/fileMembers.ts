@@ -10,6 +10,7 @@
  */
 import type { SignedEvent } from '@estiva-app/protocol'
 import { KIND_CHANGE, membersOf, type Membership } from '@estiva-app/conversation'
+import { ownerOfAgent } from './agentOwners'
 import { queryRelay } from './bridge'
 import type { RelaySeam } from './stars'
 
@@ -43,7 +44,8 @@ export function foldFileMembers(file: string, events: readonly SignedEvent[]): M
   const root = { id: '0'.repeat(64), pubkey: pubkey ?? '', kind: Number(kind), created_at: 0, tags: [['d', d.join(':')]], content: '', sig: '' }
   // The same comment can answer two of the filters; the fold counts events, so each is held once.
   const unique = [...new Map(events.map((e) => [e.id, e])).values()]
-  return membersOf(file, [root, ...unique])
+  // An agent's file has its owner in it too, for everyone who opens it (THEJ-2).
+  return membersOf(file, [root, ...unique], ownerOfAgent)
 }
 
 /** The file's members, or `undefined` when the relay did not answer — never an empty guess. `people`: as {@link fileMembersQueries}. */

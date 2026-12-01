@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { buildMembershipChange } from '@estiva-app/conversation'
+import { setAgentOwners } from './agentOwners'
 import { fileMembersQueries, foldFileMembers } from './fileMembers'
 
 const AUTHOR = 'a'.repeat(64)
@@ -14,6 +15,20 @@ const change = (signer: string, person: string, member: boolean, at: number): Si
   ...buildMembershipChange(signer, at * 1000, { file: FILE, folder: FOLDER, person, member }),
   id: String(++n).padStart(64, '0'),
   sig: '',
+})
+
+describe('fileMembers — an agent’s file lists its owner (THEJ-2)', () => {
+  afterEach(() => setAgentOwners([]))
+
+  it('the person the author’s profile names as owner is a member, for whoever opens it', () => {
+    setAgentOwners([{ pubkey: AUTHOR, owner: CAL }])
+    expect([...foldFileMembers(FILE, []).keys()].sort()).toEqual([AUTHOR, CAL])
+  })
+
+  it('an author with no owner on its profile adds nobody', () => {
+    setAgentOwners([{ pubkey: AUTHOR }])
+    expect([...foldFileMembers(FILE, []).keys()]).toEqual([AUTHOR])
+  })
 })
 
 describe('fileMembers (REA-3)', () => {
