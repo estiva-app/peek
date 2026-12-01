@@ -5,15 +5,9 @@ import type { RelayState, SignedEvent } from '@estiva-app/protocol'
 vi.mock('@/auth/estivaId', () => ({ validToken: () => null, storedToken: () => null }))
 vi.mock('./liveTopics', () => ({ getLiveClient: () => null }))
 
-import {
-  AHEAD_HTTP_PER_MINUTE,
-  createSocketReader,
-  EOSE_TIMEOUT_MS,
-  LIVE_WAIT_MS,
-  MAX_REQS_IN_FLIGHT,
-  REQS_PER_WINDOW,
-  SPILL_AFTER_MS,
-} from './socketRead'
+import { EOSE_TIMEOUT_MS, LIVE_WAIT_MS, MAX_REQS_IN_FLIGHT, SPILL_AFTER_MS } from '@estiva-app/platform'
+// The shared reader as Peek installs it: Peek's share of the allowance, its frame shaper and its relay meter.
+import { AHEAD_HTTP_PER_MINUTE, createPeekSocketReader as createSocketReader, REQS_PER_WINDOW } from './socketRead'
 import {
   createFrameShaper,
   FIRST_GRACE_MS,

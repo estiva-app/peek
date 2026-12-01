@@ -54,7 +54,7 @@ import {
   type FileTimes,
   type RelayAnswer,
 } from '@estiva-app/protocol'
-import type { ReadLane } from '@estiva-app/platform'
+import { quickable, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
 import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
 import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
@@ -64,7 +64,7 @@ import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from
  * its placeholder (PEE-7) — a click's read that goes ahead of every other
  * (`socketRead.ts`, `socketFrames.ts`). Over HTTP it is a click's.
  */
-export type QueryLane = ReadLane | 'first'
+export type { QueryLane, SocketReader }
 import { signViaEstivaId as signViaPackage } from '@estiva-app/identity'
 import { ESTIVA_ID_ORIGIN } from '@/auth/estivaId'
 import { heardRefusal } from '@/lib/failureReports'
@@ -72,8 +72,7 @@ import { heardFailure } from '@/lib/heardFailures'
 import { relayBudget } from './relayBudget'
 import { RelayReadError } from './relayRead'
 import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
-import { catchUpFromCopy, quickable } from './catchUpFromCopy'
-import { lastCaughtUp, noteCaughtUp } from './caughtUpAt'
+import { caughtUpAt, copyCatchUp } from './reopen'
 import { timesFromCopy } from './timesFromCopy'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
@@ -403,7 +402,7 @@ async function askRelay(
     const copy = held && (asked !== 'first' || copyKeptBeforeOpen()) ? held : null
     answer =
       copy && reader?.reconcile && pubkey
-        ? await catchUpFromCopy(copy, filters, {
+        ? await copyCatchUp.catchUpFromCopy(copy, filters, {
             relayUrl,
             reconcile: (filter, held) => {
               const lane = laneNow() === 'ahead' ? 'ahead' : 'click'
@@ -415,7 +414,7 @@ async function askRelay(
             ask,
             keep: (asking, events) => keepRelayAnswer(relayUrl, asking, pubkey, events),
             // The first time this page load asks a question the copy holds: only what is newer, compared in full after (THE-22).
-            quickSince: (filter) => lastCaughtUp(relayUrl, pubkey, filter),
+            quickSince: (filter) => caughtUpAt.lastCaughtUp(relayUrl, pubkey, filter),
             member: pubkey,
             later: (answered) =>
               void setTimeout(() => void askRelay(relayUrl, answered, token, pubkey, 'ahead').catch(() => {}), COMPARE_AFTER_MS),
@@ -424,7 +423,7 @@ async function askRelay(
     if (answer) kept = true
     else answer = await ask(filters)
     // Only what can be asked quickly: the rest would only say, on the device, which people and searches were asked.
-    if (answer.ok && pubkey) noteCaughtUp(relayUrl, pubkey, filters.filter(quickable), askedAt)
+    if (answer.ok && pubkey) caughtUpAt.noteCaughtUp(relayUrl, pubkey, filters.filter(quickable), askedAt)
   } catch (error) {
     // Never answered: Estiva ID would not sign, or the relay was not reached. Said for the failure a screen draws next (34396209).
     heardFailure(error)
@@ -521,30 +520,8 @@ async function askTimes(relayUrl: string, filters: Record<string, unknown>[], to
  * A seam rather than an import: the reader needs the live client, which needs
  * `signViaEstivaId` from here, and the app installs it at boot (`main.tsx`) so
  * a test that reads through this file keeps the HTTP path it was written for.
+ * The reader's shape is the shared package's `SocketReader`.
  */
-export type SocketReader = ((
-  relayUrl: string,
-  filters: Record<string, unknown>[],
-  pubkey?: string,
-  options?: { lane?: QueryLane },
-) => Promise<{ ok: boolean; events: SignedEvent[]; reason?: string } | null>) & {
-  /** Move the `ahead` reads still waiting into the click lane (PEE-5): the person just acted. */
-  promoteAhead?(): void
-  /**
-   * NIP-77 over the tab's connection (THE-6): what the relay has for `filter` that the copy lacks, and what the copy
-   * holds that the relay no longer returns. Paced as one REQ. Never rejects: `ok: false` means ask plainly.
-   */
-  reconcile?(
-    relayUrl: string,
-    filter: Record<string, unknown>,
-    held: readonly { id: string; created_at: number }[],
-    pubkey: string,
-    options?: { lane?: QueryLane },
-  ): Promise<ReconcileOutcome>
-  /** Whether {@link reconcile} could compare now: not paused, this person's socket, this relay. */
-  canReconcile?(relayUrl: string, pubkey: string): boolean
-}
-
 let socketReader: SocketReader | null = null
 
 /**

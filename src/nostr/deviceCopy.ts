@@ -33,9 +33,11 @@ import {
   type IdbFactoryLike,
   type SnapshotFilter,
   type SnapshotStorage,
+  QUERY_ONLY,
+  byRelayOrder,
+  isList,
 } from '@estiva-app/platform'
-import { QUERY_ONLY, byRelayOrder, isList } from './catchUpFromCopy'
-import { caughtUpNoted, caughtUpSaved, clearCaughtUp, copyIdleIs } from './caughtUpAt'
+import { caughtUpAt } from './reopen'
 import { clearTimesCopy } from './timesFromCopy'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { clearPagePictures } from '@/lib/pagePicture'
@@ -120,7 +122,7 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
     cardShapes.clear()
     clearRecents()
     clearTopicOrder()
-    clearCaughtUp()
+    caughtUpAt.clear()
     clearTimesCopy()
   }
   const wiped = previous && previous !== scope ? base.clear().catch(() => undefined) : Promise.resolve()
@@ -129,8 +131,8 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
     load: (s) => wiped.then(() => base.load(s)),
     // A save holds every answer taken in before it starts: the times noted for those are kept with it (THE-22).
     save: (s, change) => {
-      const upTo = toKeep.length ? toKeep[0].noted - 1 : caughtUpNoted()
-      return base.save(s, change).then(() => caughtUpSaved(upTo))
+      const upTo = toKeep.length ? toKeep[0].noted - 1 : caughtUpAt.caughtUpNoted()
+      return base.save(s, change).then(() => caughtUpAt.caughtUpSaved(upTo))
     },
     clear: () => base.clear(),
   }
@@ -166,7 +168,7 @@ export function copyKeptBeforeOpen(): boolean {
 const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[]; noted: number }[] = []
 
 // A caught-up time noted while nothing waits to be taken in is held by the copy already (THE-22).
-copyIdleIs(() => toKeep.length === 0)
+caughtUpAt.copyIdleIs(() => toKeep.length === 0)
 let keeping = false
 
 function keepWhenIdle(): void {
@@ -260,7 +262,7 @@ export function keepRelayAnswer(
   events: SignedEvent[],
 ): void {
   if (!pubkey || leaving) return
-  toKeep.push({ snapshot: copyFor(relayUrl, pubkey), filters, events, noted: caughtUpNoted() })
+  toKeep.push({ snapshot: copyFor(relayUrl, pubkey), filters, events, noted: caughtUpAt.caughtUpNoted() })
   keepWhenIdle()
 }
 
@@ -292,7 +294,7 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   // The Topics column's last order says which topics you are in and when each was last active (TOPI-10).
   clearTopicOrder({ signOut: true })
   // When each question last had a whole answer names the teams and people it asked about (THE-22).
-  clearCaughtUp({ signOut: true })
+  caughtUpAt.clear({ signOut: true })
   // When each file last changed names the files and teams this person reads (THE-21).
   clearTimesCopy({ signOut: true })
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.

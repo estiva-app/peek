@@ -10,7 +10,7 @@
   why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-times-answer-only-grows-so-a-copy-asks-only-what-is-new.md
 */
 import type { FileTimes, SignedEvent } from '@estiva-app/protocol'
-import { QUICK_MARGIN_SECS } from './catchUpFromCopy'
+import { QUICK_MARGIN_SECS } from '@estiva-app/platform'
 
 const STORE_KEY = 'peek.timesCopy'
 /** Questions remembered: a reopen of Miky's Desk asks six, a team opened from it a few more. Least recently asked go first. */
