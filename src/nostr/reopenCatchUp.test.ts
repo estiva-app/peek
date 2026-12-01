@@ -12,7 +12,7 @@ import type { ReconcileOutcome, SignedEvent } from '@estiva-app/protocol'
 import { LIST_RECONCILE_STANDS_MS, queryRelay, setSocketReader } from './bridge'
 import { copyToCatchUp, DEVICE_COPY_VERSION, resetDeviceCopyForTest } from './deviceCopy'
 import { forgetRelayInfo } from './relayInfo'
-import { createSocketReader } from './socketRead'
+import { createPeekSocketReader as createSocketReader } from './socketRead'
 import { createFrameShaper, FRAMES_PER_WINDOW, resetSocketFrames } from './socketFrames'
 
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay', hasRelay: true }))

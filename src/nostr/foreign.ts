@@ -34,7 +34,7 @@ const KIND_MESSAGE = 9
 import { publishSigned, queryRelay, queryRelayTimes, queryRelayWithMatches, signViaEstivaId, type QueryLane } from './bridge'
 import { readFromCopy } from './deviceCopy'
 import { readFrom, type ReadSource } from './readFrom'
-import { MAX_FILTERS_PER_REQ } from './socketRead'
+import { MAX_FILTERS_PER_REQ } from '@estiva-app/platform'
 import { RelayReadError, waitingOut } from './relayRead'
 import { rootOf } from './channelStreams'
 import { dmChannelFilters, dmChannelsOf, dmConversationsOf, dmPeopleOf, KIND_CHANNEL_MEMBERS, unnamedDmsOf } from './dms'
