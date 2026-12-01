@@ -32,7 +32,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode
 import { membershipJudges, ownAgentsOf, streamTermsOf, type StreamTerms } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { useWorkspaceProfiles } from '@/api/people'
-import { setAgentOwners } from '@/nostr/agentOwners'
+import { rememberedOwnAgents, rememberOwnAgents, setAgentOwners } from '@/nostr/agentOwners'
 import { heldToken } from '@/auth/heldSession'
 import { type MembershipState, useMembershipSync } from '@/nostr/useMembershipSync'
 import { RELAY_URL } from '@/api/relayUrl'
@@ -121,13 +121,20 @@ export function MembershipProvider({ children }: { children: ReactNode }) {
   const me = viewerPubkey()
   const profiles = useWorkspaceProfiles()
   // The same set while its keys are the same: the profiles are re-read on every focus, and a new set would re-judge every dot.
-  const held = useRef<ReadonlySet<string>>(INERT.mine)
+  const held = useRef<{ me: string | undefined; agents: ReadonlySet<string> } | undefined>(undefined)
   const mine = useMemo(() => {
+    const kept = held.current && held.current.me === me ? held.current.agents : rememberedOwnAgents(me)
+    held.current = { me, agents: kept }
+    // Until the profiles are read, the agents this device last saw: the first membership read then asks
+    // for their files with everything else, rather than a second read once the profiles land.
+    if (profiles === undefined) return kept
     // Every agent's owner, for the folds of who is in a file or a place (THEJ-2).
-    setAgentOwners(profiles ?? [])
-    const next = ownAgentsOf(profiles ?? [], me)
-    if (next.size !== held.current.size || [...next].some((k) => !held.current.has(k))) held.current = next
-    return held.current
+    setAgentOwners(profiles)
+    const next = ownAgentsOf(profiles, me)
+    if (next.size === kept.size && [...next].every((k) => kept.has(k))) return kept
+    held.current = { me, agents: next }
+    rememberOwnAgents(me, next)
+    return next
   }, [profiles, me])
   // What the viewer's own agents created is the viewer's too: read for, and judged as theirs (THEJ-2).
   const sync = useMembershipSync(RELAY_URL, mine)

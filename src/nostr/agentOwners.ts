@@ -23,3 +23,32 @@ export function setAgentOwners(profiles: Iterable<{ pubkey: string; owner?: stri
 
 /** Who `author` works for, when it is an agent with an owner; undefined otherwise. */
 export const ownerOfAgent: OwnerOf = (author) => current(author)
+
+/**
+ * The viewer's own agents as this device last read them, so a reopened Peek
+ * asks for their files in its first membership read instead of a second one
+ * once the profiles land (~7 s later on Miky's workspace). Kept per viewer;
+ * what it holds is public (each agent's profile names its owner), and a wrong
+ * copy only widens or narrows that first read until the profiles correct it.
+ */
+const OWN_AGENTS_KEY = 'peek-own-agents:'
+
+export function rememberedOwnAgents(me: string | undefined): ReadonlySet<string> {
+  if (!me) return new Set()
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(OWN_AGENTS_KEY + me) ?? '[]')
+    return new Set(Array.isArray(kept) ? kept.filter((k): k is string => typeof k === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+export function rememberOwnAgents(me: string | undefined, agents: ReadonlySet<string>): void {
+  if (!me) return
+  try {
+    if (agents.size === 0) localStorage.removeItem(OWN_AGENTS_KEY + me)
+    else localStorage.setItem(OWN_AGENTS_KEY + me, JSON.stringify([...agents]))
+  } catch {
+    // Without storage the next open reads the agents' files once the profiles land, as before.
+  }
+}
