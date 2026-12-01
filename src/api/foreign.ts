@@ -71,6 +71,7 @@ function relayFailureKind(error: unknown) {
 }
 export { isFromCopy } from '@/nostr/foreign'
 import type { ReadSource } from '@/nostr/readFrom'
+import { setAgentOwners } from '@/nostr/agentOwners'
 import { commentAsViewer, fileThreadsAsViewer } from '@/nostr/fileConversation'
 import { rootOf } from '@/nostr/channelStreams'
 import type { MessageSearchState } from '@/lib/launcherSearch'
@@ -1264,6 +1265,8 @@ function loadDirectory(relayUrl: string, token: StoredToken): Promise<People> {
   directoryAsking ??= directoryAsViewer(relayUrl, token)
     .then((people) => {
       directoryCache = { at: Date.now(), people }
+      // Who each agent works for, before any fold of a file's or a topic's members that waits on this read (THEJ-2).
+      setAgentOwners(Object.entries(people).map(([pubkey, profile]) => ({ pubkey, owner: profile.owner })))
       return people
     })
     .finally(() => {

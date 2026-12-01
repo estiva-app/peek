@@ -68,7 +68,19 @@ export async function fetchMembership(
   nowSeconds = Math.floor(Date.now() / 1000),
   source: ReadSource = 'relay',
   agents?: ReadonlySet<string>,
-): Promise<MembershipRead | undefined> {
-  const { ok, events } = await readFrom(source, seam.relayUrl, membershipQueries(seam.pubkey, nowSeconds, undefined, agents), seam.accessToken, seam.pubkey)
-  return ok ? foldMemberships(seam.pubkey, events, nowSeconds, agents) : undefined
+  held?: readonly SignedEvent[],
+): Promise<(MembershipRead & { events: readonly SignedEvent[] }) | undefined> {
+  // With a read already `held` (made at the same `nowSeconds`), only the filters `agents` add are asked: the profiles
+  // that name the viewer's agents land after the first read, and the rest of it is not read twice.
+  const queries = held ? agentFilesQueries(seam.pubkey, nowSeconds, agents) : membershipQueries(seam.pubkey, nowSeconds, undefined, agents)
+  const { ok, events } = await readFrom(source, seam.relayUrl, queries, seam.accessToken, seam.pubkey)
+  if (!ok) return undefined
+  const all = held ? [...new Map([...held, ...events].map((e) => [e.id, e])).values()] : events
+  return { ...foldMemberships(seam.pubkey, all, nowSeconds, agents), events: all }
+}
+
+/** The filters the viewer's own `agents` add to the membership read: the comments on the files they created. */
+export function agentFilesQueries(pubkey: string, nowSeconds: number, agents?: ReadonlySet<string>): Record<string, unknown>[] {
+  const without = new Set(membershipQueries(pubkey, nowSeconds).map((filter) => JSON.stringify(filter)))
+  return membershipQueries(pubkey, nowSeconds, undefined, agents).filter((filter) => !without.has(JSON.stringify(filter)))
 }
