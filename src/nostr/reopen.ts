@@ -4,13 +4,23 @@
   code with their own key and relay.
   why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reopen-asks-what-is-new-first-and-compares-in-full-after.md
 */
-import { createCaughtUpAt, createCopyCatchUp, relaySpeaksNip77 } from '@estiva-app/platform'
+import { createCaughtUpAt, createCopyCatchUp, createTimesCopy, relaySpeaksNip77 } from '@estiva-app/platform'
 import { RELAY_URL } from '@/api/relayUrl'
 import { relayInfo } from './relayInfo'
 
 /** Kept on the device under the key Peek has used since THE-22, so a device's memory survives the move. */
 export const caughtUpAt = createCaughtUpAt({
   storageKey: 'peek.caughtUpAt',
+  storage: () => (typeof localStorage === 'undefined' ? null : localStorage),
+})
+
+/**
+ * The times read kept on the device and caught up by what is new (THE-21), under the key Peek has used since then, so
+ * a device's rows survive the move to the shared package (SPD-3).
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-times-answer-only-grows-so-a-copy-asks-only-what-is-new.md
+ */
+export const timesCopy = createTimesCopy({
+  storageKey: 'peek.timesCopy',
   storage: () => (typeof localStorage === 'undefined' ? null : localStorage),
 })
 
