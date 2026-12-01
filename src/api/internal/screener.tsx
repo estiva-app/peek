@@ -116,11 +116,6 @@ const FILE_REFRESH_MS = 60_000
  * `foldFileScreenerRows` decides which of them screen. `[]` until asked: a
  * missing file row is the quiet failure, and a Desk held under a skeleton for a
  * relay that is down is the loud one.
- *
- * A deleted file never screens, whatever is said on it; restored, its rows come
- * back (Miky, 1 Dec, SPD-8). The copy draws none, since the list read leaves a
- * deleted file out, and the relay's answer read one back by its changes on some
- * reopens only: a row arriving 9–12 s in, the last change on Miky's Desk.
  */
 /**
  * A row marks a file archived with an archived file above it too — an issue in
@@ -132,6 +127,14 @@ const FILE_REFRESH_MS = 60_000
  * Desk).
  */
 export const ARCHIVED_WITH = { archivedWith: true, withoutText: true }
+
+/*
+  A deleted file never screens, whatever is said on it; restored, its rows come
+  back (Miky, 1 Dec, SPD-8). Only the file's own delete counts: a delete touches
+  only the file. The copy draws none, since the list read leaves a deleted file
+  out, and the relay's answer read one back by its changes on some reopens only:
+  a row arriving 9–12 s in, the last change on Miky's Desk.
+*/
 
 function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
   const { resolveObjects } = useForeignObjects()

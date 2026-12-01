@@ -302,7 +302,8 @@
   sp.changeWhat = []
   const describe = (r) => {
     const el = r.target.nodeType === 1 ? r.target : r.target.parentElement
-    const text = (node) => (node?.textContent ?? '').replace(/\s+/g, ' ').trim()
+    // Capped before the regex: the observer runs inside the page being timed.
+    const text = (node) => (node?.textContent ?? '').slice(0, 200).replace(/\s+/g, ' ').trim()
     // The nearest ancestor with a few words of its own: the row, not the whole list.
     let row = el
     while (row?.parentElement && text(row).length < 12) row = row.parentElement
