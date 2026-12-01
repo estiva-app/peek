@@ -101,3 +101,16 @@ describe('foldMemberships — SPEC §11.8 over what the relay returned', () => {
     expect(foldMemberships(ME, [tagsMe, someoneElses, level, mine], NOW).named?.map((e) => e.id)).toEqual([mine.id, tagsMe.id])
   })
 })
+
+describe('foldMemberships — what the viewer\'s own agent created is theirs (THEJ-2)', () => {
+  const AGENT = 'a'.repeat(64)
+  const AGENTS_FILE = `30852:${AGENT}:entry`
+  it('a comment someone else left on a file the viewer\'s agent wrote makes the viewer a member of it', () => {
+    const theirs = comment(AGENTS_FILE, THEM, { tags: [['A', AGENTS_FILE], ['P', AGENT], ['a', AGENTS_FILE], ['p', AGENT]] })
+    expect(foldMemberships(ME, [theirs], NOW, new Set([AGENT])).files.get(AGENTS_FILE)?.member).toBe(true)
+  })
+  it('the same comment makes nobody a member when the agent is not the viewer\'s', () => {
+    const theirs = comment(AGENTS_FILE, THEM, { tags: [['A', AGENTS_FILE], ['P', AGENT], ['a', AGENTS_FILE], ['p', AGENT]] })
+    expect(foldMemberships(ME, [theirs], NOW, new Set()).files.get(AGENTS_FILE)?.member).toBe(false)
+  })
+})

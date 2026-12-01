@@ -1,6 +1,7 @@
 import { placeFilters, placeListing } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { StoredToken } from '@/auth/estivaId'
+import { ownerOfAgent } from './agentOwners'
 import { viewerQuery } from './foreign'
 
 const KIND_ROSTER = 39002
@@ -125,7 +126,7 @@ export async function topicMembersAsViewer(
       const roster = mine.filter((event) => event.kind === KIND_ROSTER || ROSTER_COMMANDS.includes(event.kind))
       const listing = mine.filter((event) => event.kind === KIND_FOLDER_STATE || event.kind === KIND_FOLDER_COMMAND)
       const own = mine.filter((event) => !roster.includes(event) && !listing.includes(event))
-      return [topic.address, placeListing(place, { events: own, roster, listing }).map((listed) => listed.pubkey)]
+      return [topic.address, placeListing(place, { events: own, roster, listing, ownerOf: ownerOfAgent }).map((listed) => listed.pubkey)]
     }),
   )
 }

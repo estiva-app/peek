@@ -90,10 +90,15 @@ const FOLDER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a
 
 const EMPTY_FILES: ReadonlyMap<string, Membership> = new Map()
 const EMPTY_SET: ReadonlySet<string> = new Set()
+const NO_AGENTS: ReadonlySet<string> = new Set()
 const EMPTY_CHANGES: ReadonlyMap<string, readonly SignedEvent[]> = new Map()
 const EMPTY_NAMED: readonly SignedEvent[] = []
 
-export function useMembershipSync(relayUrl: string | null | undefined): MembershipSync {
+/**
+ * `agents`: the viewer's own agents. What they created is the viewer's too, so the read also finds the comments on
+ * those files, and a new set reads again (THEJ-2).
+ */
+export function useMembershipSync(relayUrl: string | null | undefined, agents: ReadonlySet<string> = NO_AGENTS): MembershipSync {
   const [state, setState] = useState<MembershipState>('unknown')
   const [files, setFiles] = useState<ReadonlyMap<string, Membership>>(EMPTY_FILES)
   const [mentioned, setMentioned] = useState<ReadonlySet<string>>(EMPTY_SET)
@@ -121,7 +126,7 @@ export function useMembershipSync(relayUrl: string | null | undefined): Membersh
     const mine = ++generation.current
     const startedAt = Date.now()
     const [membership, mutesRead] = await Promise.all([
-      fetchMembership(seam).catch((error: unknown) => {
+      fetchMembership(seam, undefined, 'relay', agents).catch((error: unknown) => {
         console.warn('[membership] could not read the files the viewer is a member of:', error)
         return undefined
       }),
@@ -149,13 +154,13 @@ export function useMembershipSync(relayUrl: string | null | undefined): Membersh
       setMutedSet(new Set(mutesRead.keys))
     } else console.warn('[membership] the relay did not say what the viewer muted')
     setState(landed.current.membership && landed.current.mutes ? 'known' : 'unknown')
-  }, [relayUrl])
+  }, [relayUrl, agents])
 
   useEffect(() => {
     // What the copy on the device holds, drawn until the relay has answered (PEE-2).
     const seam = seamFrom(relayUrl)
     if (seam) {
-      void Promise.all([fetchMembership(seam, undefined, 'copy'), fetchMutes(seam, 'copy')])
+      void Promise.all([fetchMembership(seam, undefined, 'copy', agents), fetchMutes(seam, 'copy')])
         .then(([membership, mutesRead]) => {
           if (!membership || mutesRead.state === 'unreachable' || landed.current.membership || landed.current.mutes) return
           setFiles(membership.files)
@@ -170,7 +175,7 @@ export function useMembershipSync(relayUrl: string | null | undefined): Membersh
         .catch(() => {})
     }
     void read()
-  }, [read, relayUrl])
+  }, [read, relayUrl, agents])
 
   // Membership changes under the person — a mention lands, an issue is
   // assigned, they are added — so it is re-read on the same triggers the

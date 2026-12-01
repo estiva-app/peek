@@ -39,8 +39,8 @@ export interface MembershipRead extends SharedRead {
 const KIND_CHANGE = 1851
 const KIND_COMMENT = 1111
 
-/** Fold what the three filters returned, with Peek's urgent set. Pure: the clock is `nowSeconds`. */
-export function foldMemberships(pubkey: string, events: readonly SignedEvent[], nowSeconds: number): MembershipRead {
+/** Fold what the filters returned, with Peek's urgent set. Pure: the clock is `nowSeconds`; `agents` are the viewer's own (THEJ-2). */
+export function foldMemberships(pubkey: string, events: readonly SignedEvent[], nowSeconds: number, agents?: ReadonlySet<string>): MembershipRead {
   const urgent = new Set<string>()
   const changes = new Map<string, SignedEvent[]>()
   const named = new Map<string, SignedEvent>()
@@ -55,15 +55,20 @@ export function foldMemberships(pubkey: string, events: readonly SignedEvent[], 
     else changes.set(place, [event])
   }
   const oldestFirst = [...named.values()].sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1))
-  return { ...foldShared(pubkey, events, nowSeconds), urgent, changes, named: oldestFirst }
+  return { ...foldShared(pubkey, events, nowSeconds, agents), urgent, changes, named: oldestFirst }
 }
 
-/** The membership read, or `undefined` when the relay did not answer — never an empty guess. */
+/**
+ * The membership read, or `undefined` when the relay did not answer — never an empty guess. With the viewer's own
+ * `agents`, it also finds the comments on the files they created, which are the viewer's too (SPEC §11.8, THEJ-2).
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-owner-is-a-member-of-the-files-their-agent-writes.md
+ */
 export async function fetchMembership(
   seam: RelaySeam,
   nowSeconds = Math.floor(Date.now() / 1000),
   source: ReadSource = 'relay',
+  agents?: ReadonlySet<string>,
 ): Promise<MembershipRead | undefined> {
-  const { ok, events } = await readFrom(source, seam.relayUrl, membershipQueries(seam.pubkey, nowSeconds), seam.accessToken, seam.pubkey)
-  return ok ? foldMemberships(seam.pubkey, events, nowSeconds) : undefined
+  const { ok, events } = await readFrom(source, seam.relayUrl, membershipQueries(seam.pubkey, nowSeconds, undefined, agents), seam.accessToken, seam.pubkey)
+  return ok ? foldMemberships(seam.pubkey, events, nowSeconds, agents) : undefined
 }
