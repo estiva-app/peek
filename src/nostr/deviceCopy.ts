@@ -31,14 +31,10 @@ import {
   snapshotScope,
   type EventSnapshot,
   type IdbFactoryLike,
-  type SnapshotFilter,
   type SnapshotStorage,
-  QUERY_ONLY,
-  byRelayOrder,
-  isList,
+  answerFromCopy,
 } from '@estiva-app/platform'
-import { caughtUpAt } from './reopen'
-import { clearTimesCopy } from './timesFromCopy'
+import { caughtUpAt, timesCopy } from './reopen'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { clearPagePictures } from '@/lib/pagePicture'
 import { clearRailMemory } from '@/lib/railMemory'
@@ -125,7 +121,7 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
     clearTopicOrder()
     clearOwnAgents()
     caughtUpAt.clear()
-    clearTimesCopy()
+    timesCopy.clear()
   }
   const wiped = previous && previous !== scope ? base.clear().catch(() => undefined) : Promise.resolve()
   rememberOwner(scope)
@@ -218,34 +214,6 @@ export async function readFromCopy(
 }
 
 /**
- * What the copy says for these filters, or `null` when it cannot say for one of them.
- *
- * A list read (SPEC §6.13, `fields`) is answered by its last answer, as a catch-up that finds nothing changed answers
- * it (platform's `catchUp`): which files it lists is the relay's call, and the copy draws the relay's last call until
- * the relay is asked again. The snapshot's own `answer` refuses list reads, so a reopen's Folder listing, whose files
- * are list reads, waited for the relay, and every team with it (THE-13: Open work's icons at 5 s, not 2).
- */
-export function answerFromCopy(
-  snapshot: Pick<EventSnapshot, 'answer' | 'held'>,
-  filters: readonly Record<string, unknown>[],
-): SignedEvent[] | null {
-  const lists = filters.filter(isList)
-  if (lists.length === 0) return snapshot.answer(filters as SnapshotFilter[])
-  const rest = filters.filter((filter) => !isList(filter))
-  const answered = rest.length ? snapshot.answer(rest as SnapshotFilter[]) : []
-  if (!answered) return null
-  const events = new Map(answered.map((event) => [event.id, event]))
-  for (const list of lists) {
-    // An open read or a search says what no held event does.
-    if (QUERY_ONLY.some((key) => key in list)) return null
-    const held = snapshot.held(list as SnapshotFilter)
-    if (!held) return null
-    for (const event of held) events.set(event.id, event)
-  }
-  return [...events.values()].sort(byRelayOrder)
-}
-
-/**
  * The copy, read and ready, for a read to catch up from (THE-6); `null` while signing out or with nobody signed in.
  * A copy still loading past {@link READY_WAIT_MS} holds nothing yet, so the read is asked as before.
  */
@@ -300,7 +268,7 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   // When each question last had a whole answer names the teams and people it asked about (THE-22).
   caughtUpAt.clear({ signOut: true })
   // When each file last changed names the files and teams this person reads (THE-21).
-  clearTimesCopy({ signOut: true })
+  timesCopy.clear({ signOut: true })
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
   await settled(

@@ -46,7 +46,7 @@ vi.mock('@/nostr/useOpenWorkSync', () => ({
   }),
 }))
 
-import { answerFromCopy } from '@/nostr/deviceCopy'
+import { answerFromCopy } from '@estiva-app/platform'
 import { forgetUrlShapes } from '@/nostr/foreign'
 import { clearListingCaches } from '@/platform/listingCache'
 import { relayAnswer } from '@/test/listRead'

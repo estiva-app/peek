@@ -13,7 +13,7 @@ vi.mock('./bridge', () => ({ queryRelay, queryRelayTimes: vi.fn(async () => []),
 
 import { memorySnapshotStorage } from '@estiva-app/platform'
 import type { SignedEvent } from '@estiva-app/protocol'
-import { answerFromCopy, keepRelayAnswer, resetDeviceCopyForTest } from './deviceCopy'
+import { keepRelayAnswer, resetDeviceCopyForTest } from './deviceCopy'
 import { listFoldersAsViewer } from './foreign'
 import { relayAnswer } from '@/test/listRead'
 
@@ -93,28 +93,5 @@ describe('the Folder listing on a reopen', () => {
     await listFoldersAsViewer(RELAY, token)
     await vi.advanceTimersByTimeAsync(100)
     await expect(listFoldersAsViewer(RELAY, token, 'copy')).rejects.toThrow(/not in the copy/)
-  })
-})
-
-describe('a list read from the copy', () => {
-  const list = { kinds: [30850], authors: [AUTHOR], '#d': ['plan'], limit: 1, fields: 'newest' }
-  const plain = { kinds: [39000], limit: 500 }
-  const project = events[2]
-  const channel = events[0]
-  const copy = (held: SignedEvent[] | null, answered: SignedEvent[] | null) => ({
-    held: vi.fn(() => held),
-    answer: vi.fn(() => answered),
-  })
-
-  it('is answered by its last answer, beside the plain reads asked with it, in the relay’s order', () => {
-    expect(answerFromCopy(copy([project], [channel]), [plain, list])).toEqual([project, channel].sort((a, b) => b.created_at - a.created_at))
-  })
-
-  it('one the relay never answered leaves the whole read to the relay', () => {
-    expect(answerFromCopy(copy(null, [channel]), [plain, list])).toBeNull()
-  })
-
-  it('an open read (`text`) is never answered from the copy', () => {
-    expect(answerFromCopy(copy([project], []), [{ ...list, text: true }])).toBeNull()
   })
 })

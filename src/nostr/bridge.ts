@@ -72,8 +72,7 @@ import { heardFailure } from '@/lib/heardFailures'
 import { relayBudget } from './relayBudget'
 import { RelayReadError } from './relayRead'
 import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
-import { caughtUpAt, copyCatchUp } from './reopen'
-import { timesFromCopy } from './timesFromCopy'
+import { caughtUpAt, copyCatchUp, timesCopy } from './reopen'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
 /**
@@ -476,7 +475,7 @@ export function queryRelayTimes(
   // A question asked before is answered from the rows kept on the device, caught up by what is new (THE-21).
   const answer = () =>
     pubkey
-      ? timesFromCopy(relayUrl, pubkey, filters, {
+      ? timesCopy.read(relayUrl, pubkey, filters, {
           whole: (asking) => askTimes(relayUrl, asking, token, pubkey),
           plain: (asking) => askPlain(relayUrl, asking, token, pubkey),
           rosters: (teams) => queryRelay(relayUrl, [{ kinds: [39002], '#d': teams }], token, pubkey),
