@@ -108,6 +108,10 @@ const fileObject = (address: string) => ({
 })
 let refuseReads = false
 let archivedFiles = new Set<string>()
+/** Files someone deleted (SPEC §6.5): the relay still reads one back by its changes, `deleted` set. */
+let deletedFiles = new Set<string>()
+/** What the copy on the device answers: nothing, unless a test puts a file there. */
+let copyObjects: Record<string, unknown> = {}
 /** Files under an archived parent: interop marks them only when asked `archivedWith`, as the relay read does. */
 let archivedAbove = new Map<string, string>()
 const resolveObjects = vi.fn(async (addresses: readonly string[], options?: { archivedWith?: boolean }) => {
@@ -120,7 +124,8 @@ const resolveObjects = vi.fn(async (addresses: readonly string[], options?: { ar
         : parent
           ? { by: 'someone', at: 1_787_000_100, with: parent }
           : undefined
-      return [address, archived ? { ...fileObject(address), archived } : fileObject(address)]
+      const object = archived ? { ...fileObject(address), archived } : fileObject(address)
+      return [address, deletedFiles.has(address) ? { ...object, deleted: { by: 'someone', at: 1_787_000_200 } } : object]
     }),
   )
 })
@@ -128,7 +133,9 @@ const resolveObjects = vi.fn(async (addresses: readonly string[], options?: { ar
 const filesAsked = () => resolveObjects.mock.calls.reduce((n, [addresses]) => n + addresses.length, 0)
 // The copy on the device holds nothing here (PEE-2): only the relay's reads are counted.
 const fromRelayOnly = (addresses: readonly string[], source?: string, options?: { archivedWith?: boolean }) =>
-  source === 'copy' ? Promise.resolve({}) : resolveObjects(addresses, options)
+  source === 'copy'
+    ? Promise.resolve(Object.fromEntries(addresses.flatMap((address) => (address in copyObjects ? [[address, copyObjects[address]]] : []))))
+    : resolveObjects(addresses, options)
 vi.mock('@/api/foreign', () => ({ useForeignObjects: () => ({ resolveObjects: fromRelayOnly }) }))
 const FRONTIER = {
   ready: true,
@@ -165,6 +172,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   refuseReads = false
   archivedFiles = new Set()
+  deletedFiles = new Set()
+  copyObjects = {}
   decisions = new Set()
   mine = new Set()
   commentAuthors = new Map()
@@ -235,6 +244,29 @@ describe('followed files (FOL-34)', () => {
     await waitFor(() => expect(fileRows(result.current.items)).toEqual([A, B].sort()))
     const marked = Object.fromEntries(result.current.items.flatMap((i) => (i.kind === 'file' ? [[i.address, i.archived === true]] : [])))
     expect(marked).toEqual({ [A]: true, [B]: false })
+  })
+
+  it('a deleted file has no row though its comment is unread, the other keeps its row, and restored it comes back (SPD-8)', async () => {
+    followsState = 'present'
+    followed = new Set([A, B])
+    deletedFiles = new Set([A])
+    const { result } = await setup()
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([B]))
+
+    deletedFiles = new Set()
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([A, B].sort()))
+  })
+
+  it('a deleted file the copy holds draws no row before the relay answers either (SPD-8)', async () => {
+    followsState = 'present'
+    followed = new Set([A, B])
+    copyObjects = { [A]: { ...fileObject(A), deleted: { by: 'someone', at: 1_787_000_200 } }, [B]: fileObject(B) }
+    refuseReads = true
+    const { result } = await setup()
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([B]))
+    await act(async () => {})
+    expect(fileRows(result.current.items)).toEqual([B])
   })
 
   it('a mention under a Journal entry names its row by the entry’s word and title; a topic’s row stays its title (THEJ-1)', async () => {

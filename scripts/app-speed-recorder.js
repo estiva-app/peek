@@ -298,6 +298,19 @@
   // When the page's own area last changed on screen, outside the sidebar (desk-reopen): a row, its text or its dot. The
   // Desk's rows are current once they stop changing, whichever read brought the last change.
   sp.changes = []
+  // What each change was, for telling which read brought a late one: the row it is in, and what changed in it.
+  sp.changeWhat = []
+  const describe = (r) => {
+    const el = r.target.nodeType === 1 ? r.target : r.target.parentElement
+    const text = (node) => (node?.textContent ?? '').replace(/\s+/g, ' ').trim()
+    // The nearest ancestor with a few words of its own: the row, not the whole list.
+    let row = el
+    while (row?.parentElement && text(row).length < 12) row = row.parentElement
+    const what = r.type === 'attributes' ? `${r.attributeName}=${String(el?.getAttribute(r.attributeName)).slice(0, 60)}` : r.type
+    const added = [...(r.addedNodes ?? [])].map(text).filter(Boolean).join('/').slice(0, 40)
+    const removed = [...(r.removedNodes ?? [])].map(text).filter(Boolean).join('/').slice(0, 40)
+    return `${what}${added ? ` +[${added}]` : ''}${removed ? ` -[${removed}]` : ''} in <${el?.tagName?.toLowerCase()}> "${text(row).slice(0, 70)}"`
+  }
   // The body, not <main>: the app replaces its <main> as it routes, and an observer on the old one hears nothing.
   const inPage = (node) => {
     const el = node.nodeType === 1 ? node : node.parentElement
@@ -306,9 +319,11 @@
   const watch = () => {
     if (!document.body) return setTimeout(watch, 50)
     new MutationObserver((records) => {
-      if (records.some((r) => inPage(r.target))) {
+      const mine = records.filter((r) => inPage(r.target))
+      if (mine.length) {
         const t = now()
         if (sp.changes.at(-1) !== t) sp.changes.push(t)
+        if (sp.changeWhat.length < 200) sp.changeWhat.push({ t, what: [...new Set(mine.slice(0, 20).map(describe))].slice(0, 4) })
       }
     }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-state', 'aria-label'] })
   }
@@ -335,7 +350,7 @@
     }
     const perSecond = {}
     for (const t of sp.socket.times) perSecond[Math.floor(t / 1000)] = (perSecond[Math.floor(t / 1000)] ?? 0) + 1
-    return { asks, quietAt, changes: sp.changes, socket: { mbIn: sp.socket.in / 1e6, mbOut: sp.socket.out / 1e6, frames: sp.socket.times.length }, framesPerSecond: perSecond }
+    return { asks, quietAt, changes: sp.changes, changeWhat: sp.changeWhat, socket: { mbIn: sp.socket.in / 1e6, mbOut: sp.socket.out / 1e6, frames: sp.socket.times.length }, framesPerSecond: perSecond }
   }
   sp.report = (label, everyRead = false) => {
     const reads = sp.http.filter(relay)
