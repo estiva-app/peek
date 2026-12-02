@@ -3,8 +3,12 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconFileText, IconMessage, IconNote } from '@tabler/icons-react'
-import { ConversationCard, ConversationHeading, ConversationLayout, MenuItem, Tabs } from '@estiva-app/ui'
+import { IconFileText, IconMessage, IconNote, IconNotes, IconPlus } from '@tabler/icons-react'
+import { ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, Tabs } from '@estiva-app/ui'
+import { SectionHeader } from '@/components/ui/SectionHeader'
+import { ConceptPrivateScreen } from '@/components/NavRail'
+import { PeekFrame } from '@/layouts/PeekFrame'
+import { RailListColumn } from '@/layouts/RailListColumn'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { DebugProvider } from '@/lib/debug'
 import { PeekDataProvider } from '@/api'
@@ -58,6 +62,8 @@ interface Line {
   about?: string
   /** What it is about is a DM, not a file. */
   inDm?: boolean
+  /** What it is about is one of your private topics. */
+  inTopic?: boolean
 }
 
 /** `$` then Enter, alone in the box: the box writes a private note. */
@@ -85,7 +91,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
   const items = lines.map((line) => {
     const post = () => setLines((was) => was.map((l) => (l.id === line.id ? { ...l, note: false, about: undefined } : l)))
     // Where a note in your DM with yourself is about: the conversation's own heading, above its note.
-    const about = line.about ? <ConversationHeading icon={line.inDm ? <IconMessage size={14} stroke={1.5} /> : <IconFileText size={14} stroke={1.5} />} name={line.about} /> : undefined
+    const about = line.about ? <ConversationHeading icon={line.inDm ? <IconMessage size={14} stroke={1.5} /> : line.inTopic ? <KindIcon kind="topic" tone="inherit" /> : <IconFileText size={14} stroke={1.5} />} name={line.about} /> : undefined
     if (line.note)
       return {
         id: line.id,
@@ -147,8 +153,51 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
   )
 }
 
-/** Peek's People page with the DM open. */
-function PeekPrivate({ open, startNote }: { open: 'me' | 'juan'; startNote?: boolean }) {
+/** Your private topics, on the Private screen: each a place of your own for notes on one thing. */
+const PRIVATE_TOPICS = [
+  { id: 'q1', name: 'Q1 thinking' },
+  { id: 'career', name: 'Career' },
+  { id: 'leaf-ideas', name: 'Ideas for Leaf' },
+]
+
+/** Every private note you have, wherever it was left, each saying where: the review. */
+const ALL_NOTES: Line[] = [
+  { id: 'a1', who: 'Ana Duarte', minutes: 1500, text: 'Bet one: the Desk is the front door. Bet two: Leaf pages people want to send. Bet three: still open.', note: true, about: 'Q1 thinking', inTopic: true },
+  { id: 'a2', who: 'Ana Duarte', minutes: 600, text: 'The card form ships behind a flag; Greg owns the rollout. Ask him for the date.', note: true, about: 'Payments v2 · Engineering' },
+  { id: 'a3', who: 'Ana Duarte', minutes: 240, text: 'Five items is too many. Cut to three before the review? Check with Mia first.', note: true, about: 'Launch plan · Product' },
+  { id: 'a4', who: 'Ana Duarte', minutes: 15, text: 'Reply to Juan, sleep on it: yes to Thursday, but only if the press list is final.', note: true, about: 'Juan Foley', inDm: true },
+]
+
+/** Notes in the private topic "Q1 thinking". */
+const Q1_NOTES: Line[] = [
+  { id: 'q1', who: 'Ana Duarte', minutes: 2900, text: 'What would make Q1 a good quarter for the team, not only for the roadmap?', note: true },
+  { id: 'q2', who: 'Ana Duarte', minutes: 1500, text: 'Bet one: the Desk is the front door. Bet two: Leaf pages people want to send. Bet three: still open.', note: true },
+]
+
+/**
+ * Peek's fifth screen, Private, apart from Teams and DMs (Miky, 2 December): every private note you have in one place to
+ * review, and private topics of your own. Drawn with Peek's frame and list column, as the DMs screen is.
+ */
+function PrivateScreen({ open }: { open: 'all' | 'q1' }) {
+  return (
+    <PeekFrame
+      leftPanel={
+        <RailListColumn title="Private" rememberAs="private">
+          <NavItem href="#" label="All your private notes" icon={<IconNotes size={16} stroke={1.5} />} active={open === 'all'} />
+          <SectionHeader title="Topics" hover="none" showActions="always" actions={[{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'New private topic', onClick: noop }]} />
+          {PRIVATE_TOPICS.map((topic) => (
+            <NavItem key={topic.id} href="#" label={topic.name} icon={<KindIcon kind="topic" tone="inherit" />} active={open === topic.id} />
+          ))}
+        </RailListColumn>
+      }
+      rightPanel={open === 'all' ? <Dm key="all" title="All your private notes" placeholder="Note to self…" notesOnly lines={ALL_NOTES} /> : <Dm key="q1" title="Q1 thinking" placeholder="A note in Q1 thinking…" notesOnly lines={Q1_NOTES} />}
+    />
+  )
+}
+
+/** Peek's People page with the DM open, or the Private screen. */
+function PeekPrivate({ open, startNote }: { open: 'me' | 'juan' | 'private-all' | 'private-q1'; startNote?: boolean }) {
+  if (open === 'private-all' || open === 'private-q1') return <PrivateScreen open={open === 'private-all' ? 'all' : 'q1'} />
   return (
     <PeoplePageView
       loading={false}
@@ -190,17 +239,22 @@ const meta = {
   component: PeekPrivate,
   parameters: { layout: 'fullscreen' },
   decorators: [
-    (Story, { args }) => (
-      <MemoryRouter initialEntries={[`/app/dms/${args.open}`]}>
-        <DebugProvider>
-          <PeekDataProvider>
-            <LastSelectionProvider>
-              <Story />
-            </LastSelectionProvider>
-          </PeekDataProvider>
-        </DebugProvider>
-      </MemoryRouter>
-    ),
+    (Story, { args }) => {
+      const onPrivate = args.open.startsWith('private')
+      return (
+        <ConceptPrivateScreen.Provider value={onPrivate}>
+          <MemoryRouter initialEntries={[onPrivate ? '/app/private' : `/app/dms/${args.open}`]}>
+            <DebugProvider>
+              <PeekDataProvider>
+                <LastSelectionProvider>
+                  <Story />
+                </LastSelectionProvider>
+              </PeekDataProvider>
+            </DebugProvider>
+          </MemoryRouter>
+        </ConceptPrivateScreen.Provider>
+      )
+    },
   ],
 } satisfies Meta<typeof PeekPrivate>
 
@@ -211,7 +265,17 @@ type Story = StoryObj<typeof meta>
  * Your DM with yourself, at the top of Starred: notes to self, and every private note you left anywhere else, each
  * saying where it is about. ⋯ on one: post it there. Only you and your agent read this.
  */
-export const OnlyMe: Story = { name: 'Only me: your DM with yourself', args: { open: 'me' } }
+export const OnlyMe: Story = { name: 'Option 1, in DMs: your DM with yourself', args: { open: 'me' } }
+
+/**
+ * Option 2 (Miky, 2 December): Private is Peek's fifth screen, apart from Teams and DMs. "All your private notes" is the
+ * review: every note you left anywhere, each saying where, newest last, with ⋯ to post it there. Below it, your private
+ * topics. Your DM with yourself is gone from DMs.
+ */
+export const PrivateScreenAll: Story = { name: 'Option 2, a Private screen: all your notes', args: { open: 'private-all' } }
+
+/** Option 2: a private topic of your own, "Q1 thinking": notes on one thing, only you. + beside Topics makes another. */
+export const PrivateScreenTopic: Story = { name: 'Option 2, a Private screen: a private topic', args: { open: 'private-q1' } }
 
 /** A private note under Juan's message, which only you see, to sleep on: 🔒 Private note, lined up with the messages. ⋯: Post as reply. */
 export const NoteInDm: Story = { name: 'DM: your private note', args: { open: 'juan' } }

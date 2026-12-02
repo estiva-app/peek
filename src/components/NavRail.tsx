@@ -1,4 +1,5 @@
 import {
+  IconLock,
   IconMessage,
   IconNote,
   IconUsers,
@@ -8,10 +9,13 @@ import {
 import { KindIcon, Rail, RailItem, isPlainClick } from '@estiva-app/ui'
 import { FreshnessIndicator } from './FreshnessIndicator'
 import { useLocation, useNavigate } from 'react-router-dom'
-import type { MouseEvent } from 'react'
+import { createContext, useContext, type MouseEvent } from 'react'
 import type { ListColumnName } from '@/lib/openedFrom'
 import { useLastSelection } from '@/lib/lastSelection'
 import { fileRouteFromPath } from '@/lib/objectUrl'
+
+/** Concept (Private, Shared, Secret), this branch only: the rail shows a fifth screen, Private, where a story sets it. */
+export const ConceptPrivateScreen = createContext(false)
 
 /**
  * The narrow bar down the left edge that moves between Desk, Initiatives, Teams
@@ -23,6 +27,7 @@ export function NavRail() {
   const { dmId, topicsPath, foldersPath, fileColumn, desk } = useLastSelection()
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const privateScreen = useContext(ConceptPrivateScreen)
   /*
     Initiatives and Teams each go back to the page they last showed, in their own
     column: a file can be shown under either, so the address alone could open it
@@ -79,6 +84,8 @@ export function NavRail() {
       label: 'DMs',
       active: isAt(pathname, '/app/dms'),
     },
+    // Concept (Private, Shared, Secret): a fifth screen, Private, apart from Teams and DMs (Miky, 2 December).
+    ...(privateScreen ? [{ to: '/app/private', icon: <IconLock size={16} stroke={1.5} />, label: 'Private', active: isAt(pathname, '/app/private') }] : []),
   ]
 
   return (
