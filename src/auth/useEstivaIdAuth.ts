@@ -29,7 +29,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { decideAfterRenewal, readGuard } from '@estiva-app/identity'
 import { SESSION_KEY, renew, scheduleRenewal, stashShellReason, storedToken, validToken } from './estivaId'
-import { noteSessionResumed } from './heldSession'
+import { noteSessionResumed, onSessionEnded } from './heldSession'
 
 /** How long the way in waits for a renewal before entering on what the device holds. A renewal takes 100–300 ms. */
 export const RENEWAL_WAIT_MS = 3_000
@@ -163,6 +163,17 @@ export function useEstivaIdAuth() {
   // token is single-use, and Estiva ID treats a second presentation as theft.
   // Across tabs the package's lock does the same.
   const signedIn = expiresAt !== null
+
+  // A read's own renewal refused (PEE-90): over, exactly as the schedule's `onEnded` says it.
+  useEffect(
+    () =>
+      onSessionEnded(() => {
+        lost.current = true
+        setExpiresAt(null)
+      }),
+    [],
+  )
+
   useEffect(() => {
     if (!signedIn) return
     const schedule = scheduleRenewal({

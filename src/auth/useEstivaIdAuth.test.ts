@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { RENEWAL_WAIT_MS, useEstivaIdAuth } from './useEstivaIdAuth'
 import { useSessionResumed } from './heldSession'
+import { signViaEstivaId } from '@/nostr/bridge'
 
 const TOKEN_KEY = 'peek.estivaId.token'
 
@@ -229,6 +230,19 @@ describe('useEstivaIdAuth', () => {
     // Cleared, so the shell starts from nothing rather than retrying a token
     // Estiva ID has already revoked.
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('a read whose own renewal was refused drops the page to the shell before the schedule comes round (PEE-90)', async () => {
+    storeToken({ expiresInMs: 600_000, refreshToken: 'spent' })
+    const { result } = renderHook(() => useEstivaIdAuth())
+    expect(result.current.isAuthenticated).toBe(true)
+
+    // Estiva ID: `/sign` says the token ran out, and `/token` refuses the renewal.
+    globalThis.fetch = (async (url: string) =>
+      new URL(url).pathname === '/sign' ? new Response('', { status: 401 }) : new Response('{"error":"invalid_grant"}', { status: 400 })) as typeof fetch
+    await act(() => signViaEstivaId({ kind: 1, created_at: 0, tags: [], content: '' } as never, 'header.payload.sig').catch(() => {}))
+
+    expect(result.current.isAuthenticated).toBe(false)
   })
 })
 
