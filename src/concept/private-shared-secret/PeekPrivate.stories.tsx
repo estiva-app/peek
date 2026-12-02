@@ -35,6 +35,14 @@ function OnlyYou() {
   return <Chip size="small" type="neutral" leadingIcon={<IconLock size={10} stroke={1.5} />} label="Private note · only you" />
 }
 
+/**
+ * A private note's own background, a sticky note's, so it never reads as a message (Miky, 2 December: "I would change
+ * the background completely"). The kit's card has no fill of its own, so this shows through it.
+ */
+function NoteSurface({ children }: { children: ReactNode }) {
+  return <div className="rounded-lg border border-warning-outline bg-warning-muted">{children}</div>
+}
+
 /** One message or note in the conversation. */
 interface Line {
   id: string
@@ -70,9 +78,8 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
   const [lines, setLines] = useState(start)
   const [note, setNote] = useState(startNote)
   const [extensions] = useState(() => [dollarNote(() => setNote(true))])
-  const items = lines.map((line) => ({
-    id: line.id,
-    card: (
+  const items = lines.map((line) => {
+    const card = (
       <ConversationCard
         author={{ name: line.who }}
         time={ago(line.minutes)}
@@ -82,8 +89,9 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
       >
         {line.text}
       </ConversationCard>
-    ),
-  }))
+    )
+    return { id: line.id, card: line.note ? <NoteSurface>{card}</NoteSurface> : card }
+  })
   return (
     <ConversationLayout
       threads="beside"
