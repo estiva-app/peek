@@ -235,10 +235,10 @@ export const authorshipOf = (event: { tags: string[][] }): string[][] | undefine
   return tags.length ? tags : undefined
 }
 
-const withTags = (comment: FileComment, event: SignedEvent | undefined, address: string): ConversationEvent => ({
+const withTags = (comment: FileComment, event: SignedEvent | undefined, own: readonly string[]): ConversationEvent => ({
   ...comment,
   files: event ? attachmentsOf(event) : [],
-  references: event ? referencesOf(event, address) : [],
+  references: event ? referencesOf(event, own) : [],
   urgent: event ? urgentOf(event) : [],
   parts: event ? partsAndAnchorOf(event) : [],
   embeds: event ? embedsOf(event) : [],
@@ -296,11 +296,14 @@ export const relayAttachmentOf = (f: Imeta): RelayAttachment => ({
   imeta: f,
 })
 
-/** The addresses a comment names besides the file it is on — `a` and NIP-22's `A`. */
-function referencesOf(event: SignedEvent, address: string): string[] {
+/**
+ * The addresses a comment names besides the file it is on — `a` and NIP-22's `A`. `own` is every address the file
+ * has had (§6.15): a comment made while it was a To-do names the To-do, which is this file, not another.
+ */
+function referencesOf(event: SignedEvent, own: readonly string[]): string[] {
   const out = new Set<string>()
   for (const tag of event.tags) {
-    if ((tag[0] === 'a' || tag[0] === 'A') && tag[1] && tag[1] !== address) out.add(tag[1])
+    if ((tag[0] === 'a' || tag[0] === 'A') && tag[1] && !own.includes(tag[1])) out.add(tag[1])
   }
   return [...out]
 }
@@ -356,8 +359,9 @@ export function fileConversationAsViewer(
 
 /** {@link fileConversationAsViewer} over any query: the relay's, or the conversation store's (OPT-3). */
 async function fileConversationWith(container: FileContainer, rootIds: readonly string[], query: QueryFn): Promise<FileConversation> {
-  const { threads, gone } = await threadsWithGoneRoots(container.forms ?? [container.address], rootIds, query)
-  return folded([...threadsDrawn(container, rootIds, threads), ...gone.events], query, (event) => withTags(fileCommentOf(event), event, container.address), undefined, gone)
+  const own = container.forms ?? [container.address]
+  const { threads, gone } = await threadsWithGoneRoots(container.address, own, rootIds, query)
+  return folded([...threadsDrawn(container, rootIds, threads), ...gone.events], query, (event) => withTags(fileCommentOf(event), event, own), undefined, gone)
 }
 
 /**
@@ -375,7 +379,7 @@ export const FIRST_PAGE = 30
 export async function firstPageWith(container: FileContainer, rootIds: readonly string[], query: QueryFn): Promise<FileConversation> {
   const newest = rootIds.slice(-FIRST_PAGE)
   const drawn = threadsDrawn(container, newest, await threadEventsWith(container.address, newest, query))
-  const conversation = await folded(drawn, query, (event) => withTags(fileCommentOf(event), event, container.address))
+  const conversation = await folded(drawn, query, (event) => withTags(fileCommentOf(event), event, container.forms ?? [container.address]))
   const messages = rootIds.length + Object.values(conversation.replies).reduce((n, list) => n + list.length, 0)
   return { ...conversation, earlier: { messages } }
 }
@@ -409,7 +413,7 @@ export async function fileThreadsAsViewer(
   relayUrl: string,
   token: StoredToken,
 ): Promise<FileThreads> {
-  const { threads, gone } = await threadsWithGoneRoots([address], rootIds, viewerQuery(relayUrl, token))
+  const { threads, gone } = await threadsWithGoneRoots(address, [address], rootIds, viewerQuery(relayUrl, token))
   const replies: Record<string, FileComment[]> = {}
   for (const [rootId, list] of Object.entries(threads.replies)) replies[rootId] = list.map(fileCommentOf)
   // The gone comments, by the shared fold (§6.5): deleted by their author, or not returned.
@@ -427,8 +431,7 @@ export async function fileThreadsAsViewer(
 }
 
 /** interop's thread read, and beside it the replies whose comment is gone and what says whether it was deleted — both file panes' read. */
-async function threadsWithGoneRoots(forms: readonly string[], rootIds: readonly string[], query: QueryFn): Promise<{ threads: Threads; gone: GoneRoots }> {
-  const address = forms[0]!
+async function threadsWithGoneRoots(address: string, forms: readonly string[], rootIds: readonly string[], query: QueryFn): Promise<{ threads: Threads; gone: GoneRoots }> {
   const [threads, onFile] = await Promise.all([
     threadEventsWith(address, rootIds, query),
     // Only for replies whose comment was deleted: a refusal here costs those, not the conversation.
