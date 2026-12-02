@@ -824,9 +824,12 @@ export function DeskPageView({
   urgent,
   openWork,
   starred,
+  mine,
   rightPanel,
   threadPanel,
 }: {
+  /** Concept (Private, Shared, Secret), this branch only: the Mine section, below Starred, where a story gives one. */
+  mine?: ReactNode
   /** The first read, still in flight. Not the same as an empty Desk. */
   loading: boolean
   /** Empty hides the section entirely. */
@@ -940,6 +943,7 @@ export function DeskPageView({
               </CollapsibleSection>
 
               <Divider className="my-2" />
+              {mine}
             </>
           )}
         </RailListColumn>
