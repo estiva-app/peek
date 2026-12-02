@@ -27,6 +27,8 @@ vi.mock('@/auth/estivaId', async (importOriginal) => ({
 
 const FOLDER = '05bebd5b-1b6e-4f47-9d3e-6b7a1c2d3e4f'
 const ISSUE = `30851:${'a'.repeat(64)}:b1bab6ee-47e6-4737-b384-9904a311122a`
+/** The issue's id key: a read of a file is written under `file:<d>` as well (§11.6), the same for every form it has. */
+const ISSUE_ID = 'file:b1bab6ee-47e6-4737-b384-9904a311122a'
 const ROOT = 'e'.repeat(64)
 const AT = 1_760_000_000_000
 
@@ -68,6 +70,7 @@ describe('read state at the wire', () => {
     expect(blob.v).toBe(1)
     expect(blob.contexts).toEqual({
       [ISSUE]: AT / 1000,
+      [ISSUE_ID]: AT / 1000,
       [`thread:${ROOT}`]: AT / 1000 + 1,
       [FOLDER]: AT / 1000 + 2,
     })
@@ -78,7 +81,7 @@ describe('read state at the wire', () => {
       recordThreadRead(ROOT, AT)
       recordFileRead(ISSUE, AT)
     })
-    expect(Object.keys(blobOf(slots()[0]).contexts).sort()).toEqual([ISSUE, `thread:${ROOT}`].sort())
+    expect(Object.keys(blobOf(slots()[0]).contexts).sort()).toEqual([ISSUE, ISSUE_ID, `thread:${ROOT}`].sort())
   })
 
   it('a later visit adds to what the slot holds on the relay rather than replacing it', async () => {
@@ -92,7 +95,7 @@ describe('read state at the wire', () => {
     expect(slots()).toHaveLength(2)
     const second = slots()[1]
     expect(tagOf(second, 'd')).toBe(tagOf(first, 'd'))
-    expect(blobOf(second).contexts).toEqual({ [ISSUE]: AT / 1000, [FOLDER]: AT / 1000 + 5 })
+    expect(blobOf(second).contexts).toEqual({ [ISSUE]: AT / 1000, [ISSUE_ID]: AT / 1000, [FOLDER]: AT / 1000 + 5 })
   })
 
   it('an older read of the same thing does not move its marker back', async () => {
@@ -114,6 +117,6 @@ describe('read state at the wire', () => {
     view.unmount()
 
     expect(slots()).toHaveLength(2)
-    expect(Object.keys(blobOf(slots()[1]).contexts).sort()).toEqual([ISSUE, FOLDER, `thread:${ROOT}`].sort())
+    expect(Object.keys(blobOf(slots()[1]).contexts).sort()).toEqual([ISSUE, ISSUE_ID, FOLDER, `thread:${ROOT}`].sort())
   })
 })
