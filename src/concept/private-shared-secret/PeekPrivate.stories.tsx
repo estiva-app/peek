@@ -3,8 +3,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconDots, IconFileText, IconLock, IconMessage, IconNote } from '@tabler/icons-react'
-import { Card, ConversationCard, ConversationHeading, ConversationLayout, Menu, MenuItem, MetaText, Tabs, Toolbar, ToolbarButton, WithTooltip } from '@estiva-app/ui'
+import { IconFileText, IconMessage, IconNote } from '@tabler/icons-react'
+import { ConversationCard, ConversationHeading, ConversationLayout, MenuItem, Tabs } from '@estiva-app/ui'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { DebugProvider } from '@/lib/debug'
 import { PeekDataProvider } from '@/api'
@@ -39,69 +39,13 @@ function NoteSurface({ children }: { children: ReactNode }) {
   return <div className="rounded-lg border border-accent-outline bg-accent-muted">{children}</div>
 }
 
-/**
- * How a note's card heads it, as in Leaf's prototype: none has your name or face, every note is yours (Miky, 2
- * December). `meta`: a quiet line above, a lock and when; `footer`: the words first, when under them; `bare`: the words
- * alone, a lock beside ⋯.
- */
-type NoteLook = 'meta' | 'footer' | 'bare'
-
-/** A private note's card: the words, with the head `look` picks, and ⋯ → Post as reply (or Post there). */
-function NoteCard({ look, time, postLabel, onPost, children }: { look: NoteLook; time: string; postLabel: string; onPost: () => void; children: ReactNode }) {
-  const more = (
-    <Toolbar aria-label="Note actions" surface={false}>
-      <Menu
-        align="right"
-        trigger={
-          <ToolbarButton tooltip="More actions" aria-label="More actions">
-            <IconDots size={16} stroke={1.5} />
-          </ToolbarButton>
-        }
-      >
-        <MenuItem label={postLabel} leading={<IconMessage size={16} stroke={1.5} />} onClick={onPost} />
-      </Menu>
-    </Toolbar>
-  )
-  const when = (
-    <MetaText>
-      <span className="inline-flex items-center gap-1">
-        <IconLock size={12} stroke={1.5} aria-hidden />
-        {time}
-      </span>
-    </MetaText>
-  )
-  return (
-    <Card fill="none" hover="fill" quietUntilHover>
-      <div className="flex flex-col gap-1 px-3 py-2 text-body-2 text-text-primary">
-        {look === 'meta' && (
-          <div className="flex items-center justify-between gap-2">
-            {when}
-            {more}
-          </div>
-        )}
-        {look === 'bare' ? (
-          <div className="flex items-start gap-2">
-            <p className="min-w-0 flex-1">{children}</p>
-            <WithTooltip label={`Only you · ${time}`}>
-              <span className="mt-1 text-text-muted">
-                <IconLock size={14} stroke={1.5} aria-label="Only you" />
-              </span>
-            </WithTooltip>
-            {more}
-          </div>
-        ) : (
-          <p>{children}</p>
-        )}
-        {look === 'footer' && (
-          <div className="flex items-center justify-between gap-2">
-            {when}
-            {more}
-          </div>
-        )}
-      </div>
-    </Card>
-  )
+/** An emoji drawn as a picture, for the avatar's place: the kit's avatar shows a picture as an image. */
+function emojiPicture(emoji: string): string {
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text x="16" y="17" dominant-baseline="middle" text-anchor="middle" font-size="22">${emoji}</text></svg>`)}`
 }
+
+/** Who a private note's card names: "Private note" with 🔒 for a face, as in Leaf, so its words line up with a message's. */
+const NOTE_AUTHOR = { name: 'Private note', picture: emojiPicture('🔒') }
 
 /** One message or note in the conversation. */
 interface Line {
@@ -134,7 +78,7 @@ function dollarNote(onNote: () => void) {
 }
 
 /** A DM drawn with the kit's parts: its messages and notes, and the box, which can write a private note. */
-function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false, look }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean; look: NoteLook }) {
+function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean }) {
   const [lines, setLines] = useState(start)
   const [note, setNote] = useState(startNote)
   const [extensions] = useState(() => [dollarNote(() => setNote(true))])
@@ -149,9 +93,9 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
           <div className="flex flex-col gap-1">
             {about}
             <NoteSurface>
-              <NoteCard look={look} time={ago(line.minutes)} postLabel={line.about ? 'Post as comment there' : 'Post as reply'} onPost={post}>
+              <ConversationCard author={NOTE_AUTHOR} time={ago(line.minutes)} own menu={<MenuItem label={line.about ? 'Post as comment there' : 'Post as reply'} leading={<IconMessage size={16} stroke={1.5} />} onClick={post} />}>
                 {line.text}
-              </NoteCard>
+              </ConversationCard>
             </NoteSurface>
           </div>
         ),
@@ -204,7 +148,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
 }
 
 /** Peek's People page with the DM open. */
-function PeekPrivate({ open, startNote, noteLook = 'meta' }: { open: 'me' | 'juan'; startNote?: boolean; noteLook?: NoteLook }) {
+function PeekPrivate({ open, startNote }: { open: 'me' | 'juan'; startNote?: boolean }) {
   return (
     <PeoplePageView
       loading={false}
@@ -218,7 +162,6 @@ function PeekPrivate({ open, startNote, noteLook = 'meta' }: { open: 'me' | 'jua
             title="Ana Duarte (you)"
             placeholder="Note to self…"
             notesOnly
-            look={noteLook}
             lines={[
               { id: 'n1', who: 'Ana Duarte', minutes: 600, text: 'Things to remember on Payments v2: the card form ships behind a flag; Greg owns the rollout.', note: true },
               { id: 'n2', who: 'Ana Duarte', minutes: 240, text: 'Five items is too many. Cut to three before the review? Check with Mia first.', note: true, about: 'Launch plan · Product' },
@@ -230,7 +173,6 @@ function PeekPrivate({ open, startNote, noteLook = 'meta' }: { open: 'me' | 'jua
             title="Juan Foley"
             placeholder="Message Juan…"
             startNote={startNote}
-            look={noteLook}
             lines={[
               { id: 'm1', who: 'Juan Foley', minutes: 50, text: 'Can we move the launch post to Thursday? The press list is still changing.' },
               { id: 'm2', who: 'Ana Duarte', minutes: 15, text: 'Reply, sleep on it: yes to Thursday, but only if the press list is final.', note: true },
@@ -271,14 +213,8 @@ type Story = StoryObj<typeof meta>
  */
 export const OnlyMe: Story = { name: 'Only me: your DM with yourself', args: { open: 'me' } }
 
-/** A private note under Juan's message, which only you see, to sleep on. ⋯: Post as reply. Note head A: a quiet line above. */
-export const NoteInDm: Story = { name: 'DM: your private note (head A, a quiet line)', args: { open: 'juan', noteLook: 'meta' } }
-
-/** Note head B: the words first, when under them. */
-export const NoteHeadB: Story = { name: 'DM: your private note (head B, words first)', args: { open: 'juan', noteLook: 'footer' } }
-
-/** Note head C: the words alone, a lock beside ⋯. */
-export const NoteHeadC: Story = { name: 'DM: your private note (head C, words alone)', args: { open: 'juan', noteLook: 'bare' } }
+/** A private note under Juan's message, which only you see, to sleep on: 🔒 Private note, lined up with the messages. ⋯: Post as reply. */
+export const NoteInDm: Story = { name: 'DM: your private note', args: { open: 'juan' } }
 
 /** `$` then Enter in the box: it writes a private note, and Message is one tab away. */
 export const DollarNote: Story = {
