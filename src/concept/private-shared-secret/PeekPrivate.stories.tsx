@@ -3,9 +3,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconFileText, IconMessage, IconNote, IconNotes, IconPlus } from '@tabler/icons-react'
+import { IconFileText, IconMessage, IconNote, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
 import { DeskPageView, type DeskRow } from '@/pages/DeskPage'
-import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, Tabs } from '@estiva-app/ui'
+import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, ReplyCard, Tabs, Thread } from '@estiva-app/ui'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { ConceptPrivateScreen } from '@/components/NavRail'
 import { PeekFrame } from '@/layouts/PeekFrame'
@@ -52,6 +52,9 @@ function emojiPicture(emoji: string): string {
 /** Who a private note's card names: "Private note" with 🔒 for a face, as in Leaf, so its words line up with a message's. */
 const NOTE_AUTHOR = { name: 'Private note', picture: emojiPicture('🔒') }
 
+/** A note shared with one person besides you: 👥 for a face, and who it is with in the name's place. */
+const sharedNoteAuthor = (person: string) => ({ name: `Note · you and ${person}`, picture: emojiPicture('👥') })
+
 /** One message or note in the conversation. */
 interface Line {
   id: string
@@ -66,8 +69,10 @@ interface Line {
   inDm?: boolean
   /** What it is about is one of your private topics. */
   inTopic?: boolean
-  /** A private note only: your bot's answer under it, which only the two of you read. */
-  botAnswer?: string
+  /** The one reply in its thread: your bot's, or the person a note is shared with. */
+  answer?: { who: string; bot?: boolean; text: string }
+  /** A note only: the one person it is shared with besides you (Miky, 2 December). */
+  sharedWith?: string
 }
 
 /** `$` then Enter, alone in the box: the box writes a private note. */
@@ -88,37 +93,65 @@ function dollarNote(onNote: () => void) {
 }
 
 /** A DM drawn with the kit's parts: its messages and notes, and the box, which can write a private note. */
-function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean }) {
+function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false, startOpen }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean; startOpen?: string }) {
   const [lines, setLines] = useState(start)
   const [note, setNote] = useState(startNote)
+  const [open, setOpen] = useState(startOpen)
   const [extensions] = useState(() => [dollarNote(() => setNote(true))])
   const items = lines.map((line) => {
     const post = () => setLines((was) => was.map((l) => (l.id === line.id ? { ...l, note: false, about: undefined } : l)))
     // Where a note in your DM with yourself is about: the conversation's own heading, above its note.
     const about = line.about ? <ConversationHeading icon={line.inDm ? <IconMessage size={14} stroke={1.5} /> : line.inTopic ? <KindIcon kind="topic" tone="inherit" /> : <IconFileText size={14} stroke={1.5} />} name={line.about} /> : undefined
+    // An answer is a reply, in the thread as any other (Miky, 2 December); under a note, the thread is only for who the note is for.
+    const { answer } = line
+    const replies = answer ? { count: 1, faces: [{ name: answer.who, ...(answer.bot ? { bot: true } : {}) }], last: ago(line.minutes - 1) } : undefined
+    const reply = answer && (
+      <ReplyCard author={{ name: answer.who, ...(answer.bot ? { bot: true } : {}) }} time={ago(line.minutes - 1)}>
+        {answer.text}
+      </ReplyCard>
+    )
+    const forWhom = line.sharedWith ? `only you and ${line.sharedWith}` : answer?.bot ? `only you and ${answer.who}` : 'only you'
+    const thread = (
+      <Thread
+        place="beside"
+        title={line.note ? `${line.sharedWith ? 'Note' : 'Private note'} · ${forWhom}` : undefined}
+        onClose={() => setOpen(undefined)}
+        box={<CommentBox label="Reply…" placeholder="Reply…" people={[]} send={async () => ({ accepted: true })} />}
+      >
+        {line.note && reply ? <NoteSurface>{reply}</NoteSurface> : reply}
+      </Thread>
+    )
     if (line.note)
       return {
         id: line.id,
+        thread,
         card: (
           <div className="flex flex-col gap-1">
             {about}
             <NoteSurface>
-              <ConversationCard author={NOTE_AUTHOR} time={ago(line.minutes)} own menu={<MenuItem label={line.about ? 'Post as comment there' : 'Post as reply'} leading={<IconMessage size={16} stroke={1.5} />} onClick={post} />}>
+              <ConversationCard
+                author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
+                time={ago(line.minutes)}
+                own
+                replies={replies}
+                menu={
+                  <>
+                    <MenuItem label={line.about ? 'Post as comment there' : 'Post as reply'} leading={<IconMessage size={16} stroke={1.5} />} onClick={post} />
+                    {!line.sharedWith && <MenuItem label="Share with…" leading={<IconUserPlus size={16} stroke={1.5} />} onClick={noop} />}
+                  </>
+                }
+              >
                 {line.text}
               </ConversationCard>
-              {line.botAnswer && (
-                <ConversationCard author={{ name: 'Claude', bot: true }} time={ago(line.minutes - 1)}>
-                  {line.botAnswer}
-                </ConversationCard>
-              )}
             </NoteSurface>
           </div>
         ),
       }
     return {
       id: line.id,
+      thread,
       card: (
-        <ConversationCard author={{ name: line.who, ...(line.bot ? { bot: true } : {}) }} time={ago(line.minutes)} own={line.who === 'Ana Duarte'}>
+        <ConversationCard author={{ name: line.who, ...(line.bot ? { bot: true } : {}) }} time={ago(line.minutes)} own={line.who === 'Ana Duarte'} replies={replies}>
           {line.text}
         </ConversationCard>
       ),
@@ -129,6 +162,8 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
       threads="beside"
       title={title}
       items={items}
+      open={open}
+      onOpenChange={setOpen}
       box={
         <CommentBox
           key={note ? 'note' : 'message'}
@@ -226,20 +261,34 @@ function PrivateScreen({ open, called }: { open: 'all' | 'bot' | 'q1'; called: '
  */
 const BOT_ON_PAGE: Line[] = [
   { id: 'p1', who: 'Juan Foley', minutes: 180, text: 'Press list is final. The post can go out Thursday at nine.' },
-  { id: 'p2', who: 'Ana Duarte', minutes: 60, text: '@Claude what is still open before Thursday?' },
-  { id: 'p3', who: 'Claude', bot: true, minutes: 59, text: 'Two things: Greg has not confirmed the Payments v2 rollout date, and the launch plan still lists five menu items where the review asked for three.' },
+  {
+    id: 'p2',
+    who: 'Ana Duarte',
+    minutes: 60,
+    text: '@Claude what is still open before Thursday?',
+    answer: { who: 'Claude', bot: true, text: 'Two things: Greg has not confirmed the Payments v2 rollout date, and the launch plan still lists five menu items where the review asked for three.' },
+  },
   {
     id: 'p4',
     who: 'Ana Duarte',
     minutes: 20,
     text: 'Juan keeps moving the date. Is this the third time?',
     note: true,
-    botAnswer: 'The fourth: 12 Nov, 19 Nov, 26 Nov and now Thursday. Each time the press list was the reason.',
+    answer: { who: 'Claude', bot: true, text: 'The fourth: 12 Nov, 19 Nov, 26 Nov and now Thursday. Each time the press list was the reason.' },
+  },
+  {
+    id: 'p5',
+    who: 'Ana Duarte',
+    minutes: 10,
+    text: 'Should we tell Juan the date is final this time, whatever the press list says?',
+    note: true,
+    sharedWith: 'Mia Chen',
+    answer: { who: 'Mia Chen', text: 'Yes. I will say it in Thursday’s stand-up, so it comes from both of us.' },
   },
 ]
 
 /** The Initiatives screen with one open, or a team's topic under Teams: its list, and its conversation. */
-function PageWithBot({ where }: { where: 'initiative' | 'topic' }) {
+function PageWithBot({ where, thread }: { where: 'initiative' | 'topic'; thread?: string }) {
   const initiative = where === 'initiative'
   return (
     <PeekFrame
@@ -260,7 +309,7 @@ function PageWithBot({ where }: { where: 'initiative' | 'topic' }) {
           )}
         </RailListColumn>
       }
-      rightPanel={<Dm key={where} title={initiative ? 'Launch v2' : 'Launch'} placeholder={initiative ? 'Message Launch v2…' : 'Message Launch…'} lines={BOT_ON_PAGE} />}
+      rightPanel={<Dm key={where} title={initiative ? 'Launch v2' : 'Launch'} placeholder={initiative ? 'Message Launch v2…' : 'Message Launch…'} lines={BOT_ON_PAGE} startOpen={thread} />}
     />
   )
 }
@@ -327,10 +376,10 @@ const ROUTE: Record<Open, string> = {
 }
 
 /** Peek's People page with the DM open, the fifth screen by the name it is given, the Desk with Mine, or a page your bot answers on. */
-function PeekPrivate({ open, startNote, called = 'Mine' }: { open: Open; startNote?: boolean; called?: 'Private' | 'Mine' }) {
+function PeekPrivate({ open, startNote, called = 'Mine', thread }: { open: Open; startNote?: boolean; called?: 'Private' | 'Mine'; thread?: string }) {
   if (open.startsWith('private-')) return <PrivateScreen open={open.slice(8) as 'all' | 'bot' | 'q1'} called={called} />
   if (open.startsWith('desk-')) return <DeskWithMine open={open === 'desk-mine' ? 'all' : (open.slice(5) as DeskOpen)} />
-  if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} />
+  if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} thread={thread} />
   return (
     <PeoplePageView
       loading={false}
@@ -417,11 +466,20 @@ export const MineDeskTopic: Story = { name: 'Mine on the Desk: a private topic',
 /** Not chosen (Miky, 2 December): Mine as a fifth screen in the rail, apart from the Desk. */
 export const PrivateScreenAll: Story = { name: 'Not chosen: Mine as a fifth screen', args: { open: 'private-all' } }
 
-/** An initiative: you ask your bot in front of everyone and it answers there; your private note's answer is yours alone. */
-export const BotOnInitiative: Story = { name: 'Initiative: your bot answers', args: { open: 'initiative' } }
+/**
+ * An initiative: you ask your bot in front of everyone, and its answer is a reply in the thread, as any other
+ * (Miky, 2 December). The thread is open beside the conversation.
+ */
+export const BotOnInitiative: Story = { name: 'Initiative: your bot answers in the thread', args: { open: 'initiative', thread: 'p2' } }
 
-/** The same in a team's topic, under Teams. */
-export const BotOnTopic: Story = { name: 'Team topic: your bot answers', args: { open: 'topic' } }
+/** A team's topic: your private note's thread open, your bot's answer in it; the thread says it is only you and Claude. */
+export const BotOnTopic: Story = { name: 'Team topic: your bot answers your private note', args: { open: 'topic', thread: 'p4' } }
+
+/**
+ * A note shared with one person (Miky, 2 December): 👥 and "Note · you and Mia Chen" in the face's and the name's place,
+ * still in the note's colour; Mia's answer in its thread, which only the two of you read. ⋯ on a private note: Share with….
+ */
+export const NoteShared: Story = { name: 'Initiative: a note shared with Mia', args: { open: 'initiative', thread: 'p5' } }
 
 
 /** A private note under Juan's message, which only you see, to sleep on: 🔒 Private note, lined up with the messages. ⋯: Post as reply. */
