@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconAlertTriangle, IconFileText, IconHash, IconMessage, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
+import { IconAlertTriangle, IconDoorEnter, IconEyeOff, IconFileText, IconHash, IconLock, IconMessage, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
 import { DeskPageView, type DeskRow } from '@/pages/DeskPage'
 import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, ReplyCard, Thread } from '@estiva-app/ui'
 import { SectionHeader } from '@/components/ui/SectionHeader'
@@ -13,7 +13,7 @@ import { RailListColumn } from '@/layouts/RailListColumn'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { DebugProvider } from '@/lib/debug'
 import { PeekDataProvider } from '@/api'
-import { Chip } from '@estiva-app/ui'
+import { Chip, CommandPalette, CommandPaletteSearch, LinkCard, PinnedComment, ToastProvider, useToast } from '@estiva-app/ui'
 import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef } from 'react'
 import { NOTE_BOX, SendAs } from './SendAs'
@@ -35,6 +35,9 @@ const ago = (minutes: number) => (minutes < 60 ? `${minutes} min ago` : `${Math.
 
 const PEOPLE: PeopleListItem[] = [
   { id: 'juan', name: 'Juan Foley', isUnread: true, isUrgent: false, canHide: true },
+  // Mia answered the note you shared with her: her DM's dot says so (Miky, 2 December).
+  { id: 'mia', name: 'Mia Chen', isUnread: true, isUrgent: false, canHide: true },
+  { id: 'group', name: 'Mia Chen, Ravi Mehta', isUnread: false, isUrgent: false, canHide: true },
   { id: 'greg', name: 'Greg Bothman', isUnread: false, isUrgent: false, canHide: true },
   { id: 'hallie', name: 'Hallie Pratt', isUnread: false, isUrgent: false, canHide: false },
 ]
@@ -64,8 +67,9 @@ const sharedNoteAuthor = (person: string) => ({ name: `Note · you and ${person}
  * kit's small Chip in the word's tint with its icon, in the card's head row after the time. The note around it stays a
  * normal private note (Miky, 2 December).
  */
-function HighlightWord({ type }: { type: 'concern' }) {
-  return <Chip size="small" type="error" label={type === 'concern' ? 'Concern' : type} leadingIcon={<IconAlertTriangle size={10} stroke={2} />} />
+function HighlightWord({ type }: { type: 'concern' | 'decision' }) {
+  if (type === 'decision') return <Chip size="small" type="info" label="Decision" />
+  return <Chip size="small" type="error" label="Concern" leadingIcon={<IconAlertTriangle size={10} stroke={2} />} />
 }
 
 /** Concept only: puts a chip into the kit card's head row, after the time, as the Insights, Journal and Risks prototype does. */
@@ -101,6 +105,18 @@ interface Reply {
   minutes: number
   text: string
   note?: boolean
+  /** Your bot's answer: where it comes from. In public, only what everyone there can read (Miky, 2 December). */
+  from?: string
+}
+
+/** A message's words, and under a bot's answer the quiet line naming where it comes from. */
+function Said({ text, from }: { text: string; from?: string }) {
+  return (
+    <>
+      {text}
+      {from && <span className="mt-1 block text-caption text-text-muted">From: {from}</span>}
+    </>
+  )
 }
 
 interface Line {
@@ -117,11 +133,15 @@ interface Line {
   /** What it is about is one of your private topics. */
   inTopic?: boolean
   /** The one reply in its thread: your bot's, or the person a note is shared with. */
-  answer?: { who: string; bot?: boolean; text: string }
+  answer?: { who: string; bot?: boolean; text: string; from?: string }
   /** A longer thread: its replies in order, one of them perhaps your private note. */
   thread?: Reply[]
-  /** A note only: its word, which makes it a private highlight, "Concern" (the brainstorm's 3A: a note with a word). */
-  word?: 'concern'
+  /** Its highlight word: on a note, a private highlight, "Concern" (the brainstorm's 3A: a note with a word); on a message, the team's. */
+  word?: 'concern' | 'decision'
+  /** Your bot's own words: where they come from. */
+  from?: string
+  /** It carries a link to a private page, which the reader can't open. */
+  privateLink?: boolean
   /** A note only: the one person it is shared with besides you (Miky, 2 December). */
   sharedWith?: string
 }
@@ -144,10 +164,11 @@ function dollarNote(onNote: () => void) {
 }
 
 /** A DM drawn with the kit's parts: its messages and notes, and the box, which can write a private note. */
-function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false, startOpen }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean; startOpen?: string }) {
+function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false, startOpen, top }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean; startOpen?: string; top?: ReactNode }) {
   const [lines, setLines] = useState(start)
   const [note, setNote] = useState(startNote)
   const [open, setOpen] = useState(startOpen)
+  const { showToast } = useToast()
   const [extensions] = useState(() => [dollarNote(() => setNote(true))])
   const items = lines.map((line) => {
     const post = () => setLines((was) => was.map((l) => (l.id === line.id ? { ...l, note: false, about: undefined } : l)))
@@ -164,12 +185,12 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
       r.note ? (
         <NoteSurface key={i}>
           <ReplyCard author={NOTE_AUTHOR} time={ago(r.minutes)} own>
-            {r.text}
+            <Said text={r.text} from={r.from} />
           </ReplyCard>
         </NoteSurface>
       ) : (
         <ReplyCard key={i} author={{ name: r.who, ...(r.bot ? { bot: true } : {}) }} time={ago(r.minutes)} own={r.who === 'Ana Duarte'}>
-          {r.text}
+          <Said text={r.text} from={r.from} />
         </ReplyCard>
       ),
     )
@@ -194,7 +215,8 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
             <NoteSurface>
               <InHeader label={line.word && <HighlightWord type={line.word} />}>
               <ConversationCard
-                author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
+                // Your bot's own private note (your Concern, later) wears its face, in the note's colour.
+                author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : line.bot ? { name: line.who, bot: true } : NOTE_AUTHOR}
                 time={ago(line.minutes)}
                 own
                 replies={replies}
@@ -205,7 +227,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
                   </>
                 }
               >
-                {line.text}
+                <Said text={line.text} from={line.from} />
               </ConversationCard>
               </InHeader>
             </NoteSurface>
@@ -216,9 +238,13 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
       id: line.id,
       thread,
       card: (
-        <ConversationCard author={{ name: line.who, ...(line.bot ? { bot: true } : {}) }} time={ago(line.minutes)} own={line.who === 'Ana Duarte'} replies={replies}>
-          {line.text}
-        </ConversationCard>
+        <InHeader label={line.word && <HighlightWord type={line.word} />}>
+          <ConversationCard author={{ name: line.who, ...(line.bot ? { bot: true } : {}) }} time={ago(line.minutes)} own={line.who === 'Ana Duarte'} replies={replies}>
+            <Said text={line.text} from={line.from} />
+            {/* What Mia sees of Ana's private page: the kit's card for a link she can't open, and nothing of the page. */}
+            {line.privateLink && <LinkCard link={{ state: 'unavailable', kind: 'page', noun: 'page' }} />}
+          </ConversationCard>
+        </InHeader>
       ),
     }
   })
@@ -229,6 +255,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
       items={items}
       open={open}
       onOpenChange={setOpen}
+      top={top}
       box={(() => {
         const box = (
           <CommentBox
@@ -240,7 +267,10 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
             className={note || notesOnly ? NOTE_BOX : undefined}
             send={async (body) => {
               const text = JSON.stringify(body).match(/"text":"([^"]*)"/g)?.map((t) => t.slice(8, -1)).join(' ') ?? ''
-              setLines((was) => [...was, { id: `new-${was.length}`, who: 'Ana Duarte', minutes: 0, text, note: note || notesOnly }])
+              const id = `new-${lines.length}`
+              setLines((was) => [...was, { id, who: 'Ana Duarte', minutes: 0, text, note: note || notesOnly }])
+              // Undo for a few seconds after any send (Miky, 2 December): the catch for the wrong kind, message or note.
+              showToast({ label: note || notesOnly ? 'Private note saved' : 'Sent', actionLabel: 'Undo', durationMs: 5000, onAction: () => setLines((was) => was.filter((l) => l.id !== id)) })
               setNote(false)
               return { accepted: true }
             }}
@@ -338,7 +368,8 @@ const BOT_ON_PAGE: Line[] = [
     who: 'Ana Duarte',
     minutes: 60,
     text: '@Claude what is still open before Thursday?',
-    answer: { who: 'Claude', bot: true, text: 'Two things: Greg has not confirmed the Payments v2 rollout date, and the launch plan still lists five menu items where the review asked for three.' },
+    // A public answer uses only what everyone here can read (Miky, 2 December), and says where it comes from.
+    answer: { who: 'Claude', bot: true, text: 'Two things: Greg has not confirmed the Payments v2 rollout date, and the launch plan still lists five menu items where the review asked for three.', from: 'Launch plan · #payments' },
   },
   {
     id: 'p4',
@@ -346,7 +377,7 @@ const BOT_ON_PAGE: Line[] = [
     minutes: 20,
     text: 'Juan keeps moving the date. Is this the third time?',
     note: true,
-    answer: { who: 'Claude', bot: true, text: 'The fourth: 12 Nov, 19 Nov, 26 Nov and now Thursday. Each time the press list was the reason.' },
+    answer: { who: 'Claude', bot: true, text: 'The fourth: 12 Nov, 19 Nov, 26 Nov and now Thursday. Each time the press list was the reason.', from: 'this initiative · your notes 🔒' },
   },
   {
     id: 'p5',
@@ -392,11 +423,94 @@ const A_REAL_DAY: Line[] = [
     text: '10% for one day may be too little to see a problem before everyone gets it Thursday.',
     note: true,
     word: 'concern',
-    answer: { who: 'Claude', bot: true, text: 'Kept with your concerns. Payments v1 showed its first errors on day two at 10%. Want me to bring it up with Greg before the 3pm review, or leave it to you?' },
+    answer: { who: 'Claude', bot: true, text: 'Kept with your concerns. Payments v1 showed its first errors on day two at 10%. Want me to bring it up with Greg before the 3pm review, or leave it to you?', from: 'Payments v1 · your notes 🔒' },
   },
-  { id: 'd8', who: 'Greg Bothman', minutes: 45, text: 'Error rate on staging is flat for 24 hours. Good to go for Wednesday.' },
+  { id: 'd8', who: 'Greg Bothman', minutes: 45, text: 'Payments v2: 10% Wednesday, everyone Thursday. Error rate on staging is flat for 24 hours.', word: 'decision' },
+  // Your Concern, later (Miky, 2 December): when a Decision lands on what you flagged, your bot reminds you, privately.
+  {
+    id: 'd8b',
+    who: 'Claude',
+    bot: true,
+    minutes: 44,
+    text: 'You flagged a Concern on this this morning: 10% for one day may be too little. Staging had no real traffic, so flat errors there say little. Raise it before Thursday?',
+    note: true,
+    from: 'your Concern 🔒 · Payments v1',
+  },
   { id: 'd9', who: 'Hallie Pratt', minutes: 10, text: 'Post is scheduled: Thursday 9:00.' },
 ]
+
+/** The cheatsheet you keep on the initiative: your private note, pinned at the top for you alone (Miky, 2 December). */
+const PINNED_FOR_YOU = (
+  <NoteSurface>
+    <PinnedComment author={NOTE_AUTHOR} time="Pinned for you" words="Greg owns the rollout, behind the card-form flag. Juan has the press list. Review is Thursdays at 3pm." />
+  </NoteSurface>
+)
+
+/** Where a Teams story stands: HR from outside or as a member, Leadership (secret) as a member, or #launch as Mia. */
+type TeamsAt = 'hr-outside' | 'hr-inside' | 'leadership' | 'link-mia'
+
+const ASK_HR: Line[] = [
+  { id: 'h1', who: 'Ravi Mehta', minutes: 300, text: 'How long is parental leave, and does it start from the first day?' },
+  { id: 'h2', who: 'Lena Novak', minutes: 280, text: 'Sixteen weeks, from the first day. The policy page has the rest.' },
+  { id: 'h3', who: 'Juan Foley', minutes: 60, text: 'Is December payroll on the 20th as usual?' },
+]
+const HIRING: Line[] = [
+  { id: 'i1', who: 'Lena Novak', minutes: 200, text: 'Two offers out for the designer role. Answers by Friday.' },
+  { id: 'i2', who: 'Tom Reyes', minutes: 120, text: 'Second-round notes are in. I lean towards Priya.' },
+]
+const TEAM_CHANGES: Line[] = [
+  { id: 'l1', who: 'Mia Chen', minutes: 400, text: 'Draft of the January team changes is in the doc. Nothing goes out before the all-hands.' },
+  { id: 'l2', who: 'Ana Duarte', minutes: 90, text: 'Read it. The platform move makes sense; Greg should hear it from me first.' },
+]
+/** #launch as Mia: Ana pastes a link to her private draft, and Mia's card says only that she can't open it. */
+const LINK_AS_MIA: Line[] = [
+  { id: 'k1', who: 'Juan Foley', minutes: 120, text: 'Post is booked for Thursday at nine.' },
+  { id: 'k2', who: 'Ana Duarte', minutes: 30, text: 'My notes on the plan are in my draft, I will publish it after the review:', privateLink: true },
+]
+
+/**
+ * Peek's Teams with a private and a secret team (Miky, 2 December). HR is private: from outside you see its front
+ * topic, which anyone can write in, and Ask to join; as a member, its inside too. Leadership is secret: only its
+ * members see it at all. Every topic keeps #; the box says who reads what you write.
+ */
+function TeamsWithPrivate({ at }: { at: TeamsAt }) {
+  const member = at === 'hr-inside'
+  const open = {
+    'hr-outside': { title: 'Ask HR', lines: ASK_HR, placeholder: 'Message Ask HR, the whole company reads it…' },
+    'hr-inside': { title: 'Hiring committee', lines: HIRING, placeholder: 'Message Hiring committee, HR only…' },
+    leadership: { title: 'Team changes', lines: TEAM_CHANGES, placeholder: 'Message Team changes, Leadership only…' },
+    'link-mia': { title: 'Launch', lines: LINK_AS_MIA, placeholder: 'Message Launch…' },
+  }[at]
+  const hash = <IconHash size={16} stroke={1.5} />
+  return (
+    <PeekFrame
+      leftPanel={
+        <RailListColumn title="Teams" rememberAs="folders">
+          <SectionHeader title="Product" hover="none" />
+          <NavItem href="#" label="Launch" icon={hash} active={at === 'link-mia'} />
+          <SectionHeader title="HR" icon={<IconLock size={14} stroke={1.5} />} hover="none" />
+          <NavItem href="#" label="Ask HR" icon={hash} active={at === 'hr-outside'} />
+          {member ? (
+            <>
+              <NavItem href="#" label="Hiring committee" icon={hash} active />
+              <NavItem href="#" label="Payroll" icon={hash} />
+            </>
+          ) : (
+            <NavItem href="#" label="Ask to join HR" icon={<IconDoorEnter size={16} stroke={1.5} />} />
+          )}
+          {/* A secret team: only its members have it in their list, and it is never offered in a mention. */}
+          {at === 'leadership' && (
+            <>
+              <SectionHeader title="Leadership" icon={<IconEyeOff size={14} stroke={1.5} />} hover="none" />
+              <NavItem href="#" label="Team changes" icon={hash} active />
+            </>
+          )}
+        </RailListColumn>
+      }
+      rightPanel={<Dm key={at} title={open.title} placeholder={open.placeholder} lines={open.lines} />}
+    />
+  )
+}
 
 /** The Initiatives screen with one open, or a team's topic under Teams: its list, and its conversation. */
 function PageWithBot({ where, thread, lines = BOT_ON_PAGE }: { where: 'initiative' | 'topic'; thread?: string; lines?: Line[] }) {
@@ -420,7 +534,7 @@ function PageWithBot({ where, thread, lines = BOT_ON_PAGE }: { where: 'initiativ
           )}
         </RailListColumn>
       }
-      rightPanel={<Dm key={where} title={initiative ? 'Launch v2' : 'Launch'} placeholder={initiative ? 'Message Launch v2…' : 'Message Launch…'} lines={lines} startOpen={thread} />}
+      rightPanel={<Dm key={where} title={initiative ? 'Launch v2' : 'Launch'} placeholder={initiative ? 'Message Launch v2…' : 'Message Launch…'} lines={lines} startOpen={thread} top={initiative && lines === A_REAL_DAY ? PINNED_FOR_YOU : undefined} />}
     />
   )
 }
@@ -479,7 +593,40 @@ function DeskWithMine({ open }: { open: DeskOpen }) {
   )
 }
 
-type Open = 'me' | 'juan' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'desk-bot' | 'desk-q1' | 'initiative' | 'topic'
+type Open = 'me' | 'juan' | 'mia' | 'group' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'desk-bot' | 'desk-q1' | 'initiative' | 'topic' | TeamsAt | 'search-you' | 'search-mia'
+
+/**
+ * What another person doesn't see (Miky, 2 December): the same search, ⌘K, as you and as Mia. You find your private
+ * note, marked Only you; Mia finds the team's messages and nothing of your notes.
+ */
+function SearchAs({ who }: { who: 'you' | 'mia' }) {
+  const [q, setQ] = useState('Thursday')
+  const groups =
+    who === 'you'
+      ? [
+          { label: 'Messages', rows: [{ id: 'm1', label: 'Can we move the launch post to Thursday? The press list is still changing.', description: 'Juan Foley · DM', icon: (<IconMessage size={16} stroke={1.5} />), onSelect: noop }] },
+          { label: 'Your private notes', rows: [{ id: 'n1', label: 'Reply, sleep on it: yes to Thursday, but only if the press list is final.', description: 'Only you · on Juan’s message', icon: (<IconLock size={16} stroke={1.5} />), onSelect: noop }] },
+        ]
+      : [{ label: 'Messages', rows: [{ id: 'k1', label: 'Post is booked for Thursday at nine.', description: 'Juan Foley · #launch', icon: (<IconHash size={16} stroke={1.5} />), onSelect: noop }] }]
+  return (
+    <CommandPalette open onOpenChange={noop} label="Peek" where={who === 'you' ? 'Searching as you' : 'Searching as Mia Chen'}>
+      <CommandPaletteSearch query={q} onQueryChange={setQ} placeholder="Search Peek…" groups={groups} />
+    </CommandPalette>
+  )
+}
+
+/** Your DM with Mia: the note you shared with her shows here too, as a reference to where it is (Miky, 2 December). */
+const WITH_MIA: Line[] = [
+  { id: 'a1', who: 'Mia Chen', minutes: 2000, text: 'Lunch Thursday?' },
+  { id: 'a2', who: 'Ana Duarte', minutes: 1990, text: 'Yes, 12:30 downstairs.' },
+  { ...BOT_ON_PAGE.find((l) => l.id === 'p5')!, id: 'a3', about: 'Launch v2', inTopic: true },
+]
+
+/** A group DM that holds a page (Shared, lean 1B): the three of you read it, nobody else. */
+const WITH_MIA_AND_RAVI: Line[] = [
+  { id: 'g1', who: 'Ana Duarte', minutes: 300, text: 'The onboarding copy draft is in here. Only the three of us can read it until I publish it.' },
+  { id: 'g2', who: 'Ravi Mehta', minutes: 200, text: 'Read it. The second screen says “workspace”; we say team everywhere else.' },
+]
 
 /** Where each story opens, for the rail to light the right screen. */
 const ROUTE: Record<Open, string> = {
@@ -493,6 +640,14 @@ const ROUTE: Record<Open, string> = {
   'desk-q1': '/app/desk',
   initiative: '/app/initiatives',
   topic: '/app/teams',
+  mia: '/app/dms/mia',
+  group: '/app/dms/group',
+  'hr-outside': '/app/teams',
+  'hr-inside': '/app/teams',
+  leadership: '/app/teams',
+  'link-mia': '/app/teams',
+  'search-you': '/app/dms/juan',
+  'search-mia': '/app/teams',
 }
 
 /** Peek's People page with the DM open, the fifth screen by the name it is given, the Desk with Mine, or a page your bot answers on. */
@@ -500,6 +655,21 @@ function PeekPrivate({ open, startNote, called = 'Mine', thread, day }: { open: 
   if (open.startsWith('private-')) return <PrivateScreen open={open.slice(8) as 'all' | 'bot' | 'q1'} called={called} />
   if (open.startsWith('desk-')) return <DeskWithMine open={open === 'desk-mine' ? 'all' : (open.slice(5) as DeskOpen)} />
   if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} thread={thread} {...(day ? { lines: A_REAL_DAY } : {})} />
+  if (open === 'hr-outside' || open === 'hr-inside' || open === 'leadership' || open === 'link-mia') return <TeamsWithPrivate at={open} />
+  if (open === 'search-mia')
+    return (
+      <>
+        <TeamsWithPrivate at="link-mia" />
+        <SearchAs who="mia" />
+      </>
+    )
+  if (open === 'search-you')
+    return (
+      <>
+        <PeekPrivate open="juan" />
+        <SearchAs who="you" />
+      </>
+    )
   return (
     <PeoplePageView
       loading={false}
@@ -518,6 +688,15 @@ function PeekPrivate({ open, startNote, called = 'Mine', thread, day }: { open: 
               { id: 'n2', who: 'Ana Duarte', minutes: 240, text: 'Five items is too many. Cut to three before the review? Check with Mia first.', note: true, about: 'Launch plan · Product' },
               { id: 'n3', who: 'Ana Duarte', minutes: 15, text: 'Reply to Juan, sleep on it: yes to Thursday, but only if the press list is final.', note: true, about: 'Juan Foley', inDm: true },
             ]}
+          />
+        ) : open === 'mia' ? (
+          <Dm title="Mia Chen" placeholder="Message Mia…" lines={WITH_MIA} />
+        ) : open === 'group' ? (
+          <Dm
+            title="Mia Chen, Ravi Mehta"
+            placeholder="Message Mia and Ravi…"
+            lines={WITH_MIA_AND_RAVI}
+            top={<ConversationHeading icon={<IconFileText size={14} stroke={1.5} />} name="Onboarding copy · a page the three of you share" />}
           />
         ) : (
           <Dm
@@ -549,7 +728,9 @@ const meta = {
             <DebugProvider>
               <PeekDataProvider>
                 <LastSelectionProvider>
-                  <Story />
+                  <ToastProvider>
+                    <Story />
+                  </ToastProvider>
                 </LastSelectionProvider>
               </PeekDataProvider>
             </DebugProvider>
@@ -634,6 +815,44 @@ export const DollarNote: Story = {
     await expect(await within(canvasElement).findByRole('textbox', { name: 'A private note only you see…' })).toBeVisible()
   },
 }
+
+/** Undo for a few seconds after any send, message or note (Miky, 2 December): the catch for sending the wrong kind. */
+export const SendUndo: Story = {
+  name: 'DM: Sent · Undo',
+  args: { open: 'juan' },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('textbox', { name: 'Message Juan…' }))
+    await userEvent.keyboard('Thursday works.{Enter}')
+    await expect(await within(document.body).findByText('Sent')).toBeVisible()
+  },
+}
+
+/** Your Concern, later: Greg's Decision lands on what you flagged, and your bot reminds you under it, privately. The cheatsheet is pinned for you at the top. */
+export const ConcernLater: Story = { name: 'Initiative: your Concern, later; pinned for you', args: { open: 'initiative', day: true } }
+
+/** The note you shared with Mia shows in your DM with her too, under where it is; her answer lights the DM's dot. */
+export const SharedNoteInDm: Story = { name: 'DM: the note you shared with Mia', args: { open: 'mia' } }
+
+/** Shared is a group (lean 1B): your group DM with Mia and Ravi holds the page the three of you read. */
+export const GroupDmWithPage: Story = { name: 'DM: a group that holds a page', args: { open: 'group' } }
+
+/** A private team, from outside: HR's front topic, which anyone writes in, and Ask to join. The box says who reads it. */
+export const HrFromOutside: Story = { name: 'Teams: HR, private, from outside', args: { open: 'hr-outside' } }
+
+/** A private team, as a member: the front and the inside, each box saying who reads it. */
+export const HrInside: Story = { name: 'Teams: HR, private, as a member', args: { open: 'hr-inside' } }
+
+/** A secret team, as a member: Leadership is in your list only because you are in it. */
+export const LeadershipSecret: Story = { name: 'Teams: Leadership, secret, as a member', args: { open: 'leadership' } }
+
+/** What Mia sees of a link to your private draft: the kit's card for a page she can't open, and nothing of it. */
+export const LinkAsMia: Story = { name: 'As Mia: a link to your private page', args: { open: 'link-mia' } }
+
+/** The same search as you: your private note is found, marked Only you. */
+export const SearchAsYou: Story = { name: 'Search as you: your note is found', args: { open: 'search-you' } }
+
+/** The same search as Mia: the team's message, and nothing of your notes. */
+export const SearchAsMia: Story = { name: 'Search as Mia: no trace of your note', args: { open: 'search-mia' } }
 
 /** Send ▾ beside Send: Message or Private note, the other way to switch (Miky, 2 December). */
 export const SendMenu: Story = {
