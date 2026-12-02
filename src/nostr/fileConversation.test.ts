@@ -241,6 +241,21 @@ describe('fileConversationAsViewer reads the whole conversation below the roots'
     expect(found.roots.map((r) => r.id)).toEqual([root.id, legacyTopicComment.id])
   })
 
+  it('a file that changed type keeps the comment made while it was a To-do, and still drops another file’s (§6.15)', async () => {
+    // The same file, written first as a To-do (30852) and converted in place: one id, two addresses.
+    const TODO = `30852:${MIKY}:estiva-suits-updates`
+    const onTodo = event({
+      kind: COMMENT,
+      content: 'Said on the To-do',
+      tags: [['A', TODO], ['K', '30852'], ['P', MIKY], ['a', TODO], ['k', '30852'], ['p', MIKY], ['h', FOLDER]],
+    })
+    queryRelay.mockImplementation(relayOver([manifest, peekManifest, file, root, onTodo, mentionFromElsewhere, reply]))
+    const converted: ConversationContainer = { ...container, forms: [ADDRESS, TODO] }
+    const found = await fileConversationAsViewer(converted, [root.id, onTodo.id, mentionFromElsewhere.id], 'https://relay.test', token)
+    expect(found.roots.map((r) => r.body)).toEqual(['First', 'Said on the To-do'])
+    expect(found.replies[root.id]?.map((r) => r.body)).toEqual(['Agreed'])
+  })
+
   it('drops a root the relay no longer returns — a deleted comment is gone, not blank', async () => {
     const found = await fileConversationAsViewer(container, [root.id, 'f'.repeat(64)], 'https://relay.test', token)
     expect(found.roots.map((r) => r.id)).toEqual([root.id])

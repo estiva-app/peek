@@ -113,6 +113,11 @@ export type ConversationContainer =
       address: string
       /** The file's Folder — what every event written into this conversation carries as `h`. */
       h: string
+      /**
+       * Every form the file has had, `address` first, when it converted (§6.15, ATO-4; interop's `ForeignObject.forms`):
+       * a comment made on the To-do an issue was converted from is the issue's.
+       */
+      forms?: readonly string[]
     }
   | {
       kind: 'channel'
@@ -351,7 +356,7 @@ export function fileConversationAsViewer(
 
 /** {@link fileConversationAsViewer} over any query: the relay's, or the conversation store's (OPT-3). */
 async function fileConversationWith(container: FileContainer, rootIds: readonly string[], query: QueryFn): Promise<FileConversation> {
-  const { threads, gone } = await threadsWithGoneRoots(container.address, rootIds, query)
+  const { threads, gone } = await threadsWithGoneRoots(container.forms ?? [container.address], rootIds, query)
   return folded([...threadsDrawn(container, rootIds, threads), ...gone.events], query, (event) => withTags(fileCommentOf(event), event, container.address), undefined, gone)
 }
 
@@ -389,7 +394,7 @@ function threadsDrawn(container: FileContainer, rootIds: readonly string[], thre
     // produced `rootIds` already kept only those (interop's `conversationsOf`);
     // a `kind:9` among them is one the owner declares, so both are allowed here
     // and this re-reads only the tags.
-    .filter((root) => isCommentOn(root, container.address, DECLARABLE_COMMENT_KINDS))
+    .filter((root) => isCommentOn(root, container.forms ?? container.address, DECLARABLE_COMMENT_KINDS))
   return [...roots, ...roots.flatMap((root) => threads.replies[root.id] ?? [])]
 }
 
@@ -404,7 +409,7 @@ export async function fileThreadsAsViewer(
   relayUrl: string,
   token: StoredToken,
 ): Promise<FileThreads> {
-  const { threads, gone } = await threadsWithGoneRoots(address, rootIds, viewerQuery(relayUrl, token))
+  const { threads, gone } = await threadsWithGoneRoots([address], rootIds, viewerQuery(relayUrl, token))
   const replies: Record<string, FileComment[]> = {}
   for (const [rootId, list] of Object.entries(threads.replies)) replies[rootId] = list.map(fileCommentOf)
   // The gone comments, by the shared fold (§6.5): deleted by their author, or not returned.
@@ -422,21 +427,22 @@ export async function fileThreadsAsViewer(
 }
 
 /** interop's thread read, and beside it the replies whose comment is gone and what says whether it was deleted — both file panes' read. */
-async function threadsWithGoneRoots(address: string, rootIds: readonly string[], query: QueryFn): Promise<{ threads: Threads; gone: GoneRoots }> {
+async function threadsWithGoneRoots(forms: readonly string[], rootIds: readonly string[], query: QueryFn): Promise<{ threads: Threads; gone: GoneRoots }> {
+  const address = forms[0]!
   const [threads, onFile] = await Promise.all([
     threadEventsWith(address, rootIds, query),
     // Only for replies whose comment was deleted: a refusal here costs those, not the conversation.
-    commentsOnFile(address, query).catch(() => []),
+    commentsOnFile(forms, query).catch(() => []),
   ])
   // What the relay still holds and this read reached. Not `rootIds`: a re-read
   // right after a delete still asks about the deleted root, and its replies,
   // which `#e` still returns, would hang from a root that is not drawn.
   const known = new Set(Object.keys(threads.roots))
   for (const [rootId, list] of Object.entries(threads.replies)) if (known.has(rootId)) for (const e of list) known.add(e.id)
-  const nested = nestedRepliesOf(threads, onFile, address)
+  const nested = nestedRepliesOf(threads, onFile, forms)
   // Filed in their thread, so not taken for the replies of a gone comment below.
   for (const list of Object.values(nested)) for (const event of list) known.add(event.id)
-  const gone = await goneRootsOf(onFile, known, address, query).catch(() => NONE_GONE)
+  const gone = await goneRootsOf(onFile, known, forms, query).catch(() => NONE_GONE)
   const replies = { ...threads.replies }
   for (const [rootId, more] of Object.entries(nested)) replies[rootId] = [...(replies[rootId] ?? []), ...more].sort(byOrder)
   return { threads: { ...threads, replies }, gone }
@@ -451,12 +457,12 @@ async function threadsWithGoneRoots(address: string, rootIds: readonly string[],
  * so a root this conversation does not draw adds nothing, and only a reply whose thread's `A` is this file, as in
  * {@link goneRootsOf}.
  */
-function nestedRepliesOf(threads: Threads, onFile: readonly SignedEvent[], address: string): Record<string, SignedEvent[]> {
+function nestedRepliesOf(threads: Threads, onFile: readonly SignedEvent[], forms: readonly string[]): Record<string, SignedEvent[]> {
   // Each drawn event's thread: a root is its own, a direct reply is the root interop filed it under.
   const threadOf = new Map<string, string>(Object.keys(threads.roots).map((id) => [id, id]))
   for (const [rootId, list] of Object.entries(threads.replies)) if (threadOf.has(rootId)) for (const e of list) threadOf.set(e.id, rootId)
   const nested: Record<string, SignedEvent[]> = {}
-  let waiting = onFile.filter((event) => !threadOf.has(event.id) && anchorsOf(event).includes(address))
+  let waiting = onFile.filter((event) => !threadOf.has(event.id) && anchorsOf(event).some((a) => forms.includes(a)))
   // A child can come before its parent in the answer: file in rounds until one files nothing.
   for (let filed = true; filed && waiting.length > 0; ) {
     filed = false
@@ -491,8 +497,8 @@ const NONE_GONE: GoneRoots = { events: [], deletionsRead: true }
 const FILE_COMMENTS_LIMIT = 1_000
 
 /** Every `kind:1111` whose NIP-22 root is the file — roots and replies alike. */
-function commentsOnFile(address: string, query: QueryFn): Promise<SignedEvent[]> {
-  return query([{ kinds: [KIND.COMMENT], '#A': [address], limit: FILE_COMMENTS_LIMIT }])
+function commentsOnFile(forms: readonly string[], query: QueryFn): Promise<SignedEvent[]> {
+  return query([{ kinds: [KIND.COMMENT], '#A': [...forms], limit: FILE_COMMENTS_LIMIT }])
 }
 
 /**
@@ -514,9 +520,9 @@ function commentsOnFile(address: string, query: QueryFn): Promise<SignedEvent[]>
  * replies are left out. Only a reply whose thread's `A` is this file counts,
  * so a reply filed about another page adds no thread to this one.
  */
-async function goneRootsOf(onFile: readonly SignedEvent[], known: ReadonlySet<string>, address: string, query: QueryFn): Promise<GoneRoots> {
+async function goneRootsOf(onFile: readonly SignedEvent[], known: ReadonlySet<string>, forms: readonly string[], query: QueryFn): Promise<GoneRoots> {
   // A reply is never a comment (SPEC §6.4); what places it on this file is its thread's `A`.
-  const candidates = onFile.filter((event) => !known.has(event.id) && anchorsOf(event).includes(address))
+  const candidates = onFile.filter((event) => !known.has(event.id) && anchorsOf(event).some((a) => forms.includes(a)))
   const { replies, missingRoots } = groupThreads(candidates)
   const ids = missingRoots.filter((id) => !known.has(id))
   if (ids.length === 0) return NONE_GONE
