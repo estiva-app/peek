@@ -616,7 +616,7 @@ async function channelConversationWith(h: string, query: QueryFn, general = fals
     createdAt: event.created_at,
     kind: event.kind,
     files: attachmentsOf(event),
-    references: referencesOf(event, ''),
+    references: referencesOf(event, []),
     urgent: urgentOf(event),
     parts: partsAndAnchorOf(event),
     embeds: embedsOf(event),
