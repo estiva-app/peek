@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repo": "peek",
-  "generatedAt": "2026-11-23T17:24:08.730Z",
+  "generatedAt": "2026-12-02T20:28:20.543Z",
   "rules": {
     "estiva/no-raw-element": {
       "errors": 0,
@@ -11,7 +11,7 @@
     "estiva/no-rebuilt-behaviour": {
       "errors": 0,
       "warnings": 0,
-      "escapes": 3
+      "escapes": 5
     },
     "estiva/no-restyled-part": {
       "errors": 0,

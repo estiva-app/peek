@@ -3,9 +3,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconAlertTriangle, IconFileText, IconHash, IconMessage, IconNote, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
+import { IconAlertTriangle, IconFileText, IconHash, IconMessage, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
 import { DeskPageView, type DeskRow } from '@/pages/DeskPage'
-import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, ReplyCard, Tabs, Thread } from '@estiva-app/ui'
+import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, ReplyCard, Thread } from '@estiva-app/ui'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { ConceptPrivateScreen } from '@/components/NavRail'
 import { PeekFrame } from '@/layouts/PeekFrame'
@@ -16,6 +16,7 @@ import { PeekDataProvider } from '@/api'
 import { Chip } from '@estiva-app/ui'
 import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef } from 'react'
+import { NOTE_BOX, SendAs } from './SendAs'
 import { LastSelectionProvider } from '@/lib/lastSelection'
 import { PeoplePageView, type PeopleListItem } from '@/pages/PeoplePage'
 
@@ -178,7 +179,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
         place="beside"
         title={line.note ? `${line.sharedWith ? 'Note' : 'Private note'} · ${forWhom}` : undefined}
         onClose={() => setOpen(undefined)}
-        box={<CommentBox label="Reply…" placeholder="Reply…" people={[]} send={async () => ({ accepted: true })} />}
+        box={<CommentBox label="Reply…" placeholder="Reply…" people={[]} className={line.note ? NOTE_BOX : undefined} send={async () => ({ accepted: true })} />}
       >
         {line.note ? <NoteSurface>{cards}</NoteSurface> : cards}
       </Thread>
@@ -228,35 +229,30 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
       items={items}
       open={open}
       onOpenChange={setOpen}
-      box={
-        <CommentBox
-          key={note ? 'note' : 'message'}
-          label={note ? 'A private note only you see…' : placeholder}
-          placeholder={note ? 'A private note only you see…' : placeholder}
-          people={[]}
-          extensions={extensions}
-          top={
-            note && !notesOnly ? (
-              <Tabs
-                size="small"
-                aria-label="What you write"
-                tabs={[
-                  { id: 'message', label: 'Message', icon: <IconMessage size={14} stroke={1.5} /> },
-                  { id: 'note', label: 'Private note', icon: <IconNote size={14} stroke={1.5} /> },
-                ]}
-                active="note"
-                onChange={(id) => setNote(id === 'note')}
-              />
-            ) : undefined
-          }
-          send={async (body) => {
-            const text = JSON.stringify(body).match(/"text":"([^"]*)"/g)?.map((t) => t.slice(8, -1)).join(' ') ?? ''
-            setLines((was) => [...was, { id: `new-${was.length}`, who: 'Ana Duarte', minutes: 0, text, note: note || notesOnly }])
-            setNote(false)
-            return { accepted: true }
-          }}
-        />
-      }
+      box={(() => {
+        const box = (
+          <CommentBox
+            key={note ? 'note' : 'message'}
+            label={note || notesOnly ? 'A private note only you see…' : placeholder}
+            placeholder={note || notesOnly ? 'A private note only you see…' : placeholder}
+            people={[]}
+            extensions={extensions}
+            className={note || notesOnly ? NOTE_BOX : undefined}
+            send={async (body) => {
+              const text = JSON.stringify(body).match(/"text":"([^"]*)"/g)?.map((t) => t.slice(8, -1)).join(' ') ?? ''
+              setLines((was) => [...was, { id: `new-${was.length}`, who: 'Ana Duarte', minutes: 0, text, note: note || notesOnly }])
+              setNote(false)
+              return { accepted: true }
+            }}
+          />
+        )
+        // Where everything is a note (Mine), there is nothing to switch to.
+        return notesOnly ? box : (
+          <SendAs note={note} onNote={setNote}>
+            {box}
+          </SendAs>
+        )
+      })()}
     />
   )
 }
@@ -626,7 +622,7 @@ export const NoteShared: Story = { name: 'Initiative: a note shared with Mia', a
 /** A private note under Juan's message, which only you see, to sleep on: 🔒 Private note, lined up with the messages. ⋯: Post as reply. */
 export const NoteInDm: Story = { name: 'DM: your private note', args: { open: 'juan' } }
 
-/** `$` then Enter in the box: it writes a private note, and Message is one tab away. */
+/** `$` then Enter in the box: the box takes the note's colour and writes a private note; Send ▾ switches back to Message. */
 export const DollarNote: Story = {
   name: 'DM: $ then Enter',
   args: { open: 'juan' },
@@ -636,5 +632,15 @@ export const DollarNote: Story = {
     await userEvent.keyboard('$')
     await userEvent.keyboard('{Enter}')
     await expect(await within(canvasElement).findByRole('textbox', { name: 'A private note only you see…' })).toBeVisible()
+  },
+}
+
+/** Send ▾ beside Send: Message or Private note, the other way to switch (Miky, 2 December). */
+export const SendMenu: Story = {
+  name: 'DM: Send ▾ to switch',
+  args: { open: 'juan' },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Send as' }))
+    await expect(await within(document.body).findByRole('menuitem', { name: /Private note/ })).toBeVisible()
   },
 }
