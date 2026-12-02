@@ -115,9 +115,24 @@ export async function signViaEstivaId(
     return await once(token)
   } catch (error) {
     if (!(error instanceof SignerTokenExpired)) throw error
-    const renewed = await tokenAfterExpiry(token)
-    if (renewed === null) throw error
-    return await once(renewed)
+    const after = await tokenAfterExpiry(token, expectedPubkey ?? subjectOf(token))
+    if (after === 'unreachable') {
+      // Not an ended sign-in: the schedule keeps retrying, and the failure is filed as a network one, not PEEK-H's.
+      throw new TypeError('Failed to fetch: Estiva ID could not be reached to renew the sign-in', { cause: error })
+    }
+    if (after === null) throw error
+    return await once(after)
+  }
+}
+
+/** Whose a token is: its `sub`, the pubkey Estiva ID issued it for; undefined when it cannot be read. */
+function subjectOf(token: string): string | undefined {
+  try {
+    const payload = token.split('.')[1] ?? ''
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: unknown }
+    return typeof claims.sub === 'string' ? claims.sub : undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -133,13 +148,19 @@ export async function signViaEstivaId(
  * Once, never in a loop: a second 401 is a token Estiva ID will not take. A refusal ends this page's session the way
  * the schedule's does, so the passkey prompt shows on the page; an unreachable Estiva ID leaves the session to the
  * schedule's retries.
+ *
+ * Only the same person's token: somebody else signing in in another tab meanwhile is entered by reloading
+ * (`useEstivaIdAuth`), never by this page's read signing as them.
  */
-async function tokenAfterExpiry(spent: string): Promise<string | null> {
+async function tokenAfterExpiry(spent: string, person: string | undefined): Promise<string | null | 'unreachable'> {
+  const theirs = (token: { accessToken: string; pubkey: string }) =>
+    person === undefined || token.pubkey === person ? token.accessToken : null
   const held = validToken()
-  if (held && held.accessToken !== spent) return held.accessToken
+  if (held && held.accessToken !== spent) return theirs(held)
   const result = await renew()
-  if (result.outcome === 'renewed') return result.token.accessToken
-  if (result.outcome === 'refused' || result.outcome === 'none') noteSessionEnded()
+  if (result.outcome === 'renewed') return theirs(result.token)
+  if (result.outcome === 'unreachable') return 'unreachable'
+  noteSessionEnded()
   return null
 }
 
