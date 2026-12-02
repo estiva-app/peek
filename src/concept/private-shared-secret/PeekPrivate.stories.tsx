@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconFileText, IconMessage, IconNote, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
+import { IconFileText, IconHash, IconMessage, IconNote, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
 import { DeskPageView, type DeskRow } from '@/pages/DeskPage'
 import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, ReplyCard, Tabs, Thread } from '@estiva-app/ui'
 import { SectionHeader } from '@/components/ui/SectionHeader'
@@ -55,7 +55,19 @@ const NOTE_AUTHOR = { name: 'Private note', picture: emojiPicture('🔒') }
 /** A note shared with one person besides you: 👥 for a face, and who it is with in the name's place. */
 const sharedNoteAuthor = (person: string) => ({ name: `Note · you and ${person}`, picture: emojiPicture('👥') })
 
+/** A private highlight, a note with a word: the word in the name's place and its sign for a face, "Concern" with ⚠️. */
+const highlightAuthor = (word: string) => ({ name: `${word} · private`, picture: emojiPicture(word === 'Concern' ? '⚠️' : '🔒') })
+
 /** One message or note in the conversation. */
+/** A reply in a thread: someone's, your bot's, or your own private note among them. */
+interface Reply {
+  who: string
+  bot?: boolean
+  minutes: number
+  text: string
+  note?: boolean
+}
+
 interface Line {
   id: string
   who: string
@@ -71,6 +83,10 @@ interface Line {
   inTopic?: boolean
   /** The one reply in its thread: your bot's, or the person a note is shared with. */
   answer?: { who: string; bot?: boolean; text: string }
+  /** A longer thread: its replies in order, one of them perhaps your private note. */
+  thread?: Reply[]
+  /** A note only: its word, which makes it a private highlight, "Concern" (the brainstorm's 3A: a note with a word). */
+  word?: string
   /** A note only: the one person it is shared with besides you (Miky, 2 December). */
   sharedWith?: string
 }
@@ -104,21 +120,33 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
     const about = line.about ? <ConversationHeading icon={line.inDm ? <IconMessage size={14} stroke={1.5} /> : line.inTopic ? <KindIcon kind="topic" tone="inherit" /> : <IconFileText size={14} stroke={1.5} />} name={line.about} /> : undefined
     // An answer is a reply, in the thread as any other (Miky, 2 December); under a note, the thread is only for who the note is for.
     const { answer } = line
-    const replies = answer ? { count: 1, faces: [{ name: answer.who, ...(answer.bot ? { bot: true } : {}) }], last: ago(line.minutes - 1) } : undefined
-    const reply = answer && (
-      <ReplyCard author={{ name: answer.who, ...(answer.bot ? { bot: true } : {}) }} time={ago(line.minutes - 1)}>
-        {answer.text}
-      </ReplyCard>
+    const said: Reply[] = line.thread ?? (answer ? [{ ...answer, minutes: line.minutes - 1 }] : [])
+    // The replies row: everyone else's replies, as any thread's; your own private note in it is yours, and not counted.
+    const shown = said.filter((r) => !r.note)
+    const faces = [...new Map(shown.map((r) => [r.who, { name: r.who, ...(r.bot ? { bot: true } : {}) }])).values()]
+    const replies = shown.length ? { count: shown.length, faces, last: ago(shown.at(-1)!.minutes) } : undefined
+    const cards = said.map((r, i) =>
+      r.note ? (
+        <NoteSurface key={i}>
+          <ReplyCard author={NOTE_AUTHOR} time={ago(r.minutes)} own>
+            {r.text}
+          </ReplyCard>
+        </NoteSurface>
+      ) : (
+        <ReplyCard key={i} author={{ name: r.who, ...(r.bot ? { bot: true } : {}) }} time={ago(r.minutes)} own={r.who === 'Ana Duarte'}>
+          {r.text}
+        </ReplyCard>
+      ),
     )
     const forWhom = line.sharedWith ? `only you and ${line.sharedWith}` : answer?.bot ? `only you and ${answer.who}` : 'only you'
     const thread = (
       <Thread
         place="beside"
-        title={line.note ? `${line.sharedWith ? 'Note' : 'Private note'} · ${forWhom}` : undefined}
+        title={line.note ? `${line.word ?? (line.sharedWith ? 'Note' : 'Private note')} · ${forWhom}` : undefined}
         onClose={() => setOpen(undefined)}
         box={<CommentBox label="Reply…" placeholder="Reply…" people={[]} send={async () => ({ accepted: true })} />}
       >
-        {line.note && reply ? <NoteSurface>{reply}</NoteSurface> : reply}
+        {line.note ? <NoteSurface>{cards}</NoteSurface> : cards}
       </Thread>
     )
     if (line.note)
@@ -130,7 +158,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
             {about}
             <NoteSurface>
               <ConversationCard
-                author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
+                author={line.word ? highlightAuthor(line.word) : line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
                 time={ago(line.minutes)}
                 own
                 replies={replies}
@@ -202,6 +230,18 @@ const PRIVATE_TOPICS = [
   { id: 'q1', name: 'Q1 thinking' },
   { id: 'career', name: 'Career' },
   { id: 'leaf-ideas', name: 'Ideas for Leaf' },
+]
+
+/** Mine on the Desk: your private initiatives, work of your own with an end. */
+const MINE_INITIATIVES = [
+  { id: 'q1', name: 'Q1 thinking' },
+  { id: 'career', name: 'Career move' },
+]
+
+/** Mine on the Desk: your private topics, places you keep coming back to. */
+const MINE_TOPICS = [
+  { id: 'leaf-ideas', name: 'Ideas for Leaf' },
+  { id: 'reading', name: 'Reading list' },
 ]
 
 /** Every private note you have, wherever it was left, each saying where: the review. */
@@ -287,8 +327,47 @@ const BOT_ON_PAGE: Line[] = [
   },
 ]
 
+/**
+ * A real day on an initiative (Miky, 2 December): the conversation is the team's, and your private notes are rare. One
+ * on the initiative itself, and one among the seven replies of a thread about the launch date.
+ */
+const A_REAL_DAY: Line[] = [
+  { id: 'd1', who: 'Juan Foley', minutes: 300, text: 'Morning. Press list v3 is in the shared folder, 42 outlets, 6 under embargo.' },
+  { id: 'd2', who: 'Greg Bothman', minutes: 280, text: 'Payments v2 is behind the flag on staging. Rolling out to 10% Wednesday if the error rate holds.' },
+  { id: 'd3', who: 'Hallie Pratt', minutes: 260, text: 'Screenshots for the post are done. Light and dark, desktop and phone.' },
+  {
+    id: 'd4',
+    who: 'Juan Foley',
+    minutes: 240,
+    text: 'Can we move the post from Thursday to Friday? Two of the embargoed outlets asked for one more day.',
+    thread: [
+      { who: 'Ana Duarte', minutes: 235, text: 'Friday is the day before the holiday weekend. Nobody reads anything then.' },
+      { who: 'Juan Foley', minutes: 230, text: 'Fair. But losing those two would hurt, they are the biggest on the list.' },
+      { who: 'Mia Chen', minutes: 225, text: 'What if they get it Wednesday under embargo, and we keep Thursday for everyone?' },
+      { who: 'Ana Duarte', minutes: 222, text: 'This is the fourth time the date moves for the press list. Check with Mia whether we hold it this time.', note: true },
+      { who: 'Juan Foley', minutes: 220, text: 'That could work. I will ask them this morning.' },
+      { who: 'Greg Bothman', minutes: 210, text: 'Thursday also suits the rollout better: 10% Wednesday, everyone Thursday.' },
+      { who: 'Hallie Pratt', minutes: 200, text: 'Then I will schedule the post for Thursday at nine, and hold it if Juan says otherwise.' },
+      { who: 'Juan Foley', minutes: 150, text: 'Both said yes to Wednesday under embargo. Thursday it is.' },
+    ],
+  },
+  { id: 'd5', who: 'Mia Chen', minutes: 140, text: 'Review of the launch plan moved to 3pm. Same room.' },
+  { id: 'd6', who: 'Ana Duarte', minutes: 120, text: 'Thanks all. I will update the plan with Thursday and the embargo.' },
+  {
+    id: 'd7',
+    who: 'Ana Duarte',
+    minutes: 90,
+    text: '10% for one day may be too little to see a problem before everyone gets it Thursday.',
+    note: true,
+    word: 'Concern',
+    answer: { who: 'Claude', bot: true, text: 'Kept with your concerns. Payments v1 showed its first errors on day two at 10%. Want me to bring it up with Greg before the 3pm review, or leave it to you?' },
+  },
+  { id: 'd8', who: 'Greg Bothman', minutes: 45, text: 'Error rate on staging is flat for 24 hours. Good to go for Wednesday.' },
+  { id: 'd9', who: 'Hallie Pratt', minutes: 10, text: 'Post is scheduled: Thursday 9:00.' },
+]
+
 /** The Initiatives screen with one open, or a team's topic under Teams: its list, and its conversation. */
-function PageWithBot({ where, thread }: { where: 'initiative' | 'topic'; thread?: string }) {
+function PageWithBot({ where, thread, lines = BOT_ON_PAGE }: { where: 'initiative' | 'topic'; thread?: string; lines?: Line[] }) {
   const initiative = where === 'initiative'
   return (
     <PeekFrame
@@ -303,13 +382,13 @@ function PageWithBot({ where, thread }: { where: 'initiative' | 'topic'; thread?
           ) : (
             <>
               <SectionHeader title="Product" hover="none" />
-              <NavItem href="#" label="Launch" icon={<KindIcon kind="topic" tone="inherit" />} active />
-              <NavItem href="#" label="Roadmap" icon={<KindIcon kind="topic" tone="inherit" />} />
+              <NavItem href="#" label="Launch" icon={<IconHash size={16} stroke={1.5} />} active />
+              <NavItem href="#" label="Roadmap" icon={<IconHash size={16} stroke={1.5} />} />
             </>
           )}
         </RailListColumn>
       }
-      rightPanel={<Dm key={where} title={initiative ? 'Launch v2' : 'Launch'} placeholder={initiative ? 'Message Launch v2…' : 'Message Launch…'} lines={BOT_ON_PAGE} startOpen={thread} />}
+      rightPanel={<Dm key={where} title={initiative ? 'Launch v2' : 'Launch'} placeholder={initiative ? 'Message Launch v2…' : 'Message Launch…'} lines={lines} startOpen={thread} />}
     />
   )
 }
@@ -317,11 +396,20 @@ function PageWithBot({ where, thread }: { where: 'initiative' | 'topic'; thread?
 /** Mine's rows, as a section of the Desk (Miky, 2 December: the Desk is yours, and you organize it). */
 function MineOnDesk({ open }: { open: DeskOpen }) {
   return (
-    <CollapsibleSection title="Mine" storageKey="concept.desk.mine" showActions="always" actions={[{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'New private topic', onClick: noop }]}>
+    <CollapsibleSection
+      title="Mine"
+      storageKey="concept.desk.mine"
+      showActions="always"
+      actions={[{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'New', menu: [<MenuItem key="i" label="Private initiative" leading={<KindIcon kind="topic" tone="inherit" />} onClick={noop} />, <MenuItem key="t" label="Private topic" leading={<IconHash size={16} stroke={1.5} />} onClick={noop} />] }]}
+    >
       <NavItem href="#" label="All your private notes" icon={<IconNotes size={16} stroke={1.5} />} active={open === 'all'} />
       <NavItem href="#" label="Claude" icon={<Avatar name="Claude" bot size={16} />} active={open === 'bot'} />
-      {PRIVATE_TOPICS.map((topic) => (
-        <NavItem key={topic.id} href="#" label={topic.name} icon={<KindIcon kind="topic" tone="inherit" />} active={open === topic.id} />
+      {/* Miky, 2 December: one or two private initiatives (◎), then one or two private topics (#), each in the icon it wears everywhere. */}
+      {MINE_INITIATIVES.map((one) => (
+        <NavItem key={one.id} href="#" label={one.name} icon={<KindIcon kind="topic" tone="inherit" />} active={open === one.id} />
+      ))}
+      {MINE_TOPICS.map((one) => (
+        <NavItem key={one.id} href="#" label={one.name} icon={<IconHash size={16} stroke={1.5} />} />
       ))}
     </CollapsibleSection>
   )
@@ -376,10 +464,10 @@ const ROUTE: Record<Open, string> = {
 }
 
 /** Peek's People page with the DM open, the fifth screen by the name it is given, the Desk with Mine, or a page your bot answers on. */
-function PeekPrivate({ open, startNote, called = 'Mine', thread }: { open: Open; startNote?: boolean; called?: 'Private' | 'Mine'; thread?: string }) {
+function PeekPrivate({ open, startNote, called = 'Mine', thread, day }: { open: Open; startNote?: boolean; called?: 'Private' | 'Mine'; thread?: string; day?: boolean }) {
   if (open.startsWith('private-')) return <PrivateScreen open={open.slice(8) as 'all' | 'bot' | 'q1'} called={called} />
   if (open.startsWith('desk-')) return <DeskWithMine open={open === 'desk-mine' ? 'all' : (open.slice(5) as DeskOpen)} />
-  if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} thread={thread} />
+  if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} thread={thread} {...(day ? { lines: A_REAL_DAY } : {})} />
   return (
     <PeoplePageView
       loading={false}
@@ -461,10 +549,27 @@ export const MineOnTheDesk: Story = { name: 'Mine on the Desk: all your notes', 
 export const MineDeskBot: Story = { name: 'Mine on the Desk: chat with your bot', args: { open: 'desk-bot' } }
 
 /** A private topic of your own, "Q1 thinking", from Mine on the Desk: notes on one thing, only you. */
-export const MineDeskTopic: Story = { name: 'Mine on the Desk: a private topic', args: { open: 'desk-q1' } }
+export const MineDeskTopic: Story = { name: 'Mine on the Desk: a private initiative', args: { open: 'desk-q1' } }
 
 /** Not chosen (Miky, 2 December): Mine as a fifth screen in the rail, apart from the Desk. */
 export const PrivateScreenAll: Story = { name: 'Not chosen: Mine as a fifth screen', args: { open: 'private-all' } }
+
+/**
+ * A real day on an initiative (Miky, 2 December): nine messages from the team, one private note of yours on the
+ * initiative itself, and the thread about the launch date: seven replies, and your private note among them, in its own
+ * colour. The replies row counts the seven; your note is not counted for anyone.
+ */
+export const RealDay: Story = { name: 'Initiative: a real day, notes are rare', args: { open: 'initiative', day: true } }
+
+/**
+ * A private highlight (the brainstorm: "a worry you flag for your agent is a note with a word"): your Concern about the
+ * 10% rollout, in the note's colour, "Concern · private" with ⚠️; its thread is you and your bot, which keeps it with
+ * your concerns and offers to raise it. Written as a note is, then `!` then Enter picks its word.
+ */
+export const PrivateConcern: Story = { name: 'Initiative: a private highlight, Concern', args: { open: 'initiative', day: true, thread: 'd7' } }
+
+/** The same day with the launch-date thread open: seven replies, and your private note between Mia's and Juan's. */
+export const RealDayThread: Story = { name: 'Initiative: a real day, the thread open', args: { open: 'initiative', day: true, thread: 'd4' } }
 
 /**
  * An initiative: you ask your bot in front of everyone, and its answer is a reply in the thread, as any other
