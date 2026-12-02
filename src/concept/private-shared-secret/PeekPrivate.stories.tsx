@@ -4,7 +4,7 @@ import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
 import { IconFileText, IconMessage, IconNote, IconNotes, IconPlus } from '@tabler/icons-react'
-import { ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, Tabs } from '@estiva-app/ui'
+import { Avatar, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, Tabs } from '@estiva-app/ui'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { ConceptPrivateScreen } from '@/components/NavRail'
 import { PeekFrame } from '@/layouts/PeekFrame'
@@ -55,6 +55,7 @@ const NOTE_AUTHOR = { name: 'Private note', picture: emojiPicture('🔒') }
 interface Line {
   id: string
   who: string
+  bot?: boolean
   minutes: number
   text: string
   note?: boolean
@@ -109,7 +110,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
     return {
       id: line.id,
       card: (
-        <ConversationCard author={{ name: line.who }} time={ago(line.minutes)} own={line.who === 'Ana Duarte'}>
+        <ConversationCard author={{ name: line.who, ...(line.bot ? { bot: true } : {}) }} time={ago(line.minutes)} own={line.who === 'Ana Duarte'}>
           {line.text}
         </ConversationCard>
       ),
@@ -174,30 +175,46 @@ const Q1_NOTES: Line[] = [
   { id: 'q2', who: 'Ana Duarte', minutes: 1500, text: 'Bet one: the Desk is the front door. Bet two: Leaf pages people want to send. Bet three: still open.', note: true },
 ]
 
+/** Your chat with your own bot: only the two of you read it, and it can read your private notes. */
+const BOT_LINES: Line[] = [
+  { id: 'b1', who: 'Ana Duarte', minutes: 40, text: 'What did I note this week that I have not acted on?' },
+  { id: 'b2', who: 'Claude', bot: true, minutes: 39, text: 'Two: ask Greg for the Payments v2 rollout date, and check with Mia before cutting the launch plan to three items. Want me to draft the message to Greg?' },
+  { id: 'b3', who: 'Ana Duarte', minutes: 38, text: 'Yes, short. I will send it myself.' },
+]
+
 /**
- * Peek's fifth screen, Private, apart from Teams and DMs (Miky, 2 December): every private note you have in one place to
- * review, and private topics of your own. Drawn with Peek's frame and list column, as the DMs screen is.
+ * Peek's fifth screen, apart from Teams and DMs (Miky, 2 December): every private note you have in one place to review,
+ * your chat with your bot, and private topics of your own. Drawn with Peek's frame and list column, as the DMs screen is.
  */
-function PrivateScreen({ open }: { open: 'all' | 'q1' }) {
+function PrivateScreen({ open, called }: { open: 'all' | 'bot' | 'q1'; called: 'Private' | 'Mine' }) {
   return (
     <PeekFrame
       leftPanel={
-        <RailListColumn title="Private" rememberAs="private">
+        <RailListColumn title={called} rememberAs="private">
           <NavItem href="#" label="All your private notes" icon={<IconNotes size={16} stroke={1.5} />} active={open === 'all'} />
+          <NavItem href="#" label="Claude" icon={<Avatar name="Claude" bot size={16} />} active={open === 'bot'} />
           <SectionHeader title="Topics" hover="none" showActions="always" actions={[{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'New private topic', onClick: noop }]} />
           {PRIVATE_TOPICS.map((topic) => (
             <NavItem key={topic.id} href="#" label={topic.name} icon={<KindIcon kind="topic" tone="inherit" />} active={open === topic.id} />
           ))}
         </RailListColumn>
       }
-      rightPanel={open === 'all' ? <Dm key="all" title="All your private notes" placeholder="Note to self…" notesOnly lines={ALL_NOTES} /> : <Dm key="q1" title="Q1 thinking" placeholder="A note in Q1 thinking…" notesOnly lines={Q1_NOTES} />}
+      rightPanel={
+        open === 'all' ? (
+          <Dm key="all" title="All your private notes" placeholder="Note to self…" notesOnly lines={ALL_NOTES} />
+        ) : open === 'bot' ? (
+          <Dm key="bot" title="Claude" placeholder="Ask Claude…" lines={BOT_LINES} />
+        ) : (
+          <Dm key="q1" title="Q1 thinking" placeholder="A note in Q1 thinking…" notesOnly lines={Q1_NOTES} />
+        )
+      }
     />
   )
 }
 
-/** Peek's People page with the DM open, or the Private screen. */
-function PeekPrivate({ open, startNote }: { open: 'me' | 'juan' | 'private-all' | 'private-q1'; startNote?: boolean }) {
-  if (open === 'private-all' || open === 'private-q1') return <PrivateScreen open={open === 'private-all' ? 'all' : 'q1'} />
+/** Peek's People page with the DM open, or the fifth screen, by the name it is given. */
+function PeekPrivate({ open, startNote, called = 'Private' }: { open: 'me' | 'juan' | 'private-all' | 'private-bot' | 'private-q1'; startNote?: boolean; called?: 'Private' | 'Mine' }) {
+  if (open.startsWith('private-')) return <PrivateScreen open={open.slice(8) as 'all' | 'bot' | 'q1'} called={called} />
   return (
     <PeoplePageView
       loading={false}
@@ -242,7 +259,7 @@ const meta = {
     (Story, { args }) => {
       const onPrivate = args.open.startsWith('private')
       return (
-        <ConceptPrivateScreen.Provider value={onPrivate}>
+        <ConceptPrivateScreen.Provider value={onPrivate && (args.called ?? 'Private')}>
           <MemoryRouter initialEntries={[onPrivate ? '/app/private' : `/app/dms/${args.open}`]}>
             <DebugProvider>
               <PeekDataProvider>
@@ -265,17 +282,23 @@ type Story = StoryObj<typeof meta>
  * Your DM with yourself, at the top of Starred: notes to self, and every private note you left anywhere else, each
  * saying where it is about. ⋯ on one: post it there. Only you and your agent read this.
  */
-export const OnlyMe: Story = { name: 'Option 1, in DMs: your DM with yourself', args: { open: 'me' } }
+export const OnlyMe: Story = { name: 'Not chosen: your DM with yourself', args: { open: 'me' } }
 
 /**
- * Option 2 (Miky, 2 December): Private is Peek's fifth screen, apart from Teams and DMs. "All your private notes" is the
- * review: every note you left anywhere, each saying where, newest last, with ⋯ to post it there. Below it, your private
- * topics. Your DM with yourself is gone from DMs.
+ * Chosen (Miky, 2 December): Private is Peek's fifth screen, apart from Teams and DMs. "All your private notes" is the
+ * review: every note you left anywhere, each saying where, newest last, with ⋯ to post it there. Then your bot, then
+ * your private topics. Your DM with yourself is gone from DMs.
  */
-export const PrivateScreenAll: Story = { name: 'Option 2, a Private screen: all your notes', args: { open: 'private-all' } }
+export const PrivateScreenAll: Story = { name: 'Private screen: all your notes', args: { open: 'private-all' } }
 
-/** Option 2: a private topic of your own, "Q1 thinking": notes on one thing, only you. + beside Topics makes another. */
-export const PrivateScreenTopic: Story = { name: 'Option 2, a Private screen: a private topic', args: { open: 'private-q1' } }
+/** Your chat with your bot, on the Private screen (Miky, 2 December): only you and it, and it reads your private notes. */
+export const PrivateScreenBot: Story = { name: 'Private screen: chat with your bot', args: { open: 'private-bot' } }
+
+/** A private topic of your own, "Q1 thinking": notes on one thing, only you. + beside Topics makes another. */
+export const PrivateScreenTopic: Story = { name: 'Private screen: a private topic', args: { open: 'private-q1' } }
+
+/** The same screen called Mine (Miky, 2 December: "maybe … something like Mine"), with a person in the rail for its icon. */
+export const MineScreen: Story = { name: 'Named Mine: all your notes', args: { open: 'private-all', called: 'Mine' } }
 
 /** A private note under Juan's message, which only you see, to sleep on: 🔒 Private note, lined up with the messages. ⋯: Post as reply. */
 export const NoteInDm: Story = { name: 'DM: your private note', args: { open: 'juan' } }
