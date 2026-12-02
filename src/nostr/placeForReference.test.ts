@@ -19,6 +19,8 @@ const AUTHOR = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46
 const FOLDER = '925897ad-796e-4bc6-999c-ca19df26c4aa'
 const MESSAGE_ID = 'c'.repeat(64)
 const token = { accessToken: 't', pubkey: AUTHOR } as never
+/** Every file kind but a project's: the kinds one file's forms can be (SPEC §6.15). */
+const FORM_KINDS = [30840, 30842, 30851, 30852]
 const resolve = (reference: string) => placeForReferenceAsViewer(reference, 'https://relay.test', token)
 
 describe('a Topic answers from the pointer, with no read at all', () => {
@@ -133,11 +135,9 @@ describe('a bare file opens beside the Folder it lives in', () => {
       events: [bareFile([['d', FILE_D], ['title', 'FOL-15 test topic 2'], ['h', FOLDER], ['a', `30850:${AUTHOR}:folders`]])],
     })
     expect(await resolve(`nostr:${addrToNaddr(ADDRESS, [])}`)).toEqual({ folder: FOLDER, file: ADDRESS })
-    // By kind, author and d — the address — not a `#k` sweep or an id.
+    // One read, by the file's id across the kinds a form can be (§6.15) — not a `#k` sweep.
     expect(queryRelay).toHaveBeenCalledTimes(1)
-    expect(queryRelay.mock.calls[0][1]).toEqual([
-      { kinds: [30840], authors: [AUTHOR], '#d': [FILE_D], limit: 1 },
-    ])
+    expect(queryRelay.mock.calls[0][1]).toEqual([{ fields: 'newest', kinds: FORM_KINDS, '#d': [FILE_D] }])
   })
 
   it('takes the bare address, and names the file by its address rather than its naddr', async () => {
@@ -175,12 +175,36 @@ describe('a bare file opens beside the Folder it lives in', () => {
     expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toBeNull()
   })
 
-  it.each([30842, 30850, 30851])('a file of kind %i opens too, fetched by its own kind', async (kind) => {
+  it.each([30842, 30850, 30851])('a file of kind %i opens too', async (kind) => {
     const address = `${kind}:${AUTHOR}:${FILE_D}`
-    queryRelay.mockClear()
     queryRelay.mockResolvedValueOnce({ ok: true, events: [{ ...bareFile([['d', FILE_D], ['h', FOLDER]]), kind }] })
     expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toEqual({ folder: FOLDER, file: address })
-    expect(queryRelay.mock.calls[0][1]).toEqual([{ kinds: [kind], authors: [AUTHOR], '#d': [FILE_D], limit: 1 }])
+  })
+
+  /*
+    ATO-4: a To-do's link, in a message from before it became an issue, opens the issue (§6.15: an address of any
+    form names the file, and it opens as what it is now). Turned back, the same link opens the To-do again.
+  */
+  describe('a link to a file that changed type opens what it is now', () => {
+    const TODO = `30852:${AUTHOR}:${FILE_D}`
+    const ISSUE = `30851:${AUTHOR}:${FILE_D}`
+    const todo = { ...bareFile([['d', FILE_D], ['k', 'osnova.highlight'], ['h', FOLDER], ['set', 'word', 'todo']]), id: '1'.repeat(64), kind: 30852 }
+    const issue = { ...bareFile([['d', FILE_D], ['h', FOLDER]]), id: '2'.repeat(64), kind: 30851, created_at: 2 }
+    const change = (id: string, from: string, to: string, prev: string, at: number) => ({
+      id, kind: 1851, pubkey: AUTHOR, content: '', created_at: at, sig: '',
+      tags: [['a', from], ['O', FILE_D], ['set', 'form', to, prev], ['h', FOLDER], ['ts', String(at * 1000)]],
+    })
+    const convert = change('3'.repeat(64), TODO, ISSUE, todo.id, 3)
+
+    it('the To-do\u2019s link opens the issue it became', async () => {
+      queryRelay.mockResolvedValueOnce({ ok: true, events: [todo, issue, convert] })
+      expect(await resolve(`nostr:${addrToNaddr(TODO, [])}`)).toEqual({ folder: FOLDER, file: ISSUE })
+    })
+
+    it('turned back, the issue\u2019s link opens the To-do', async () => {
+      queryRelay.mockResolvedValueOnce({ ok: true, events: [todo, issue, convert, change('4'.repeat(64), ISSUE, TODO, convert.id, 4)] })
+      expect(await resolve(`nostr:${addrToNaddr(ISSUE, [])}`)).toEqual({ folder: FOLDER, file: TODO })
+    })
   })
 })
 
