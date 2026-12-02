@@ -213,7 +213,7 @@ function PrivateScreen({ open, called }: { open: 'all' | 'bot' | 'q1'; called: '
 }
 
 /** Peek's People page with the DM open, or the fifth screen, by the name it is given. */
-function PeekPrivate({ open, startNote, called = 'Private' }: { open: 'me' | 'juan' | 'private-all' | 'private-bot' | 'private-q1'; startNote?: boolean; called?: 'Private' | 'Mine' }) {
+function PeekPrivate({ open, startNote, called = 'Mine' }: { open: 'me' | 'juan' | 'private-all' | 'private-bot' | 'private-q1'; startNote?: boolean; called?: 'Private' | 'Mine' }) {
   if (open.startsWith('private-')) return <PrivateScreen open={open.slice(8) as 'all' | 'bot' | 'q1'} called={called} />
   return (
     <PeoplePageView
@@ -259,7 +259,7 @@ const meta = {
     (Story, { args }) => {
       const onPrivate = args.open.startsWith('private')
       return (
-        <ConceptPrivateScreen.Provider value={onPrivate && (args.called ?? 'Private')}>
+        <ConceptPrivateScreen.Provider value={onPrivate && (args.called ?? 'Mine')}>
           <MemoryRouter initialEntries={[onPrivate ? '/app/private' : `/app/dms/${args.open}`]}>
             <DebugProvider>
               <PeekDataProvider>
@@ -285,20 +285,20 @@ type Story = StoryObj<typeof meta>
 export const OnlyMe: Story = { name: 'Not chosen: your DM with yourself', args: { open: 'me' } }
 
 /**
- * Chosen (Miky, 2 December): Private is Peek's fifth screen, apart from Teams and DMs. "All your private notes" is the
- * review: every note you left anywhere, each saying where, newest last, with ⋯ to post it there. Then your bot, then
- * your private topics. Your DM with yourself is gone from DMs.
+ * Chosen (Miky, 2 December): Mine is Peek's fifth screen, apart from Teams and DMs ("Mine" over "Private", which also
+ * names a private team). "All your private notes" is the review: every note you left anywhere, each saying where,
+ * newest last, with ⋯ to post it there. Then your bot, then your private topics. Your DM with yourself is gone from DMs.
  */
-export const PrivateScreenAll: Story = { name: 'Private screen: all your notes', args: { open: 'private-all' } }
+export const PrivateScreenAll: Story = { name: 'Mine: all your notes', args: { open: 'private-all' } }
 
-/** Your chat with your bot, on the Private screen (Miky, 2 December): only you and it, and it reads your private notes. */
-export const PrivateScreenBot: Story = { name: 'Private screen: chat with your bot', args: { open: 'private-bot' } }
+/** Your chat with your bot, in Mine (Miky, 2 December): only you and it, and it reads your private notes. */
+export const PrivateScreenBot: Story = { name: 'Mine: chat with your bot', args: { open: 'private-bot' } }
 
 /** A private topic of your own, "Q1 thinking": notes on one thing, only you. + beside Topics makes another. */
-export const PrivateScreenTopic: Story = { name: 'Private screen: a private topic', args: { open: 'private-q1' } }
+export const PrivateScreenTopic: Story = { name: 'Mine: a private topic', args: { open: 'private-q1' } }
 
-/** The same screen called Mine (Miky, 2 December: "maybe … something like Mine"), with a person in the rail for its icon. */
-export const MineScreen: Story = { name: 'Named Mine: all your notes', args: { open: 'private-all', called: 'Mine' } }
+/** The same screen as first drawn, called Private, with a lock in the rail: not chosen. */
+export const PrivateName: Story = { name: 'Not chosen: named Private', args: { open: 'private-all', called: 'Private' } }
 
 /** A private note under Juan's message, which only you see, to sleep on: 🔒 Private note, lined up with the messages. ⋯: Post as reply. */
 export const NoteInDm: Story = { name: 'DM: your private note', args: { open: 'juan' } }
