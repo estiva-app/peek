@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconFileText, IconHash, IconMessage, IconNote, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
+import { IconAlertTriangle, IconFileText, IconHash, IconMessage, IconNote, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
 import { DeskPageView, type DeskRow } from '@/pages/DeskPage'
 import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, ReplyCard, Tabs, Thread } from '@estiva-app/ui'
 import { SectionHeader } from '@/components/ui/SectionHeader'
@@ -12,9 +12,10 @@ import { PeekFrame } from '@/layouts/PeekFrame'
 import { RailListColumn } from '@/layouts/RailListColumn'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { DebugProvider } from '@/lib/debug'
-import { HIGHLIGHT_FILL_CLASSES, HIGHLIGHT_META, HIGHLIGHT_TEXT_CLASSES, PeekDataProvider, type HighlightType } from '@/api'
-import { INLINE_CHIP_CLASSES } from '@estiva-app/ui'
-import { cn } from '@/lib/utils'
+import { PeekDataProvider } from '@/api'
+import { Chip } from '@estiva-app/ui'
+import { createPortal } from 'react-dom'
+import { useLayoutEffect, useRef } from 'react'
 import { LastSelectionProvider } from '@/lib/lastSelection'
 import { PeoplePageView, type PeopleListItem } from '@/pages/PeoplePage'
 
@@ -58,16 +59,36 @@ const NOTE_AUTHOR = { name: 'Private note', picture: emojiPicture('🔒') }
 const sharedNoteAuthor = (person: string) => ({ name: `Note · you and ${person}`, picture: emojiPicture('👥') })
 
 /**
- * A private highlight's word, drawn as every highlight's is in a message (Peek's `HighlightTag`): its colour's square and
- * its word, at the start of the words. The note around it stays a normal private note (Miky, 2 December).
+ * A private highlight's word, as the Insights, Journal and Risks prototype agreed it (Miky 16 Nov, Katerina 29 Nov): the
+ * kit's small Chip in the word's tint with its icon, in the card's head row after the time. The note around it stays a
+ * normal private note (Miky, 2 December).
  */
-function HighlightWord({ type }: { type: HighlightType }) {
-  const meta = HIGHLIGHT_META[type]
+function HighlightWord({ type }: { type: 'concern' }) {
+  return <Chip size="small" type="error" label={type === 'concern' ? 'Concern' : type} leadingIcon={<IconAlertTriangle size={10} stroke={2} />} />
+}
+
+/** Concept only: puts a chip into the kit card's head row, after the time, as the Insights, Journal and Risks prototype does. */
+function InHeader({ label, children }: { label: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const head = ref.current?.querySelector('[data-head]')
+    if (!head || !label) return
+    const el = document.createElement('span')
+    el.style.display = 'flex'
+    el.style.flexShrink = '0'
+    head.appendChild(el)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- concept only: the host exists only once the card has drawn.
+    setHost(el)
+    return () => el.remove()
+  }, [label])
+  // @estiva-escape(no-rebuilt-behaviour): concept only, as in the Insights, Journal and Risks prototype: the kit card has no slot for a highlight's word yet
+  const placed = host && label ? createPortal(label, host) : null
   return (
-    <span className={cn(INLINE_CHIP_CLASSES, 'font-medium', HIGHLIGHT_TEXT_CLASSES[type])} style={{ backgroundColor: `color-mix(in srgb, ${meta.color} 13%, transparent)` }}>
-      <span className={cn('size-[10px] shrink-0 rounded-sm', HIGHLIGHT_FILL_CLASSES[type])} />
-      <span>{meta.label}</span>
-    </span>
+    <div ref={ref}>
+      {children}
+      {placed}
+    </div>
   )
 }
 
@@ -99,7 +120,7 @@ interface Line {
   /** A longer thread: its replies in order, one of them perhaps your private note. */
   thread?: Reply[]
   /** A note only: its word, which makes it a private highlight, "Concern" (the brainstorm's 3A: a note with a word). */
-  word?: HighlightType
+  word?: 'concern'
   /** A note only: the one person it is shared with besides you (Miky, 2 December). */
   sharedWith?: string
 }
@@ -170,6 +191,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
           <div className="flex flex-col gap-1">
             {about}
             <NoteSurface>
+              <InHeader label={line.word && <HighlightWord type={line.word} />}>
               <ConversationCard
                 author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
                 time={ago(line.minutes)}
@@ -182,14 +204,9 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
                   </>
                 }
               >
-                {line.word ? (
-                  <span>
-                    <HighlightWord type={line.word} /> {line.text}
-                  </span>
-                ) : (
-                  line.text
-                )}
+                {line.text}
               </ConversationCard>
+              </InHeader>
             </NoteSurface>
           </div>
         ),
