@@ -65,8 +65,9 @@ import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from
  * (`socketRead.ts`, `socketFrames.ts`). Over HTTP it is a click's.
  */
 export type { QueryLane, SocketReader }
-import { signViaEstivaId as signViaPackage } from '@estiva-app/identity'
-import { ESTIVA_ID_ORIGIN } from '@/auth/estivaId'
+import { SignerTokenExpired, signViaEstivaId as signViaPackage } from '@estiva-app/identity'
+import { ESTIVA_ID_ORIGIN, renew, validToken } from '@/auth/estivaId'
+import { noteSessionEnded } from '@/auth/heldSession'
 import { heardRefusal } from '@/lib/failureReports'
 import { heardFailure } from '@/lib/heardFailures'
 import { relayBudget } from './relayBudget'
@@ -104,11 +105,42 @@ export async function signViaEstivaId(
   token: string,
   expectedPubkey?: string,
 ): Promise<SignedEvent> {
-  return signViaPackage(unsigned, {
-    base: ESTIVA_ID_ORIGIN,
-    token,
-    ...(expectedPubkey ? { expectedPubkey } : {}),
-  })
+  const once = (bearer: string) =>
+    signViaPackage(unsigned, {
+      base: ESTIVA_ID_ORIGIN,
+      token: bearer,
+      ...(expectedPubkey ? { expectedPubkey } : {}),
+    })
+  try {
+    return await once(token)
+  } catch (error) {
+    if (!(error instanceof SignerTokenExpired)) throw error
+    const renewed = await tokenAfterExpiry(token)
+    if (renewed === null) throw error
+    return await once(renewed)
+  }
+}
+
+/**
+ * The token to sign with once Estiva ID has said `token` ran out, or null when the sign-in is over (PEE-90).
+ *
+ * A laptop asleep past the ten-minute token wakes with the page's reads and the renewal schedule racing: a read that
+ * reached `/sign` first was refused, and the page drew "Could not load — the sign-in had ended" (Sentry PEEK-H,
+ * 26 Nov). Ship's signer has always renewed once and asked again; Peek's binding passed the 401 straight up.
+ *
+ * A token renewed meanwhile — the schedule's on waking, another tab's — is taken as it is. Otherwise the client's
+ * own renewal is asked, which shares one already out and holds the cross-tab lock, so no refresh token is spent twice.
+ * Once, never in a loop: a second 401 is a token Estiva ID will not take. A refusal ends this page's session the way
+ * the schedule's does, so the passkey prompt shows on the page; an unreachable Estiva ID leaves the session to the
+ * schedule's retries.
+ */
+async function tokenAfterExpiry(spent: string): Promise<string | null> {
+  const held = validToken()
+  if (held && held.accessToken !== spent) return held.accessToken
+  const result = await renew()
+  if (result.outcome === 'renewed') return result.token.accessToken
+  if (result.outcome === 'refused' || result.outcome === 'none') noteSessionEnded()
+  return null
 }
 
 /**

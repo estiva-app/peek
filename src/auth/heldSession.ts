@@ -39,6 +39,22 @@ export function noteSessionResumed(): void {
   for (const listener of listeners) listener()
 }
 
+const endedListeners = new Set<() => void>()
+
+/**
+ * A renewal asked outside the schedule — a read that found its token had run out (PEE-90) — was refused: the sign-in
+ * is over, and the page shows the passkey prompt as when the schedule's own renewal is refused.
+ */
+export function noteSessionEnded(): void {
+  for (const listener of endedListeners) listener()
+}
+
+/** Calls back when {@link noteSessionEnded} says the sign-in is over. */
+export function onSessionEnded(listener: () => void): () => void {
+  endedListeners.add(listener)
+  return () => endedListeners.delete(listener)
+}
+
 /** Moves each time the relay becomes readable after a stretch on an expired token; a dependency for reads that run once per mount. */
 export function useSessionResumed(): number {
   return useSyncExternalStore(

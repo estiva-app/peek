@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { RENEWAL_WAIT_MS, useEstivaIdAuth } from './useEstivaIdAuth'
-import { useSessionResumed } from './heldSession'
+import { noteSessionEnded, useSessionResumed } from './heldSession'
 
 const TOKEN_KEY = 'peek.estivaId.token'
 
@@ -229,6 +229,15 @@ describe('useEstivaIdAuth', () => {
     // Cleared, so the shell starts from nothing rather than retrying a token
     // Estiva ID has already revoked.
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('a read whose own renewal was refused drops the page to the shell before the schedule comes round (PEE-90)', () => {
+    storeToken({ expiresInMs: 600_000, refreshToken: 'spent' })
+    const { result } = renderHook(() => useEstivaIdAuth())
+    expect(result.current.isAuthenticated).toBe(true)
+
+    act(() => noteSessionEnded())
+    expect(result.current.isAuthenticated).toBe(false)
   })
 })
 
