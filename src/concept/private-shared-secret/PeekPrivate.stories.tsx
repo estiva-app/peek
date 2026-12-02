@@ -12,7 +12,9 @@ import { PeekFrame } from '@/layouts/PeekFrame'
 import { RailListColumn } from '@/layouts/RailListColumn'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { DebugProvider } from '@/lib/debug'
-import { PeekDataProvider } from '@/api'
+import { HIGHLIGHT_FILL_CLASSES, HIGHLIGHT_META, HIGHLIGHT_TEXT_CLASSES, PeekDataProvider, type HighlightType } from '@/api'
+import { INLINE_CHIP_CLASSES } from '@estiva-app/ui'
+import { cn } from '@/lib/utils'
 import { LastSelectionProvider } from '@/lib/lastSelection'
 import { PeoplePageView, type PeopleListItem } from '@/pages/PeoplePage'
 
@@ -55,8 +57,19 @@ const NOTE_AUTHOR = { name: 'Private note', picture: emojiPicture('🔒') }
 /** A note shared with one person besides you: 👥 for a face, and who it is with in the name's place. */
 const sharedNoteAuthor = (person: string) => ({ name: `Note · you and ${person}`, picture: emojiPicture('👥') })
 
-/** A private highlight, a note with a word: the word in the name's place and its sign for a face, "Concern" with ⚠️. */
-const highlightAuthor = (word: string) => ({ name: `${word} · private`, picture: emojiPicture(word === 'Concern' ? '⚠️' : '🔒') })
+/**
+ * A private highlight's word, drawn as every highlight's is in a message (Peek's `HighlightTag`): its colour's square and
+ * its word, at the start of the words. The note around it stays a normal private note (Miky, 2 December).
+ */
+function HighlightWord({ type }: { type: HighlightType }) {
+  const meta = HIGHLIGHT_META[type]
+  return (
+    <span className={cn(INLINE_CHIP_CLASSES, 'font-medium', HIGHLIGHT_TEXT_CLASSES[type])} style={{ backgroundColor: `color-mix(in srgb, ${meta.color} 13%, transparent)` }}>
+      <span className={cn('size-[10px] shrink-0 rounded-sm', HIGHLIGHT_FILL_CLASSES[type])} />
+      <span>{meta.label}</span>
+    </span>
+  )
+}
 
 /** One message or note in the conversation. */
 /** A reply in a thread: someone's, your bot's, or your own private note among them. */
@@ -86,7 +99,7 @@ interface Line {
   /** A longer thread: its replies in order, one of them perhaps your private note. */
   thread?: Reply[]
   /** A note only: its word, which makes it a private highlight, "Concern" (the brainstorm's 3A: a note with a word). */
-  word?: string
+  word?: HighlightType
   /** A note only: the one person it is shared with besides you (Miky, 2 December). */
   sharedWith?: string
 }
@@ -142,7 +155,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
     const thread = (
       <Thread
         place="beside"
-        title={line.note ? `${line.word ?? (line.sharedWith ? 'Note' : 'Private note')} · ${forWhom}` : undefined}
+        title={line.note ? `${line.sharedWith ? 'Note' : 'Private note'} · ${forWhom}` : undefined}
         onClose={() => setOpen(undefined)}
         box={<CommentBox label="Reply…" placeholder="Reply…" people={[]} send={async () => ({ accepted: true })} />}
       >
@@ -158,7 +171,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
             {about}
             <NoteSurface>
               <ConversationCard
-                author={line.word ? highlightAuthor(line.word) : line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
+                author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
                 time={ago(line.minutes)}
                 own
                 replies={replies}
@@ -169,7 +182,13 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
                   </>
                 }
               >
-                {line.text}
+                {line.word ? (
+                  <span>
+                    <HighlightWord type={line.word} /> {line.text}
+                  </span>
+                ) : (
+                  line.text
+                )}
               </ConversationCard>
             </NoteSurface>
           </div>
@@ -359,7 +378,7 @@ const A_REAL_DAY: Line[] = [
     minutes: 90,
     text: '10% for one day may be too little to see a problem before everyone gets it Thursday.',
     note: true,
-    word: 'Concern',
+    word: 'concern',
     answer: { who: 'Claude', bot: true, text: 'Kept with your concerns. Payments v1 showed its first errors on day two at 10%. Want me to bring it up with Greg before the 3pm review, or leave it to you?' },
   },
   { id: 'd8', who: 'Greg Bothman', minutes: 45, text: 'Error rate on staging is flat for 24 hours. Good to go for Wednesday.' },
