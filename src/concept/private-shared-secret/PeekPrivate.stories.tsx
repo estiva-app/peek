@@ -266,13 +266,13 @@ function PageWithBot({ where }: { where: 'initiative' | 'topic' }) {
 }
 
 /** Mine's rows, as a section of the Desk (Miky, 2 December: the Desk is yours, and you organize it). */
-function MineOnDesk() {
+function MineOnDesk({ open }: { open: DeskOpen }) {
   return (
     <CollapsibleSection title="Mine" storageKey="concept.desk.mine" showActions="always" actions={[{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'New private topic', onClick: noop }]}>
-      <NavItem href="#" label="All your private notes" icon={<IconNotes size={16} stroke={1.5} />} active />
-      <NavItem href="#" label="Claude" icon={<Avatar name="Claude" bot size={16} />} />
+      <NavItem href="#" label="All your private notes" icon={<IconNotes size={16} stroke={1.5} />} active={open === 'all'} />
+      <NavItem href="#" label="Claude" icon={<Avatar name="Claude" bot size={16} />} active={open === 'bot'} />
       {PRIVATE_TOPICS.map((topic) => (
-        <NavItem key={topic.id} href="#" label={topic.name} icon={<KindIcon kind="topic" tone="inherit" />} />
+        <NavItem key={topic.id} href="#" label={topic.name} icon={<KindIcon kind="topic" tone="inherit" />} active={open === topic.id} />
       ))}
     </CollapsibleSection>
   )
@@ -281,8 +281,11 @@ function MineOnDesk() {
 /** A Desk row, as the live Desk gives it. */
 const deskRow = (id: string, kind: DeskRow['kind'], name: string, extra: Partial<DeskRow> = {}): DeskRow => ({ id, kind, name, href: '#', isUnread: false, isSelected: false, onClick: noop, ...extra })
 
-/** The Desk as it ships, with Mine as its last section and all your private notes open beside it. */
-function DeskWithMine() {
+/** What Mine on the Desk opens beside the lists: all your notes, your bot, or a private topic. */
+type DeskOpen = 'all' | 'bot' | 'q1'
+
+/** The Desk as it ships, with Mine as its last section and what it opens beside it. */
+function DeskWithMine({ open }: { open: DeskOpen }) {
   return (
     <DeskPageView
       loading={false}
@@ -293,13 +296,21 @@ function DeskWithMine() {
       urgent={[deskRow('u1', 'dm', 'Hallie Pratt', { isUnread: true, isUrgent: true })]}
       openWork={[deskRow('o1', 'file', 'Launch plan', { glyph: 'topic', isUnread: true }), deskRow('o2', 'file', 'Pricing page')]}
       starred={[deskRow('s1', 'dm', 'Juan Foley')]}
-      mine={<MineOnDesk />}
-      rightPanel={<Dm key="all" title="All your private notes" placeholder="Note to self…" notesOnly lines={ALL_NOTES} />}
+      mine={<MineOnDesk open={open} />}
+      rightPanel={
+        open === 'all' ? (
+          <Dm key="all" title="All your private notes" placeholder="Note to self…" notesOnly lines={ALL_NOTES} />
+        ) : open === 'bot' ? (
+          <Dm key="bot" title="Claude" placeholder="Ask Claude…" lines={BOT_LINES} />
+        ) : (
+          <Dm key="q1" title="Q1 thinking" placeholder="A note in Q1 thinking…" notesOnly lines={Q1_NOTES} />
+        )
+      }
     />
   )
 }
 
-type Open = 'me' | 'juan' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'initiative' | 'topic'
+type Open = 'me' | 'juan' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'desk-bot' | 'desk-q1' | 'initiative' | 'topic'
 
 /** Where each story opens, for the rail to light the right screen. */
 const ROUTE: Record<Open, string> = {
@@ -309,6 +320,8 @@ const ROUTE: Record<Open, string> = {
   'private-bot': '/app/private',
   'private-q1': '/app/private',
   'desk-mine': '/app/desk',
+  'desk-bot': '/app/desk',
+  'desk-q1': '/app/desk',
   initiative: '/app/initiatives',
   topic: '/app/teams',
 }
@@ -316,7 +329,7 @@ const ROUTE: Record<Open, string> = {
 /** Peek's People page with the DM open, the fifth screen by the name it is given, the Desk with Mine, or a page your bot answers on. */
 function PeekPrivate({ open, startNote, called = 'Mine' }: { open: Open; startNote?: boolean; called?: 'Private' | 'Mine' }) {
   if (open.startsWith('private-')) return <PrivateScreen open={open.slice(8) as 'all' | 'bot' | 'q1'} called={called} />
-  if (open === 'desk-mine') return <DeskWithMine />
+  if (open.startsWith('desk-')) return <DeskWithMine open={open === 'desk-mine' ? 'all' : (open.slice(5) as DeskOpen)} />
   if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} />
   return (
     <PeoplePageView
@@ -388,23 +401,21 @@ type Story = StoryObj<typeof meta>
 export const OnlyMe: Story = { name: 'Not chosen: your DM with yourself', args: { open: 'me' } }
 
 /**
- * Chosen (Miky, 2 December): Mine is Peek's fifth screen, apart from Teams and DMs ("Mine" over "Private", which also
- * names a private team). "All your private notes" is the review: every note you left anywhere, each saying where,
- * newest last, with ⋯ to post it there. Then your bot, then your private topics. Your DM with yourself is gone from DMs.
+ * Chosen (Miky, 2 December): Mine is a section of the Desk, since the Desk is yours and you organize it ("Mine" over
+ * "Private", which also names a private team). Below Starred: "All your private notes", the review of every note you
+ * left anywhere, each saying where, with ⋯ to post it there; then your bot; then your private topics, + for a new one.
+ * Four in the rail; your DM with yourself is gone from DMs.
  */
-export const PrivateScreenAll: Story = { name: 'Mine: all your notes', args: { open: 'private-all' } }
+export const MineOnTheDesk: Story = { name: 'Mine on the Desk: all your notes', args: { open: 'desk-mine' } }
 
-/** Your chat with your bot, in Mine (Miky, 2 December): only you and it, and it reads your private notes. */
-export const PrivateScreenBot: Story = { name: 'Mine: chat with your bot', args: { open: 'private-bot' } }
+/** Your chat with your bot, from Mine on the Desk: only you and it, and it reads your private notes. */
+export const MineDeskBot: Story = { name: 'Mine on the Desk: chat with your bot', args: { open: 'desk-bot' } }
 
-/** A private topic of your own, "Q1 thinking": notes on one thing, only you. + beside Topics makes another. */
-export const PrivateScreenTopic: Story = { name: 'Mine: a private topic', args: { open: 'private-q1' } }
+/** A private topic of your own, "Q1 thinking", from Mine on the Desk: notes on one thing, only you. */
+export const MineDeskTopic: Story = { name: 'Mine on the Desk: a private topic', args: { open: 'desk-q1' } }
 
-/**
- * Variant (Miky, 2 December): Mine as a section of the Desk instead of a fifth screen, since the Desk is yours and you
- * organize it. Below Starred: All your private notes, your bot, your private topics, + for a new one. Four in the rail.
- */
-export const MineOnTheDesk: Story = { name: 'Variant: Mine on the Desk', args: { open: 'desk-mine' } }
+/** Not chosen (Miky, 2 December): Mine as a fifth screen in the rail, apart from the Desk. */
+export const PrivateScreenAll: Story = { name: 'Not chosen: Mine as a fifth screen', args: { open: 'private-all' } }
 
 /** An initiative: you ask your bot in front of everyone and it answers there; your private note's answer is yours alone. */
 export const BotOnInitiative: Story = { name: 'Initiative: your bot answers', args: { open: 'initiative' } }
@@ -412,8 +423,6 @@ export const BotOnInitiative: Story = { name: 'Initiative: your bot answers', ar
 /** The same in a team's topic, under Teams. */
 export const BotOnTopic: Story = { name: 'Team topic: your bot answers', args: { open: 'topic' } }
 
-/** The same screen as first drawn, called Private, with a lock in the rail: not chosen. */
-export const PrivateName: Story = { name: 'Not chosen: named Private', args: { open: 'private-all', called: 'Private' } }
 
 /** A private note under Juan's message, which only you see, to sleep on: 🔒 Private note, lined up with the messages. ⋯: Post as reply. */
 export const NoteInDm: Story = { name: 'DM: your private note', args: { open: 'juan' } }
