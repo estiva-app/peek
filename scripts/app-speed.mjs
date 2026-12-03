@@ -189,13 +189,19 @@ const report = (label) => ['--eval', `__sp.report(${JSON.stringify(label)}, ${RE
 const wholeAll = ['--wait', '1000', '--until', '__sp.quietAll() > 5000 || performance.now() > 120000']
 // What the copy on the device holds, read from IndexedDB: signed events (counted by their `sig`) and bytes, whatever
 // the platform's snapshot keeps them in. Kinds are counted by every `"kind":N` in the stored JSON: for comparing two
-// counts of one run, not a total that must equal `events`.
-const COPY_COUNT = `new Promise((done) => { const open = indexedDB.open('peek-device-copy'); open.onerror = () => done('{"error":"no copy"}');
-  open.onsuccess = () => { const db = open.result; const names = [...db.objectStoreNames]; if (!names.length) return done('{"events":0,"mb":0}');
+// counts of one run, not a total that must equal `events`. Platform 0.19 keeps the events as JSON text in blocks
+// (`peek-device-copy.2`), counted as that text; a build before it keeps one row per event (`peek-device-copy`).
+// Only a database that exists is opened, so counting never creates one.
+const COPY_COUNT = `(async () => { const there = (await indexedDB.databases()).map((d) => d.name);
+  const name = there.includes('peek-device-copy.2') ? 'peek-device-copy.2' : there.includes('peek-device-copy') ? 'peek-device-copy' : null;
+  if (!name) return '{"events":0,"mb":0}';
+  return new Promise((done) => { const open = indexedDB.open(name); open.onerror = () => done('{"error":"no copy"}');
+  open.onsuccess = () => { const db = open.result; const names = [...db.objectStoreNames]; if (!names.length) return db.close(), done('{"events":0,"mb":0}');
     const tx = db.transaction(names); let events = 0, bytes = 0, left = names.length; const kinds = {};
-    for (const n of names) tx.objectStore(n).getAll().onsuccess = (e) => { const text = JSON.stringify(e.target.result); bytes += text.length;
+    for (const n of names) tx.objectStore(n).getAll().onsuccess = (e) => {
+      const text = e.target.result.map((row) => (typeof row.text === 'string' ? row.text : JSON.stringify(row))).join(''); bytes += text.length;
       events += text.split('"sig":"').length - 1; for (const m of text.matchAll(/"kind":(\\d+)/g)) kinds[m[1]] = (kinds[m[1]] ?? 0) + 1;
-      if (!--left) done(JSON.stringify({ events, mb: bytes / 1e6, kinds })) } } })`
+      if (!--left) db.close(), done(JSON.stringify({ events, mb: bytes / 1e6, kinds })) } } }) })()`
 
 // desk-reopen: what the first open, the one that fills the copy, had refused or failed: an answer that never came is
 // missing from the copy, and the reopen then asks it plainly (THE-6, the 2.2 MB run of 26 Nov).

@@ -140,6 +140,8 @@ export function shipReopenSummary(report) {
   const mbSocket = wire.socket.mbIn + wire.socket.mbOut
   return {
     drawn: at(report.marks?.allTexts),
+    // The page's texts with the sidebar drawn too, no placeholder left anywhere: what "reopened" means (Miky, 2 Dec).
+    whole: at(report.marks?.wholeScreen),
     settled: at(changes.at(-1) ?? report.marks?.allTexts),
     quiet: at(wire.quietAt),
     reads: wire.asks.length,
@@ -164,15 +166,15 @@ export function shipReopenTable(result) {
   const legs = Object.keys(result.rows).filter((l) => l.startsWith('ship-') && l.endsWith('-reopen'))
   const withPeek = legs.some((l) => result.rows[l].some((r) => r.peekRefusals))
   const lines = [
-    `| Screen | Runs | Drawn | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: Ship${withPeek ? ' / Peek' : ''} |`,
-    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    `| Screen | Runs | Drawn | Whole screen | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: Ship${withPeek ? ' / Peek' : ''} |`,
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ]
   for (const leg of legs) {
     const runs = result.rows[leg]
     const ss = runs.map(shipReopenSummary).filter(Boolean)
     const never = ss.filter((s) => s.drawn === null).length
     const refused = `${ss.reduce((n, s) => n + s.refusedShip, 0)}${withPeek ? ` / ${ss.reduce((n, s) => n + (s.refusedPeek ?? 0), 0)}` : ''}`
-    lines.push(`| ${leg.replace(/^ship-|-reopen$/g, '')} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |`)
+    lines.push(`| ${leg.replace(/^ship-|-reopen$/g, '')} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.whole)))} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |`)
   }
   // One visit to every screen measured: the same run of each leg, its sets joined, the largest run.
   const runCount = Math.max(0, ...legs.map((l) => result.rows[l].length))
