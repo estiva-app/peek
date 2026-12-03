@@ -150,6 +150,8 @@ try {
     return true
   }
   if (options.slot !== 'fresh') await context.addInitScript(pinReadStateSlot, pinnedSlots(session.pubkey, options.base))
+  // Without PROBE_SERVE both opens would come from production, and the run would pass for the A/B it is not.
+  if (process.env.PROBE_SERVE_TAB && !process.env.PROBE_SERVE) throw new Error('PROBE_SERVE_TAB needs PROBE_SERVE: the build the first open is served')
   if (process.env.PROBE_SERVE) {
     let dist = process.env.PROBE_SERVE
     // PROBE_SERVE_TAB=<dist dir>: from the first `--tab` on, the files come from this build instead — the first open
