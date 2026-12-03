@@ -122,8 +122,10 @@ const treeDrawn = (moment) =>
 const signedOutState = `(async () => {
   const keys = Object.keys(localStorage).filter((k) => k.startsWith('peek'))
   const dbs = (await indexedDB.databases()).map((d) => d.name)
-  const records = !dbs.includes('peek-device-copy') ? null : await new Promise((done) => {
-    const open = indexedDB.open('peek-device-copy')
+  // Platform 0.19 keeps the copy in 'peek-device-copy.2' (blocks); a sign-out deletes the older database outright.
+  const db = ['peek-device-copy.2', 'peek-device-copy'].find((name) => dbs.includes(name))
+  const records = !db ? null : await new Promise((done) => {
+    const open = indexedDB.open(db)
     open.onerror = () => done('error')
     open.onsuccess = () => {
       const db = open.result
