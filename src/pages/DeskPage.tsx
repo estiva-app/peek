@@ -691,6 +691,8 @@ export interface DeskRow {
     place: 'topic' | 'chat' | 'dm'
     open: (item: RowNewsItem | undefined) => void
   }
+  /** Concept (Private, Shared, Secret), this branch only: a card drawn by a story in place of the row's news card. */
+  preview?: ReactNode
   /** Open work only: the ✕ that takes it off the list. */
   onRemove?: () => void
   /** Open work only: archived where it lives. The row stays, and says so while it is pointed at. */
@@ -776,9 +778,10 @@ export function DeskRowItem({ row }: { row: DeskRow }) {
       }
       active={row.isSelected}
       preview={
-        lines && row.card ? (
+        row.preview ??
+        (lines && row.card ? (
           <RowNewsCard items={lines} fileRef={row.card.fileRef} placeHref={row.href} place={row.card.place} openHere={row.card.open} />
-        ) : undefined
+        ) : undefined)
       }
       unread={row.isUnread}
       urgent={row.isUrgent}

@@ -13,6 +13,8 @@ import { RailListColumn } from '@/layouts/RailListColumn'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { DebugProvider } from '@/lib/debug'
 import { PeekDataProvider } from '@/api'
+import { ActivityLine, MenuSection } from '@estiva-app/ui'
+import { IconArrowBackUp } from '@tabler/icons-react'
 import { Chip, CommandPalette, CommandPaletteSearch, LinkCard, PinnedComment, ToastProvider, useToast } from '@estiva-app/ui'
 import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef } from 'react'
@@ -534,6 +536,27 @@ function PageWithBot({ where, thread, lines = BOT_ON_PAGE }: { where: 'initiativ
   )
 }
 
+/**
+ * Activity for a private note (Miky, 3 December: "the same rules as any other conversations"): your bot's reply in your
+ * Concern's thread lights Launch v2 on the Desk as any reply in your conversation would, and its line in the row's card
+ * says so in the same words, in the note's colour. Only you ever see that line. The kit's MenuSection and ActivityLine,
+ * as Peek's RowNewsCard draws them; drawn here because that card reads its names from the relay.
+ */
+function LaunchNews() {
+  const mark = <IconArrowBackUp size={16} stroke={1.5} aria-hidden />
+  return (
+    <div className="p-1">
+      <MenuSection label="New">
+        <ActivityLine person={{ name: 'Greg Bothman' }} did="wrote" time="45 min ago" words="Payments v2: 10% Wednesday, everyone Thursday. Error rate on staging is flat for 24 hours." />
+        <div className="rounded-lg bg-accent-muted">
+          <ActivityLine mark={mark} person={{ name: 'Claude', bot: true }} did="replied in your conversation" time="44 min ago" where="Private note · only you" words="Greg just posted the Decision: 10% Wednesday, everyone Thursday. Raise it before Thursday?" />
+        </div>
+        <ActivityLine person={{ name: 'Hallie Pratt' }} did="wrote" time="10 min ago" words="Post is scheduled: Thursday 9:00." />
+      </MenuSection>
+    </div>
+  )
+}
+
 /** Mine's rows, as a section of the Desk (Miky, 2 December: the Desk is yours, and you organize it). */
 function MineOnDesk({ open }: { open: DeskOpen }) {
   return (
@@ -563,7 +586,7 @@ const deskRow = (id: string, kind: DeskRow['kind'], name: string, extra: Partial
 type DeskOpen = 'all' | 'bot' | 'q1'
 
 /** The Desk as it ships, with Mine as its last section and what it opens beside it. */
-function DeskWithMine({ open }: { open: DeskOpen }) {
+function DeskWithMine({ open, news = false }: { open: DeskOpen; news?: boolean }) {
   return (
     <DeskPageView
       loading={false}
@@ -572,7 +595,10 @@ function DeskWithMine({ open }: { open: DeskOpen }) {
       onDismissScreener={noop}
       onLaterScreener={noop}
       urgent={[deskRow('u1', 'dm', 'Hallie Pratt', { isUnread: true, isUrgent: true })]}
-      openWork={[deskRow('o1', 'file', 'Launch plan', { glyph: 'topic', isUnread: true }), deskRow('o2', 'file', 'Pricing page')]}
+      openWork={[
+        deskRow('o1', 'file', news ? 'Launch v2' : 'Launch plan', { glyph: 'topic', isUnread: true, ...(news ? { preview: <LaunchNews /> } : {}) }),
+        deskRow('o2', 'file', 'Pricing page'),
+      ]}
       starred={[deskRow('s1', 'dm', 'Juan Foley')]}
       mine={<MineOnDesk open={open} />}
       rightPanel={
@@ -588,7 +614,7 @@ function DeskWithMine({ open }: { open: DeskOpen }) {
   )
 }
 
-type Open = 'me' | 'juan' | 'mia' | 'group' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'desk-bot' | 'desk-q1' | 'initiative' | 'topic' | TeamsAt | 'search-you' | 'search-mia'
+type Open = 'me' | 'juan' | 'mia' | 'group' | 'desk-news' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'desk-bot' | 'desk-q1' | 'initiative' | 'topic' | TeamsAt | 'search-you' | 'search-mia'
 
 /**
  * What another person doesn't see (Miky, 2 December): the same search, ⌘K, as you and as Mia. You find your private
@@ -636,6 +662,7 @@ const ROUTE: Record<Open, string> = {
   initiative: '/app/initiatives',
   topic: '/app/teams',
   mia: '/app/dms/mia',
+  'desk-news': '/app/desk',
   group: '/app/dms/group',
   'hr-outside': '/app/teams',
   'hr-inside': '/app/teams',
@@ -648,6 +675,7 @@ const ROUTE: Record<Open, string> = {
 /** Peek's People page with the DM open, the fifth screen by the name it is given, the Desk with Mine, or a page your bot answers on. */
 function PeekPrivate({ open, startNote, called = 'Mine', thread, day }: { open: Open; startNote?: boolean; called?: 'Private' | 'Mine'; thread?: string; day?: boolean }) {
   if (open.startsWith('private-')) return <PrivateScreen open={open.slice(8) as 'all' | 'bot' | 'q1'} called={called} />
+  if (open === 'desk-news') return <DeskWithMine open="all" news />
   if (open.startsWith('desk-')) return <DeskWithMine open={open === 'desk-mine' ? 'all' : (open.slice(5) as DeskOpen)} />
   if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} thread={thread} {...(day ? { lines: A_REAL_DAY } : {})} />
   if (open === 'hr-outside' || open === 'hr-inside' || open === 'leadership' || open === 'link-mia') return <TeamsWithPrivate at={open} />
@@ -808,6 +836,16 @@ export const DollarNote: Story = {
     await userEvent.keyboard('$')
     await userEvent.keyboard('{Enter}')
     await expect(await within(canvasElement).findByRole('textbox', { name: 'A private note only you see…' })).toBeVisible()
+  },
+}
+
+/** Activity: your bot's reply in your Concern's thread lights Launch v2 on the Desk, as any reply in your conversation would; its line in the card is in the note's colour. */
+export const ActivityOnDesk: Story = {
+  name: 'Desk: Activity for your private note',
+  args: { open: 'desk-news' },
+  play: async ({ canvasElement }) => {
+    await userEvent.hover(await within(canvasElement).findByRole('link', { name: /Launch v2/ }))
+    await expect(await within(document.body).findByText(/Private note · only you/)).toBeVisible()
   },
 }
 
