@@ -194,7 +194,8 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
         </ReplyCard>
       ),
     )
-    const forWhom = line.sharedWith ? `only you and ${line.sharedWith}` : answer?.bot ? `only you and ${answer.who}` : 'only you'
+    const bot = said.find((r) => r.bot)
+    const forWhom = line.sharedWith ? `only you and ${line.sharedWith}` : bot ? `only you and ${bot.who}` : 'only you'
     const thread = (
       <Thread
         place="beside"
@@ -215,8 +216,7 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
             <NoteSurface>
               <InHeader label={line.word && <HighlightWord type={line.word} />}>
               <ConversationCard
-                // Your bot's own private note (your Concern, later) wears its face, in the note's colour.
-                author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : line.bot ? { name: line.who, bot: true } : NOTE_AUTHOR}
+                author={line.sharedWith ? sharedNoteAuthor(line.sharedWith) : NOTE_AUTHOR}
                 time={ago(line.minutes)}
                 own
                 replies={replies}
@@ -423,19 +423,14 @@ const A_REAL_DAY: Line[] = [
     text: '10% for one day may be too little to see a problem before everyone gets it Thursday.',
     note: true,
     word: 'concern',
-    answer: { who: 'Claude', bot: true, text: 'Kept with your concerns. Payments v1 showed its first errors on day two at 10%. Want me to bring it up with Greg before the 3pm review, or leave it to you?', from: 'Payments v1 · your notes 🔒' },
+    // Your Concern, later: when a Decision lands on what you flagged, your bot says so in the note's own thread, not
+    // as a note of its own (Miky, 3 December: "the later message from Claude should be in the thread for that note").
+    thread: [
+      { who: 'Claude', bot: true, minutes: 89, text: 'Kept with your concerns. Payments v1 showed its first errors on day two at 10%. Want me to bring it up with Greg before the 3pm review, or leave it to you?', from: 'Payments v1 · your notes 🔒' },
+      { who: 'Claude', bot: true, minutes: 44, text: 'Greg just posted the Decision: 10% Wednesday, everyone Thursday. Staging had no real traffic, so flat errors there say little. Raise it before Thursday?', from: 'Greg’s Decision · your Concern 🔒' },
+    ],
   },
   { id: 'd8', who: 'Greg Bothman', minutes: 45, text: 'Payments v2: 10% Wednesday, everyone Thursday. Error rate on staging is flat for 24 hours.', word: 'decision' },
-  // Your Concern, later (Miky, 2 December): when a Decision lands on what you flagged, your bot reminds you, privately.
-  {
-    id: 'd8b',
-    who: 'Claude',
-    bot: true,
-    minutes: 44,
-    text: 'You flagged a Concern on this this morning: 10% for one day may be too little. Staging had no real traffic, so flat errors there say little. Raise it before Thursday?',
-    note: true,
-    from: 'your Concern 🔒 · Payments v1',
-  },
   { id: 'd9', who: 'Hallie Pratt', minutes: 10, text: 'Post is scheduled: Thursday 9:00.' },
 ]
 
@@ -827,8 +822,8 @@ export const SendUndo: Story = {
   },
 }
 
-/** Your Concern, later: Greg's Decision lands on what you flagged, and your bot reminds you under it, privately. The cheatsheet is pinned for you at the top. */
-export const ConcernLater: Story = { name: 'Initiative: your Concern, later; pinned for you', args: { open: 'initiative', day: true } }
+/** Your Concern, later: Greg's Decision lands on what you flagged, and your bot says so in your Concern's own thread, privately. The cheatsheet is pinned for you at the top. */
+export const ConcernLater: Story = { name: 'Initiative: your Concern, later; pinned for you', args: { open: 'initiative', day: true, thread: 'd7' } }
 
 /** The note you shared with Mia shows in your DM with her too, under where it is; her answer lights the DM's dot. */
 export const SharedNoteInDm: Story = { name: 'DM: the note you shared with Mia', args: { open: 'mia' } }
