@@ -88,6 +88,8 @@ const STEPS = new Set(['--click', '--fill', '--press', '--type', '--hover', '--d
 const options = { base: 'https://peek.estiva.app', id: 'https://id.estiva.app', url: '/', timeout: '30000' }
 /** The page's DevTools session, opened by the first `--cpu` step. */
 let cdp = null
+/** PROBE_SERVE_TAB's switch, set when it is given: called as `--tab` opens. */
+let servedAfterTab = () => undefined
 /** Set once the browser exists: `--relogin`. */
 let relogin = null
 const steps = []
@@ -149,7 +151,10 @@ try {
   }
   if (options.slot !== 'fresh') await context.addInitScript(pinReadStateSlot, pinnedSlots(session.pubkey, options.base))
   if (process.env.PROBE_SERVE) {
-    const dist = process.env.PROBE_SERVE
+    let dist = process.env.PROBE_SERVE
+    // PROBE_SERVE_TAB=<dist dir>: from the first `--tab` on, the files come from this build instead — the first open
+    // on the build before a deploy and the reopen on the deploy, in one browser (SPD-6: a copy moved on first load).
+    if (process.env.PROBE_SERVE_TAB) servedAfterTab = () => (dist = process.env.PROBE_SERVE_TAB)
     const origin = new URL(options.base).origin
     // A predicate, not a `${base}/**` glob: the glob misses `/?code=…`, and the
     // page then silently comes from production.
@@ -350,6 +355,7 @@ try {
       // copy of this tab's sessionStorage, as a window the person opens does. Its first page is not in `documents`:
       // that request is issued before its frame exists.
       if (step === 'tab' || step === 'also' || step === 'window') {
+        if (step === 'tab') servedAfterTab()
         const opened = step === 'window' ? context.waitForEvent('page') : null
         if (opened) await page.evaluate((path) => void window.open(path, '_blank', 'noopener,popup,width=1280,height=800'), value)
         const next = opened ? await opened : await context.newPage()
