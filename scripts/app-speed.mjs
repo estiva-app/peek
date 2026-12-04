@@ -257,13 +257,32 @@ const SHIP_SCREENS = {
   'ship-issue': () => SHIP_ISSUE,
   'ship-topic': () => SHIP_TOPIC,
 }
+/*
+  `--peek-reloaded` (SPD-7, with --with-peek): Peek's tab is reopened just before Ship's, so both reopens spend the
+  person's allowance in the same seconds — the busy case. `--squeeze <n>@<ms>` with --with-peek spends the quota from
+  the Peek tab before Ship's reopen. Either way the Ship tab's `__catchUps()` is read after its report: `asked` counts
+  the questions a refused comparison asked whole, `skipped` the reads a paused socket never compared.
+*/
 const WITH_PEEK = args.includes('--with-peek')
+const PEEK_RELOADED = args.includes('--peek-reloaded')
+if (PEEK_RELOADED && !WITH_PEEK) throw new Error('--peek-reloaded needs --with-peek')
+const PEEK_DESK = 'https://peek.estiva.app/app/desk'
 const PEEK_REFUSALS = `JSON.stringify({ peekRefusals: __sp.refusals.map((r) => ({ ...r, wall: __sp.origin + r.at })) })`
 const shipReopen = (leg, path) => [
   '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, '--wait', '5000',
-  ...(WITH_PEEK ? ['--also', 'https://peek.estiva.app/app/desk', ...settle(60000), ...wholeAll, '--switch', '-'] : []),
-  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
+  ...(WITH_PEEK ? ['--also', PEEK_DESK, ...settle(60000), ...wholeAll, ...(PEEK_RELOADED ? ['--tab', PEEK_DESK] : []), ...SQUEEZE_NEXT, '--switch', '-'] : []),
+  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`), '--eval', CATCH_UPS,
   ...(WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []),
+]
+/*
+  `desk-reopen-beside-ship` (SPD-7): the other order. Ship's Topics and Peek's Desk opened as the same person, then
+  Ship reopened and Peek's Desk reopened straight after it; the report is the Desk's, against its 3 s and 2 MB.
+*/
+const deskBesideShip = () => [
+  '--base', 'https://ship.estiva.app', '--url', ship('/topics'), ...settle(60000), ...wholeAll, '--wait', '5000',
+  '--also', PEEK_DESK, ...settle(60000), ...wholeAll, '--wait', '5000', '--switch', '-',
+  '--tab', ship('/topics'), '--switch', '-',
+  '--tab', PEEK_DESK, ...settle(60000), ...wholeAll, '--eval', CATCH_UPS, '--eval', COPY_DRAW, ...report('desk-reopen-beside-ship'),
 ]
 
 const LEGS = {
@@ -298,6 +317,7 @@ const LEGS = {
     '--eval', FIRST_OPEN, '--wait', '5000', '--eval', COPY_COUNT, '--wait', '10000', '--eval', COPY_COUNT, ...SQUEEZE_NEXT, ...AWAY_NEXT, '--tab', '/app/desk', ...settle(60000), ...wholeAll, '--eval', COPY_COUNT,
     '--eval', CATCH_UPS, '--eval', COPY_DRAW, ...report('desk-reopen')],
   ...Object.fromEntries(Object.entries(SHIP_SCREENS).map(([leg, path]) => [`${leg}-reopen`, () => shipReopen(leg, path)])),
+  'desk-reopen-beside-ship': deskBesideShip,
   'peek-topic-all': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('All'), ...report('peek-topic-all')],
   'peek-topic-important': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('Important'), ...report('peek-topic-important')],
   ...Object.fromEntries(Object.keys(PAGES).map((leg) => [leg, () => ['--base', 'https://peek.estiva.app', '--url', PAGES[leg][0], ...settle(60000), ...whole, ...report(leg)]])),
@@ -312,7 +332,7 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined) {
   let died = ''
   try {
     const signIn = session ? ['--as', as, '--session', session] : ['--as', as]
-    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + (WITH_PEEK ? 300000 : 0) }))
+    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
   } catch (error) {
     stdout = error.stdout
     died = `probe exited ${error.code ?? error.signal}: ${String(error.stderr ?? error.message).trim().split('\n').slice(-3).join(' | ')}`
@@ -531,7 +551,7 @@ if (args.includes('--compare')) {
   for (const leg of legs) if (PAGES[leg]) awaitList.unshift(['^peek\\.', `${escapeRe(PAGES[leg][0].split('?')[0].replace(/^\/(topic|document)\//, '/'))}/?$`, [PAGES[leg][1]]])
   const awaitFile = join(scratch, 'recorder.js')
   // desk-reopen's extra recording (every socket frame's moment, the page's changes) stays off for the other legs.
-  const watch = legs.some((l) => l.endsWith('-reopen')) ? 'window.__spWatch = true;\n' : ''
+  const watch = legs.some((l) => l.includes('-reopen')) ? 'window.__spWatch = true;\n' : ''
   if (WITH_PEEK && !legs.every((l) => SHIP_SCREENS[l.replace(/-reopen$/, '')] && l.endsWith('-reopen'))) throw new Error('--with-peek measures the ship-*-reopen legs only')
   // `--pause <s>`: a rest before each browser leg but the first, so one leg's reads do not spend the next one's quota
   // (about 75 s as Miky).
@@ -569,6 +589,7 @@ if (args.includes('--compare')) {
   }
   console.log(table(result))
   if (result.rows['desk-reopen']) console.log(`\nReopen of the Desk from the copy (${result.as}):\n${reopenTable(result.rows['desk-reopen'])}`)
+  if (result.rows['desk-reopen-beside-ship']) console.log(`\nReopen of the Desk just after Ship's (${result.as}):\n${reopenTable(result.rows['desk-reopen-beside-ship'])}`)
   if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(`\nReopen of Ship (${result.as}):\n${shipReopenTable(result)}`)
   console.error(`\nRaw runs: ${out}`)
 }

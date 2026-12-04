@@ -166,7 +166,8 @@
           if (sub && verb === 'CLOSED' && sub.done === null) sub.done = now(), (sub.closed = text.slice(0, 160))
         }
         const type = /^\["(\w+)"/.exec(text)?.[1]
-        if (type === 'CLOSED' || type === 'NOTICE' || (type === 'OK' && /^\["OK",[^,]+,false/.test(text))) {
+        // A refused comparison answers NEG-ERR, not CLOSED (SPD-7): counted as a refusal too.
+        if (type === 'CLOSED' || type === 'NOTICE' || type === 'NEG-ERR' || (type === 'OK' && /^\["OK",[^,]+,false/.test(text))) {
           sp.ws.push({ at: now(), dir: 'in', type, body: text.slice(0, 200) })
           if (refused(text)) sp.refusals.push({ at: now(), via: 'ws', body: text.slice(0, 200) })
           if (type !== 'OK' && failedAnswer(text)) sp.failed.push({ at: now(), via: 'ws', body: text.slice(0, 200) })
