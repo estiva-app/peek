@@ -8,8 +8,8 @@
  * would reach it; titles and archive state come from a faked resolve, as the
  * Folder tree's tests have them.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { planListInTopic, planRemoveFromTopic } from '@estiva-app/interop'
 import { buildLevelChange, buildMembershipChange } from '@estiva-app/conversation'
 
@@ -753,6 +753,17 @@ describe('the places’ dots, ready before a team is opened (PEE-73)', () => {
   beforeEach(() => {
     copyRead.fn.mockClear()
     resetBadgeMemoryForTest()
+    // The tab is idle at once: no real wait for the warm.
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => {
+      queueMicrotask(run)
+      return 1
+    })
+    vi.stubGlobal('cancelIdleCallback', () => {})
+  })
+  afterEach(() => {
+    // Unmount first: the warm's cleanup cancels through the stub.
+    cleanup()
+    vi.unstubAllGlobals()
   })
 
   it('a tab on Initiatives answers every readable place’s conversation from the copy, as the Teams column asks it, and asks the relay nothing for it', async () => {

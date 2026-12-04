@@ -10,8 +10,8 @@
  * them (`useBadgesWarmFromCopy`). Neither reads the relay: a list still asks
  * the relay as it did, and its answer replaces the remembered one.
  *
- * Types only: the test setup resets it, and must not load the relay modules
- * before a test's own mocks.
+ * Vitest keeps module state per test file: a test file that uses the memory
+ * resets it itself (`resetBadgeMemoryForTest`).
  */
 import type { ConversationMessage, ForeignObject } from '@estiva-app/interop'
 
@@ -30,7 +30,10 @@ function rememberedFor(pubkey: string): Map<string, Remembered> {
   return byRef
 }
 
-/** Keep an answer. One from the copy never replaces the relay's: the copy is the older of the two. */
+/**
+ * Keep an answer. One from the copy never replaces one this tab had from the relay, even where another tab has
+ * since kept a newer one in the shared copy: the list's own relay read, which still goes out, replaces either.
+ */
 export function rememberBadges(pubkey: string | undefined, answer: Record<string, ConversationMessage[]>, fromRelay: boolean): void {
   if (!pubkey) return
   const held = rememberedFor(pubkey)
