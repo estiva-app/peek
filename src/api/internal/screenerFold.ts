@@ -53,7 +53,60 @@ export interface ScreenerFile {
   summary?: string
   /** Archived, itself or with a file above it: the row stays while unread, marked (PEE-68). */
   archived?: boolean
-  comments: readonly { id: string; author: string; body: string; createdAt: number }[]
+  /** Its top-level comments, and the replies that name the viewer with the thread they are in as `root` (REA-10). */
+  comments: readonly ScreenerComment[]
+}
+
+/** A comment the Screener judges: a top-level one is its own root, and a reply carries its thread's. */
+export interface ScreenerComment {
+  id: string
+  author: string
+  body: string
+  createdAt: number
+  /** The top-level comment a reply is under; absent on a top-level comment. */
+  root?: string
+}
+
+/**
+ * The replies that name the viewer, by the file they are on (REA-10).
+ *
+ * A file's conversation is read top-level only, so a reply naming somebody
+ * never reached their Screener: Katerina named Miky in a reply in a topic's
+ * conversation and he saw nothing. The membership read already holds every
+ * comment that tags the viewer (`named`), replies included, so this costs no
+ * read of its own. Only a reply by somebody else counts — the viewer's own
+ * comments are in `named` too, and a top-level comment is already in the
+ * file's own conversation.
+ */
+export function namingRepliesByFile<E extends { id: string; pubkey: string; kind: number; content: string; created_at: number; tags: readonly (readonly string[])[] }>(
+  named: readonly E[],
+  me: string | undefined,
+  rootOf: (event: E) => string,
+): ReadonlyMap<string, ScreenerComment[]> {
+  const byFile = new Map<string, ScreenerComment[]>()
+  if (!me) return byFile
+  for (const event of named) {
+    if (event.kind !== 1111 || event.pubkey === me) continue
+    if (!event.tags.some((t) => t[0] === 'p' && t[1] === me)) continue
+    const root = rootOf(event)
+    if (root === event.id) continue
+    const file = event.tags.find((t) => t[0] === 'A' && t[1])?.[1]
+    if (!file) continue
+    const comment: ScreenerComment = { id: event.id, author: event.pubkey, body: event.content, createdAt: event.created_at, root }
+    const list = byFile.get(file)
+    if (list) list.push(comment)
+    else byFile.set(file, [comment])
+  }
+  return byFile
+}
+
+/** A member file with the replies naming the viewer added to its comments, each once. */
+export function withNamingReplies(file: ScreenerFile, replies: ReadonlyMap<string, readonly ScreenerComment[]>): ScreenerFile {
+  const extra = replies.get(file.address)
+  if (!extra?.length) return file
+  const held = new Set(file.comments.map((c) => c.id))
+  const added = extra.filter((c) => !held.has(c.id))
+  return added.length ? { ...file, comments: [...file.comments, ...added] } : file
 }
 
 /** What the file half is judged against — `streamHasUnread`'s inputs, less the messages. */
@@ -110,8 +163,8 @@ export function foldFileScreenerRows(
       // one being dismissed.
       if (comment.createdAt <= dismissedAt) continue
       if (screening && comment.createdAt <= screening.createdAt) continue
-      const message = { id: comment.id, at: comment.createdAt, by: comment.author, root: comment.id }
-      // Top-level comments are their own roots, so no thread marker applies.
+      // A top-level comment is its own root; a reply naming the viewer is judged in its thread (REA-10).
+      const message = { id: comment.id, at: comment.createdAt, by: comment.author, root: comment.root ?? comment.id }
       if (streamHasUnread([message], context, terms, frontier, frontier.isMentioned)) screening = comment
     }
     if (!screening) continue
@@ -126,8 +179,8 @@ export function foldFileScreenerRows(
         fileKind: file.kind,
         title: file.title,
         preview: screening.body,
-        // Its thread: a top-level comment is its own root (Katerina, 17 November, U-07: opened, it lands in view).
-        thread: screening.id,
+        // Its thread: a top-level comment is its own root, a reply is in its root's (Katerina, 17 November, U-07: opened, it lands in view).
+        thread: screening.root ?? screening.id,
         at: screening.createdAt * 1000,
         authorPubkey: screening.author,
         ...(file.archived ? { archived: true } : {}),
@@ -175,10 +228,11 @@ export function foldUrgentFiles(
     const news: RowNewsItem[] = []
     for (const comment of file.comments) {
       if (!frontier.isUrgent(comment.id)) continue
-      const message = { id: comment.id, at: comment.createdAt, by: comment.author, root: comment.id }
+      const root = comment.root ?? comment.id
+      const message = { id: comment.id, at: comment.createdAt, by: comment.author, root }
       if (!streamHasUnread([message], context, terms, frontier, frontier.isMentioned)) continue
       // An urgent comment names the viewer (SPEC §13.1): its line says so.
-      news.push({ id: comment.id, by: comment.author, at: comment.createdAt, reason: 'mention', root: comment.id, words: comment.body, urgent: true })
+      news.push({ id: comment.id, by: comment.author, at: comment.createdAt, reason: 'mention', root, words: comment.body, urgent: true })
     }
     if (news.length === 0) continue
     news.sort((a, b) => b.at - a.at)
