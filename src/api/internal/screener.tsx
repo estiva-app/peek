@@ -47,7 +47,7 @@ import { useOpenWork } from '@/api/internal/openWork'
 import { useDmChannels } from '@/api/internal/dms'
 import { useWorkspacePeople } from '@/api/people'
 import { useChannelStreams } from '@/api/useChannelStreams'
-import type { StreamMessage } from '@/nostr/channelStreams'
+import { rootOf, type StreamMessage } from '@/nostr/channelStreams'
 import { useMembership } from '@/api/internal/membership'
 import { useForeignObjects } from '@/api/foreign'
 import { heldToken } from '@/auth/heldSession'
@@ -64,6 +64,8 @@ import {
   foldDmScreenerRows,
   foldFileScreenerRows,
   foldUrgentFiles,
+  namingRepliesByFile,
+  withNamingReplies,
   type FoldedUrgentFile,
   type ScreenerDm,
   type ScreenerFile,
@@ -350,7 +352,14 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
         : membership.memberFiles.filter((key) => !openWork.fileAddresses.has(key)),
     [membership.state, membership.memberFiles, openWork.fileAddresses],
   )
-  const files = useMemberFiles(memberFiles)
+  const heldFiles = useMemberFiles(memberFiles)
+  // A reply that names the viewer screens its file too (REA-10), from what the membership read holds: no read of its own.
+  const viewer = heldToken()?.pubkey
+  const namingReplies = useMemo(
+    () => namingRepliesByFile(membership.namedComments, viewer, rootOf),
+    [membership.namedComments, viewer],
+  )
+  const files = useMemo(() => heldFiles.map((file) => withNamingReplies(file, namingReplies)), [heldFiles, namingReplies])
 
   const { items, previews } = useMemo<{ items: ScreenerItem[]; previews: Map<string, ScreenerPreviewSource> }>(() => {
     const previews = new Map<string, ScreenerPreviewSource>()
@@ -396,7 +405,10 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
     )
     const commentsOf = new Map(files.map((file) => [file.address, file.comments]))
     for (const row of fileRows) {
-      const comment = commentsOf.get(row.item.address)?.find((c) => c.id === row.commentId)
+      // A reply's card is its thread: the top-level comment it is under, whose replies the card reads (REA-10).
+      const held = commentsOf.get(row.item.address)
+      const screening = held?.find((c) => c.id === row.commentId)
+      const comment = (screening?.root && held?.find((c) => c.id === screening.root)) || screening
       if (comment) previews.set(row.item.id, { kind: 'file', address: row.item.address, comment })
     }
 
@@ -453,7 +465,12 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
     if (!hasRelay || !frontier.ready || membership.state === 'unknown') return []
     const open: ScreenerFile[] = openWork.items.flatMap((item) =>
       item.kind === 'file'
-        ? [{ address: item.address, kind: item.object.kind, title: item.title, summary: item.object.slots.subtitle?.value, comments: item.object.comments }]
+        ? [
+            withNamingReplies(
+              { address: item.address, kind: item.object.kind, title: item.title, summary: item.object.slots.subtitle?.value, comments: item.object.comments },
+              namingReplies,
+            ),
+          ]
         : [],
     )
     return foldUrgentFiles([...open, ...files], {
@@ -466,7 +483,7 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
       nowSeconds: Math.floor(now / 1000),
       horizonSeconds: PEEK_HORIZON_DAYS * 24 * 60 * 60,
     })
-  }, [files, openWork.items, frontier, now, membership.state, membership.termsOf, membership.isMentioned, membership.isUrgent, membership.mine])
+  }, [files, namingReplies, openWork.items, frontier, now, membership.state, membership.termsOf, membership.isMentioned, membership.isUrgent, membership.mine])
 
   // Gated on the decisions alone. Both halves' rows are additive, so arriving
   // late costs a row a moment, where waiting on every channel and every followed
