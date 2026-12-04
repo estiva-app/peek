@@ -11,12 +11,14 @@ import type { ForeignObject } from '@estiva-app/interop'
 
 const api = vi.hoisted(() => ({
   conversations: vi.fn<(files?: readonly ForeignObject[]) => Promise<Record<string, unknown[]>>>(async () => ({})),
+  /** What the copy on the device answers (PEE-2); nothing, unless a case says so. */
+  copy: {} as Record<string, unknown[]>,
   viewer: 'c'.repeat(64),
 }))
 vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ pubkey: api.viewer }), useSessionResumed: () => 0 }))
-// The copy on the device holds nothing here (PEE-2): what is drawn early can only be what the tab remembered.
+// The copy holds nothing in most cases here: what is drawn early can only be what the tab remembered.
 const { fromRelayOnly } = vi.hoisted(() => ({
-  fromRelayOnly: (files: readonly ForeignObject[], source?: string) => (source === 'copy' ? Promise.resolve({}) : api.conversations(files)),
+  fromRelayOnly: (files: readonly ForeignObject[], source?: string) => (source === 'copy' ? Promise.resolve(api.copy) : api.conversations(files)),
 }))
 vi.mock('@/api', () => ({
   useMembership: () => ({ state: 'known', termsOf: () => ({ member: true, muted: false }), isMentioned: () => false }),
@@ -45,6 +47,7 @@ beforeEach(() => {
   api.conversations.mockReset()
   api.conversations.mockImplementation(async (files) => Object.fromEntries((files ?? []).map((f) => [f.ref, [NEW_COMMENT]])))
   api.viewer = 'c'.repeat(64)
+  api.copy = {}
 })
 
 describe('a row’s dot on a list opened again', () => {
@@ -79,6 +82,24 @@ describe('a row’s dot on a list opened again', () => {
     const again = await mount([fileAt(ADDRESS)])
     expect(again.result.current.unread[ADDRESS]).toBe(true)
     await waitFor(() => expect(again.result.current.unread[ADDRESS]).toBe(false))
+  })
+
+  it('stays dark once the relay said it was read, though an older copy on the device still has it unread', async () => {
+    api.conversations.mockImplementation(async (files) => Object.fromEntries((files ?? []).map((f) => [f.ref, []])))
+    const read = await mount([fileAt(ADDRESS)])
+    await waitFor(() => expect(read.result.current.unread[ADDRESS]).toBe(false))
+    read.unmount()
+
+    // Another list asks the copy, which still holds the comment from before it was read, and its relay read hangs.
+    api.copy = { [ADDRESS]: [NEW_COMMENT] }
+    api.conversations.mockImplementation(never)
+    const stale = await mount([fileAt(ADDRESS)])
+    await waitFor(() => expect(stale.result.current.unread[ADDRESS]).toBeDefined())
+    stale.unmount()
+
+    api.copy = {}
+    const again = await mount([fileAt(ADDRESS)])
+    expect(again.result.current.unread[ADDRESS]).toBe(false)
   })
 
   it('is not drawn for somebody else signed in on the same tab', async () => {
