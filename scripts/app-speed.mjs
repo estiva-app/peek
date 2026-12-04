@@ -260,18 +260,21 @@ const SHIP_SCREENS = {
 /*
   `--peek-reloaded` (SPD-7, with --with-peek): Peek's tab is reopened just before Ship's, so both reopens spend the
   person's allowance in the same seconds — the busy case. `--squeeze <n>@<ms>` with --with-peek spends the quota from
-  the Peek tab before Ship's reopen. Either way the Ship tab's `__catchUps()` is read after its report: `asked` counts
-  the questions a refused comparison asked whole, `skipped` the reads a paused socket never compared.
+  the Peek tab before Ship's reopen. Ship keeps no count of the questions it asked whole: that it asked none is read
+  from the wire, its refusals (NEG-ERR included) and no HTTP read the size of a whole question.
 */
 const WITH_PEEK = args.includes('--with-peek')
 const PEEK_RELOADED = args.includes('--peek-reloaded')
 if (PEEK_RELOADED && !WITH_PEEK) throw new Error('--peek-reloaded needs --with-peek')
+// The squeeze is spent from a Peek tab: a Ship reopen has one only with --with-peek, and the Desk-beside-Ship leg none.
+if (SQUEEZE && LEGS_ASKED.some((leg) => /^ship-[a-z]+-reopen$/.test(leg)) && !WITH_PEEK) throw new Error('--squeeze on a ship-*-reopen leg needs --with-peek')
+if (SQUEEZE && LEGS_ASKED.includes('desk-reopen-beside-ship')) throw new Error('--squeeze does not apply to desk-reopen-beside-ship')
 const PEEK_DESK = 'https://peek.estiva.app/app/desk'
 const PEEK_REFUSALS = `JSON.stringify({ peekRefusals: __sp.refusals.map((r) => ({ ...r, wall: __sp.origin + r.at })) })`
 const shipReopen = (leg, path) => [
   '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, '--wait', '5000',
   ...(WITH_PEEK ? ['--also', PEEK_DESK, ...settle(60000), ...wholeAll, ...(PEEK_RELOADED ? ['--tab', PEEK_DESK] : []), ...SQUEEZE_NEXT, '--switch', '-'] : []),
-  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`), '--eval', CATCH_UPS,
+  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
   ...(WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []),
 ]
 /*
