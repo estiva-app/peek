@@ -108,7 +108,7 @@ import { fileArchiveChanged, readTopicsAgain, resetTopicsColumn, topicListChange
 import { forgetSearchedKinds } from '@/nostr/projectFields'
 import { TOPIC_ORDER_KEY } from '@/lib/topicOrder'
 import { useTeamTopics } from './useTeams'
-import { recalledBadges } from './badgeMemory'
+import { recalledBadges, resetBadgeMemoryForTest } from './badgeMemory'
 import type { ForeignObject } from '@estiva-app/interop'
 
 /** The relay's NIP-11 document, as the tab reads it once per page. */
@@ -752,6 +752,7 @@ describe('the places’ dots, ready before a team is opened (PEE-73)', () => {
 
   beforeEach(() => {
     copyRead.fn.mockClear()
+    resetBadgeMemoryForTest()
   })
 
   it('a tab on Initiatives answers every readable place’s conversation from the copy, as the Teams column asks it, and asks the relay nothing for it', async () => {

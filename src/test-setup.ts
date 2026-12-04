@@ -3,7 +3,6 @@ import { configure } from '@testing-library/react'
 import { beforeEach, vi } from 'vitest'
 import { clearListingCaches } from '@/platform/listingCache'
 import { resetConversationsForTests } from '@/api/conversations'
-import { resetBadgeMemoryForTest } from '@/api/badgeMemory'
 import { clearRailMemory } from '@/lib/railMemory'
 import { rememberRouteWords, routeWordsOf } from '@/lib/objectUrl'
 import { PRODUCTION_MANIFESTS } from '@/test/manifests'
@@ -21,8 +20,6 @@ beforeEach(() => {
   clearListingCaches()
   // So are the held conversations (OPT-3).
   resetConversationsForTests()
-  // And the tab's last answer for each file's dot (PEE-73).
-  resetBadgeMemoryForTest()
   // What a tab holds for its visit only — the column's view a Folder link chose.
   if (typeof window !== 'undefined') window.sessionStorage.clear()
   // Where the rail's items come back to is also kept for the next tab, in localStorage (17 November).
