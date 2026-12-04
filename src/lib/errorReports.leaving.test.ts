@@ -61,8 +61,9 @@ it('reports again a while after a leave that never happened, when the browser do
     startErrorReports()
 
     // A link to a mail address: the browser says the page is leaving, and it stays.
+    // A failure not yet reported in this tab, so only the hold can keep it back (the reporter sends each once).
     window.dispatchEvent(new Event('pagehide'))
-    reportFailureNow('not-loaded')
+    reportFailureNow('not-saved')
     await flush()
     expect(reports).toEqual([])
 
