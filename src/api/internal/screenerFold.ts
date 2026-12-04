@@ -74,7 +74,9 @@ export interface ScreenerComment {
  * never reached their Screener: Katerina named Miky in a reply in a topic's
  * conversation and he saw nothing. The membership read already holds every
  * comment that tags the viewer (`named`), replies included, so this costs no
- * read of its own. Only a reply by somebody else counts — the viewer's own
+ * read of its own. A reply tags the viewer when it names them, or when it
+ * answers their comment (NIP-22 tags the parent's author); the fold then judges
+ * it by the dot's rule, which lights both. Only a reply by somebody else counts — the viewer's own
  * comments are in `named` too, and a top-level comment is already in the
  * file's own conversation.
  */

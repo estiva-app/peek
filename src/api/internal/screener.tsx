@@ -354,9 +354,10 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
   )
   const heldFiles = useMemberFiles(memberFiles)
   // A reply that names the viewer screens its file too (REA-10), from what the membership read holds: no read of its own.
+  const viewer = heldToken()?.pubkey
   const namingReplies = useMemo(
-    () => namingRepliesByFile(membership.namedComments, heldToken()?.pubkey, rootOf),
-    [membership.namedComments],
+    () => namingRepliesByFile(membership.namedComments, viewer, rootOf),
+    [membership.namedComments, viewer],
   )
   const files = useMemo(() => heldFiles.map((file) => withNamingReplies(file, namingReplies)), [heldFiles, namingReplies])
 
@@ -464,7 +465,12 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
     if (!hasRelay || !frontier.ready || membership.state === 'unknown') return []
     const open: ScreenerFile[] = openWork.items.flatMap((item) =>
       item.kind === 'file'
-        ? [{ address: item.address, kind: item.object.kind, title: item.title, summary: item.object.slots.subtitle?.value, comments: item.object.comments }]
+        ? [
+            withNamingReplies(
+              { address: item.address, kind: item.object.kind, title: item.title, summary: item.object.slots.subtitle?.value, comments: item.object.comments },
+              namingReplies,
+            ),
+          ]
         : [],
     )
     return foldUrgentFiles([...open, ...files], {
@@ -477,7 +483,7 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
       nowSeconds: Math.floor(now / 1000),
       horizonSeconds: PEEK_HORIZON_DAYS * 24 * 60 * 60,
     })
-  }, [files, openWork.items, frontier, now, membership.state, membership.termsOf, membership.isMentioned, membership.isUrgent, membership.mine])
+  }, [files, namingReplies, openWork.items, frontier, now, membership.state, membership.termsOf, membership.isMentioned, membership.isUrgent, membership.mine])
 
   // Gated on the decisions alone. Both halves' rows are additive, so arriving
   // late costs a row a moment, where waiting on every channel and every followed

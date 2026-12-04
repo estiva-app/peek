@@ -67,9 +67,13 @@ vi.mock('@/api/people', () => ({
 }))
 
 let openWorkFileAddresses = new Set<string>()
+/** Files in open work, as the list holds them: each with its resolved object (top-level comments only). */
+let openWorkItems: unknown[] = []
+/** Comment ids urgent for the viewer (`useMembership().isUrgent`). */
+let urgentIds = new Set<string>()
 let openWorkDmIds = new Set<string>()
 vi.mock('@/api/internal/openWork', () => ({
-  useOpenWork: () => ({ items: [], fileAddresses: openWorkFileAddresses, dmIds: openWorkDmIds, isLoading: false }),
+  useOpenWork: () => ({ items: openWorkItems, fileAddresses: openWorkFileAddresses, dmIds: openWorkDmIds, isLoading: false }),
 }))
 
 /*
@@ -91,8 +95,9 @@ vi.mock('@/api/internal/membership', () => ({
       isMember: (k: string) => followed.has(k),
       isMuted: () => false,
       termsOf: () => ({ member: true, muted: false }),
-      isMentioned: (id: string) => namedComments.some((e) => e.id === id && e.pubkey !== ME),
-      isUrgent: () => false,
+      // As the real read judges it: the comment's text names the viewer, not merely a `p` tag.
+      isMentioned: (id: string) => namedComments.some((e) => e.id === id && e.content.includes('nostr:npub1me')),
+      isUrgent: (id: string) => urgentIds.has(id),
       mine,
       namedComments,
     }
@@ -206,6 +211,8 @@ beforeEach(() => {
   archivedAbove = new Map()
   dmStream = [dmMessage()]
   openWorkFileAddresses = new Set()
+  openWorkItems = []
+  urgentIds = new Set()
   openWorkDmIds = new Set()
   followsState = 'unknown'
   followed = new Set()
@@ -323,6 +330,34 @@ describe('followed files (FOL-34)', () => {
     // Opened, it lands in the reply's thread; the hover card reads that thread from its top-level comment.
     expect(row).toMatchObject({ preview: 'nostr:npub1me can you look?', thread: rootA, authorPubkey: 'katerina' })
     expect(result.current.previewOf(row!.id)).toMatchObject({ kind: 'file', address: A, comment: { id: rootA } })
+  })
+
+  it('a plain reply under your own comment screens its file, as it lights the dot (REA-10)', async () => {
+    // A reply tags the author of the comment it answers; the dot's rule lights a reply in your own conversation.
+    const root = 'c'.repeat(64)
+    followsState = 'present'
+    followed = new Set([A])
+    commentAt = new Map([[A, 1_786_998_000]])
+    commentIds = new Map([[A, root]])
+    commentAuthors = new Map([[A, ME]])
+    namedComments = [reply({ id: 'e'.repeat(64), pubkey: 'katerina', file: A, root, content: 'Ok, done' })]
+    const { result } = await setup()
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([A]))
+    expect(result.current.items.find((i) => i.kind === 'file')).toMatchObject({ preview: 'Ok, done', thread: root })
+  })
+
+  it('an urgent reply naming you puts a file in Urgent, in open work too (REA-10)', async () => {
+    // Open work holds the file's resolved object, top-level comments only: the reply comes from the membership read.
+    const root = 'c'.repeat(64)
+    followsState = 'present'
+    openWorkFileAddresses = new Set([A])
+    openWorkItems = [
+      { kind: 'file', address: A, title: 'Title of a', object: { kind: 30840, slots: {}, comments: [{ id: root, author: 'someone', body: 'old', createdAt: 1_786_998_000 }] } },
+    ]
+    namedComments = [reply({ id: 'e'.repeat(64), pubkey: 'katerina', file: A, root, content: 'urgent, please', tags: [['urgent', ME]] })]
+    urgentIds = new Set(['e'.repeat(64)])
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.urgentFiles.map((f) => f.address)).toEqual([A]))
   })
 
   it('a file whose project someone archived stays while unread, marked archived too (PEE-68)', async () => {
