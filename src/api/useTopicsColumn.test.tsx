@@ -83,6 +83,14 @@ vi.mock('./foreign', async () => ({
 vi.mock('@/nostr/foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/nostr/foreign')),
   resolveObjectAsViewer: async (ref: string, _relay: string, _token: unknown, options?: { archivedWith?: boolean }) => resolveSeen(ref, options?.archivedWith),
+  // The places' conversations, as the copy on the device answers them (PEE-73): each place one comment.
+  conversationsAsViewer: copyRead.fn,
+}))
+const copyRead = vi.hoisted(() => ({
+  // (files, relayUrl, token, source)
+  fn: vi.fn(async (...args: [files: Array<{ ref: string }>, relayUrl: string, token: unknown, source?: string]) =>
+    Object.fromEntries(args[0].map((file) => [file.ref, [{ id: `c-${file.ref}`, root: `c-${file.ref}`, at: 100, by: 'someone' }]])),
+  ),
 }))
 // The membership read as the shared fold takes it: who you are, its horizon, the changes naming you inside it, your mutes.
 vi.mock('@/api/internal/membership', () => ({
@@ -100,6 +108,8 @@ import { fileArchiveChanged, readTopicsAgain, resetTopicsColumn, topicListChange
 import { forgetSearchedKinds } from '@/nostr/projectFields'
 import { TOPIC_ORDER_KEY } from '@/lib/topicOrder'
 import { useTeamTopics } from './useTeams'
+import { recalledBadges } from './badgeMemory'
+import type { ForeignObject } from '@estiva-app/interop'
 
 /** The relay's NIP-11 document, as the tab reads it once per page. */
 let nip11: Record<string, unknown> = {}
@@ -734,5 +744,34 @@ describe('the Teams column’s topics (TEA-5)', () => {
     const { result } = renderHook(() => useTeamTopics())
     await waitFor(() => expect(seen.resolved).toContain(ALPHA))
     expect(result.current.loading).toBe(true)
+  })
+})
+
+describe('the places’ dots, ready before a team is opened (PEE-73)', () => {
+  const placeOf = (address: string) => ({ ref: address, address }) as unknown as ForeignObject
+
+  beforeEach(() => {
+    copyRead.fn.mockClear()
+  })
+
+  it('a tab on Initiatives answers every readable place’s conversation from the copy, as the Teams column asks it, and asks the relay nothing for it', async () => {
+    const { result } = renderHook(() => useTeamTopics())
+    await waitFor(() => expect(result.current.topics.size).toBeGreaterThan(0))
+    await waitFor(() => expect(Object.keys(recalledBadges(VIEWER, [placeOf(WIDGETS), placeOf(ALPHA)]))).toHaveLength(2))
+    const [files, , , source] = copyRead.fn.mock.calls.at(-1)!
+    expect(source).toBe('copy')
+    // The same places, in the same order, as the Teams column's own read: the copy answers only a read it has seen.
+    expect(files.map((file) => file.ref)).toEqual([...result.current.topics.values()].map((topic) => topic.ref))
+    expect(copyRead.fn.mock.calls.every((call) => call[3] === 'copy')).toBe(true)
+  })
+
+  it('does not ask the copy again once every place is answered', async () => {
+    const first = renderHook(() => useTeamTopics())
+    await waitFor(() => expect(copyRead.fn).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(Object.keys(recalledBadges(VIEWER, [placeOf(WIDGETS)]))).toHaveLength(1))
+    first.unmount()
+    renderHook(() => useTeamTopics())
+    await waitFor(() => expect(seen.resolved).toContain(ALPHA))
+    expect(copyRead.fn).toHaveBeenCalledTimes(1)
   })
 })

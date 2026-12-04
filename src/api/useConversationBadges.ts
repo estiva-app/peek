@@ -14,6 +14,7 @@ import { useReactionsToMe } from './useReactionsToMe'
 import type { UnreadDotTone } from '@estiva-app/ui'
 import { listingOf, teamFactsOf, useTeams } from './useTeams'
 import { createListingCache } from '@/platform/listingCache'
+import { recalledBadges, rememberBadges } from './badgeMemory'
 
 /** How long a held answer is trusted without asking — the five minutes `HELD_OBJECT_FRESH_MS` holds an object. */
 const HELD_BADGES_FRESH_MS = 5 * 60_000
@@ -239,8 +240,10 @@ export function useConversationBadges(
       const at = here.at.get(file.ref)
       return at === undefined || (!!holdKey && askedAt - at >= HELD_BADGES_FRESH_MS)
     })
+    const asker = heldToken()?.pubkey
     const ask = async (): Promise<Record<string, ConversationMessage[]>> => {
       const next = missing.length ? await conversations(missing) : {}
+      rememberBadges(asker, next, true)
       Object.assign(here.answer, next)
       // Only a file the answer holds was answered: one left out (no manifest yet, no viewer) is asked again.
       for (const file of missing) if (next[file.ref]) here.at.set(file.ref, askedAt)
@@ -254,6 +257,7 @@ export function useConversationBadges(
     if (!(holdKey && heldBadges.peek(holdKey)?.value)) {
       void conversations(asked, 'copy')
         .then((cached) => {
+          rememberBadges(asker, cached, false)
           if (!cancelled && !answered && Object.keys(cached).length) setHeld((now) => (Object.keys(now).length ? now : cached))
         })
         .catch(() => {})
@@ -305,9 +309,12 @@ export function useConversationBadges(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, conversations, holdKey, resumed])
 
-  // The answer, with what the socket has said since (OPT-5).
+  /*
+    The answer, with what the socket has said since (OPT-5). A file this list has no answer for yet is drawn from the
+    tab's last answer for it, so its dot shows with its row rather than after this list's own read (PEE-73).
+  */
   const current = useMemo(
-    () => foldHeldEvents(held, files ?? [], live),
+    () => foldHeldEvents({ ...recalledBadges(heldToken()?.pubkey, files ?? []), ...held }, files ?? [], live),
     // `files` only supplies each ref's address; `key` is its identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [held, live, key],
