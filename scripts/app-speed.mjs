@@ -5,7 +5,7 @@
  *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,ship-*-reopen] [--runs 3]
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
  *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
- *     [--away <minutes>]     (desk-reopen: Peek closed that long before the reopen, THE-6)
+ *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
  *   to measure at Miky's scale (ALO-17). `--reads`: each run also keeps every relay read (when, ms, bytes, filter).
  *   `--ship-query <q>`: every Ship leg opens with `?<q>`, such as `issueFields=on`, a tab's opt-in to a switch (ISS-4).
@@ -229,15 +229,15 @@ const SQUEEZE_NEXT = (() => {
   if (!(Number(n) > 0) || !(Number(gap) >= 0)) throw new Error('--squeeze <n>@<ms>, e.g. 45@1500')
   return ['--eval', `__spSqueezeNow(${Number(n)})`, ...(Number(gap) > 0 ? ['--wait', String(Number(gap))] : [])]
 })()
-// desk-reopen `--away <minutes>` (THE-6): Peek is closed that long before the reopen, as when someone comes back
-// after an hour. The tab moves to Peek's own /version.json, a page on the same origin that runs no Peek, so the
-// sign-in stays and nothing keeps the copy current; the reopen then catches up what changed in that time.
+// desk-reopen and ship-*-reopen `--away <minutes>` (THE-6, SPD-6): the app is closed that long before the reopen, as
+// when someone comes back after an hour. The tab moves to the app's own /version.json, a page on the same origin that
+// runs no app, so the sign-in stays and nothing keeps the copy current; the reopen then catches up what changed.
 const LEGS_ASKED = (option('legs', '') ?? '').split(',')
 const AWAY = args.includes('--away') ? option('away', '') : undefined
 const AWAY_NEXT = (() => {
   if (AWAY === undefined) return []
   if (!(Number(AWAY) > 0)) throw new Error('--away <minutes>, e.g. 60')
-  if (!LEGS_ASKED.includes('desk-reopen')) throw new Error('--away measures desk-reopen only: add it to --legs')
+  if (!LEGS_ASKED.every((leg) => leg === 'desk-reopen' || /^ship-[a-z]+-reopen$/.test(leg))) throw new Error('--away measures desk-reopen and ship-*-reopen only')
   if (SQUEEZE) throw new Error('--away and --squeeze: the squeeze spends the quota from a Peek tab, which --away closes')
   return ['--tab', '/version.json', '--wait', String(Math.round(Number(AWAY) * 60000))]
 })()
@@ -262,7 +262,7 @@ const PEEK_REFUSALS = `JSON.stringify({ peekRefusals: __sp.refusals.map((r) => (
 const shipReopen = (leg, path) => [
   '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, '--wait', '5000',
   ...(WITH_PEEK ? ['--also', 'https://peek.estiva.app/app/desk', ...settle(60000), ...wholeAll, '--switch', '-'] : []),
-  '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
+  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
   ...(WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []),
 ]
 
