@@ -1,0 +1,32 @@
+# Template for every estiva-app repo (/patch §2). One grouped PR a month for
+# minor and patch upgrades, one grouped PR for security fixes as they appear,
+# majors left to /patch (listed in its run file).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    # A version must be 3 days old before a version update proposes it: most
+    # hijacked-maintainer releases are caught and pulled within that window.
+    # Security updates are not delayed.
+    cooldown:
+      default-days: 3
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+    # No `ignore` on majors: it would also stop a security fix that needs a
+    # major. A major version update still opens on its own; /patch decides it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
