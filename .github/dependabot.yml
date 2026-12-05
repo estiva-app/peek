@@ -16,9 +16,8 @@ updates:
         applies-to: version-updates
         update-types: [minor, patch]
         patterns: ["*"]
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
+    # No `ignore` on majors: it would also stop a security fix that needs a
+    # major. A major version update still opens on its own; /patch decides it.
   - package-ecosystem: github-actions
     directory: /
     schedule:
