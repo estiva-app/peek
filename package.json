@@ -23,7 +23,7 @@
   "dependencies": {
     "@estiva-app/conversation": "^0.55.0",
     "@estiva-app/identity": "^0.4.0",
-    "@estiva-app/interop": "^0.129.0",
+    "@estiva-app/interop": "^0.130.1",
     "@estiva-app/launcher": "^0.5.1",
     "@estiva-app/platform": "^0.20.1",
     "@estiva-app/protocol": "^0.72.0",
