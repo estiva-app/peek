@@ -90,6 +90,7 @@ import {
 } from '@estiva-app/conversation'
 import type { QueryFn, Threads } from '@estiva-app/interop'
 import type { StoredToken } from '@/auth/estivaId'
+import { SignerNoAnswer } from '@estiva-app/identity'
 import type { UnsignedActionEvent } from '@estiva-app/interop'
 import { publishSigned, signViaEstivaId } from './bridge'
 import { aboutOf } from './channelStreams'
@@ -785,6 +786,9 @@ export async function publishConfirmed(
       signed ??= await signViaEstivaId(unsigned, token.accessToken, token.pubkey)
       result = await publishSigned(relayUrl, signed, token.accessToken, token.pubkey)
     } catch (error) {
+      // Estiva ID did not answer, and the signer has already asked it twice
+      // (EST-7): trying again here would hold "Sending…" for ~90 s instead of ~30.
+      if (error instanceof SignerNoAnswer) return refused({ ok: false, reason: error.message }, fallback)
       threw = true
       result = { ok: false, reason: error instanceof Error ? error.message : String(error) }
     }

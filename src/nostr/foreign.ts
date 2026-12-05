@@ -50,7 +50,7 @@ import {
   toRenderTree,
   FILE_KINDS,
 } from '@estiva-app/protocol'
-import { SignRefused, SignerTokenExpired } from '@estiva-app/identity'
+import { SignRefused, SignerNoAnswer, SignerTokenExpired } from '@estiva-app/identity'
 import {
   ARCHIVED_FIELD,
   SUMMARY_FIELD,
@@ -1346,6 +1346,7 @@ const NOT_HOME = 'in no team yet, so it can go only to the team it was started i
 function ownFailureWords(error: unknown): string {
   if (error instanceof SignerTokenExpired) return 'your sign-in has ended. Sign in again.'
   if (error instanceof SignRefused) return 'Estiva ID would not sign it.'
+  if (error instanceof SignerNoAnswer) return 'Estiva ID did not answer. Try again.'
   return 'the relay could not be reached. Try again.'
 }
 
