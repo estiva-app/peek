@@ -8,6 +8,11 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
+    # A version must be 3 days old before a version update proposes it: most
+    # hijacked-maintainer releases are caught and pulled within that window.
+    # Security updates are not delayed.
+    cooldown:
+      default-days: 3
     groups:
       security:
         applies-to: security-updates
