@@ -33,7 +33,7 @@ jobs:
   typecheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Node and node_modules, from the cache when the lockfile is unchanged
       # (PER-15). estiva-foundation's action since PER-16, shared with Ship.
@@ -63,7 +63,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Node and node_modules, from the cache when the lockfile is unchanged
       # (PER-15). estiva-foundation's action since PER-16, shared with Ship.
@@ -85,7 +85,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Node and node_modules, from the cache when the lockfile is unchanged
       # (PER-15). estiva-foundation's action since PER-16, shared with Ship.
@@ -138,7 +138,7 @@ jobs:
           fi
 
       - if: steps.tip.outputs.current == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Node and node_modules, from the cache when the lockfile is unchanged
       # (PER-15). estiva-foundation's action since PER-16, shared with Ship.
@@ -160,10 +160,10 @@ jobs:
           VITE_RELAY_URL: https://estiva.estiva.app
 
       - if: steps.tip.outputs.current == 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - if: steps.tip.outputs.current == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -171,7 +171,7 @@ jobs:
 
       - name: Build and push
         if: steps.tip.outputs.current == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
