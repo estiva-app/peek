@@ -52,7 +52,7 @@ createRoot(document.getElementById('root')!).render(
      Start → a new topic's composer built the page and its editor twice in two
      runs of three, 350–460 ms instead of about 100. Nothing here suspends,
      so a transition bought nothing to show while it waited. */
-  <BrowserRouter unstable_useTransitions={false}>
+  <BrowserRouter useTransitions={false}>
     {/* Root boundary: the last line of defense — providers or a whole page
         crashing degrades to the fallback instead of a white screen. The
         fallback's colour is the page's own (`body`, --bg-base in index.css):
