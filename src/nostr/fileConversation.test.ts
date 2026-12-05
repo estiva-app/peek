@@ -20,6 +20,7 @@ const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
 }))
 
 vi.mock('./bridge', () => ({ queryRelay, publishSigned, signViaEstivaId }))
+import { SignerNoAnswer } from '@estiva-app/identity'
 
 import {
   CHANNEL_PAGE,
@@ -1071,6 +1072,16 @@ describe('publishConfirmed — success is the relay’s acceptance, and a transi
     const calls = publishSigned.mock.calls as unknown as unknown[][]
     expect(calls[0][1]).toBe(calls[1][1])
     expect(waits).toHaveLength(1)
+  })
+
+  it('a sign Estiva ID did not answer is refused at once, not tried again on top of the signer’s own retry (EST-7)', async () => {
+    signViaEstivaId.mockRejectedValueOnce(new SignerNoAnswer(503))
+    const result = await publishConfirmed(unsigned, 'https://relay.test', token, 'refused', { sleep })
+    // Plain words, never the error's own "HTTP 503".
+    expect(result).toEqual({ ok: false, reason: 'Estiva ID did not answer. Try again.' })
+    expect(signViaEstivaId).toHaveBeenCalledTimes(1)
+    expect(publishSigned).not.toHaveBeenCalled()
+    expect(waits).toHaveLength(0)
   })
 
   it('a quota refusal waits the time the relay named, then tries again', async () => {
