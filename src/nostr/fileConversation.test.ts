@@ -1075,9 +1075,10 @@ describe('publishConfirmed — success is the relay’s acceptance, and a transi
   })
 
   it('a sign Estiva ID did not answer is refused at once, not tried again on top of the signer’s own retry (EST-7)', async () => {
-    signViaEstivaId.mockRejectedValueOnce(new SignerNoAnswer())
+    signViaEstivaId.mockRejectedValueOnce(new SignerNoAnswer(503))
     const result = await publishConfirmed(unsigned, 'https://relay.test', token, 'refused', { sleep })
-    expect(result.ok).toBe(false)
+    // Plain words, never the error's own "HTTP 503".
+    expect(result).toEqual({ ok: false, reason: 'Estiva ID did not answer. Try again.' })
     expect(signViaEstivaId).toHaveBeenCalledTimes(1)
     expect(publishSigned).not.toHaveBeenCalled()
     expect(waits).toHaveLength(0)
