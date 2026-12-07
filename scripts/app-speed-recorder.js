@@ -279,6 +279,16 @@
 
   const PLACEHOLDER = '[class*=animate-pulse], [aria-busy=true], [class*=skeleton], [data-skeleton]'
   let wasPlaceholder = false
+  sp.placeholderWhere = []
+  // The last heading before it in the page, and its own opening tag: enough to find it in the app's code.
+  const placeOf = (el) => {
+    const headings = [...document.querySelectorAll('main h1, main h2, main h3, main h4, main [role=heading]')]
+    const before = headings.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+    const attrs = [...el.attributes].map((a) => `${a.name}="${a.value}"`).join(' ')
+    const tag = `<${el.tagName.toLowerCase()}${attrs ? ` ${attrs}` : ''}>`.slice(0, 90)
+    return `${before?.innerText.trim().split('\n')[0].slice(0, 40) ?? '(top)'} ${tag}`
+  }
+  let lastWaiting = []
   setInterval(() => {
     const body = document.body
     if (!body) return
@@ -287,10 +297,19 @@
     const texts = awaited()
     for (const t of texts) if (!(key(t) in sp.marks) && shows(text, t)) sp.marks[key(t)] = now()
     // The page's own placeholders: Leaf's sidebar tree keeps some that never resolve, counted in `left`.
-    const ph = [...body.querySelectorAll(PLACEHOLDER)].filter((el) => !el.closest('aside, nav')).length
+    const waiting = [...body.querySelectorAll(PLACEHOLDER)].filter((el) => !el.closest('aside, nav'))
+    const ph = waiting.length
     if (ph && !wasPlaceholder) sp.placeholders.push([now(), 'on', ph])
     if (!ph && wasPlaceholder) sp.placeholders.push([now(), 'off'])
     wasPlaceholder = !!ph
+    // Which part of the page each one holds (8f26f67d): the heading before it, logged when the set changes. Named only
+    // then, so a tick that changes nothing costs the run no more than it did before.
+    const outer = waiting.filter((el) => !waiting.some((other) => other !== el && other.contains(el)))
+    if (outer.length !== lastWaiting.length || outer.some((el, i) => el !== lastWaiting[i])) {
+      lastWaiting = outer
+      const where = outer.map(placeOf).sort().join(' · ')
+      if (where !== (sp.placeholderWhere.at(-1)?.[1] ?? '')) sp.placeholderWhere.push([now(), where])
+    }
     const all = texts.length > 0 && texts.every((t) => key(t) in sp.marks)
     if (all && !('allTexts' in sp.marks)) sp.marks.allTexts = now()
     if (all && !ph && !('allNoPlaceholder' in sp.marks)) sp.marks.allNoPlaceholder = now()
@@ -376,6 +395,7 @@
       bounceMs: Math.round(sp.origin - sp.first),
       left,
       placeholders: sp.placeholders,
+      placeholderWhere: sp.placeholderWhere,
       reads: reads.length,
       mb: mb(reads),
       readsAtText: until(sp.marks.allTexts).length,
@@ -397,6 +417,17 @@
       biggest: [...reads].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)).slice(0, 3).map((h) => ({ path: h.path, bytes: h.bytes, ms: h.ms, at: h.at, filter: h.filter })),
       // Each read's filter as asked (up to the 2000 characters kept above): its heads say which part of the app asked (APP-11).
       ...(everyRead ? { everyRead: reads.map((h) => ({ path: h.path, at: h.at, ms: h.ms, bytes: h.bytes, filter: h.filter, shape: h.shape })) } : {}),
+      // What the app waits on before its first relay read (8f26f67d): every other fetch (Estiva ID's renewal, decrypts),
+      // the socket's own frames out (AUTH), and the page's resources and marks, each with its time.
+      ...(everyRead
+        ? {
+            otherHttp: sp.http.filter((h) => !relay(h)).map((h) => ({ host: h.host, path: h.path, method: h.method, at: h.at, ms: h.ms, status: h.status ?? h.error ?? 'pending' })),
+            socketOut: sp.ws.filter((w) => w.dir !== 'in').map((w) => ({ at: w.at, dir: w.dir, type: w.type ?? w.url?.replace(/\?.*$/, '') })),
+            // The first 300: the load is what it is about, not a long run's polling.
+            resources: performance.getEntriesByType('resource').slice(0, 300).map((r) => ({ name: r.name.replace(/\?.*$/, '').slice(0, 120), type: r.initiatorType, at: r.startTime, end: r.responseEnd })),
+            perfMarks: performance.getEntriesByType('mark').map((m) => ({ name: m.name, at: m.startTime })),
+          }
+        : {}),
     })
   }
 })()

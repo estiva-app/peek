@@ -7,7 +7,9 @@
  *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
  *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
- *   to measure at Miky's scale (ALO-17). `--reads`: each run also keeps every relay read (when, ms, bytes, filter).
+ *   to measure at Miky's scale (ALO-17). `--reads`: each run also keeps every relay read (when, ms, bytes, filter),
+ *   every other request (Estiva ID's renewal and decrypts), the socket's frames out, the page's resources, and where
+ *   each placeholder sits on the page (`placeholderWhere`).
  *   `--ship-query <q>`: every Ship leg opens with `?<q>`, such as `issueFields=on`, a tab's opt-in to a switch (ISS-4).
  *   node scripts/app-speed.mjs --legs ship-topics-reopen,ship-projects-reopen,ship-issues-reopen,ship-project-reopen,ship-issue-reopen,ship-topic-reopen
  *     --as miky --session <session.json> --runs 1 --pause 75 [--with-peek] --json <file>
