@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
 import { EmptyState, FormDialog } from '@estiva-app/ui'
 import { Field } from './ui/Field'
@@ -50,7 +50,10 @@ export function StartTopicDialog({
   noun = 'topic',
   onCreate,
   onClose,
+  conceptFields,
 }: {
+  /** Concept (Private teams): fields at the end, given the chosen team's id. */
+  conceptFields?: (folder: string | undefined) => ReactNode
   /** What it starts, by its word: a team's topic, or an initiative (today's topic in the new word, Katerina, 16 November). The data is the same. */
   noun?: 'topic' | 'initiative'
   /** The Folder it goes in, when the caller already knows — ignored if `folders` is passed. */
@@ -139,6 +142,7 @@ export function StartTopicDialog({
               />
             </Field>
           )}
+          {conceptFields?.(folder)}
         </>
       )}
     </FormDialog>

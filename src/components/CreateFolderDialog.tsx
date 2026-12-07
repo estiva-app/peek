@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { FormDialog } from '@estiva-app/ui'
 import { Field } from './ui/Field'
 import { TextInput } from './ui/TextInput'
@@ -23,7 +23,10 @@ export function CreateFolderDialog({
   rename,
   onCreate,
   onClose,
+  conceptFields,
 }: {
+  /** Concept (Private teams): fields under the name, e.g. Private. */
+  conceptFields?: ReactNode
   /**
    * The Folder's name today: the dialog renames it instead — "Rename folder",
    * the name filled in, a Rename button (Katerina, 5 October): with the
@@ -70,6 +73,7 @@ export function CreateFolderDialog({
           autoFocus
         />
       </Field>
+      {conceptFields}
     </FormDialog>
   )
 }

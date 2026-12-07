@@ -3,7 +3,11 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
-import { IconAlertTriangle, IconDoorEnter, IconEyeOff, IconFileText, IconHash, IconLock, IconMessage, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
+import { CreateFolderDialog } from '@/components/CreateFolderDialog'
+import { StartTopicDialog } from '@/components/StartTopicDialog'
+import { Checkbox, MembersDialog } from '@estiva-app/ui'
+import { IconUsers } from '@tabler/icons-react'
+import { IconAlertTriangle, IconEyeOff, IconFileText, IconHash, IconLock, IconMessage, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
 import { DeskPageView, type DeskRow } from '@/pages/DeskPage'
 import { Avatar, CollapsibleSection, ConversationCard, ConversationHeading, ConversationLayout, KindIcon, MenuItem, NavItem, ReplyCard, Thread } from '@estiva-app/ui'
 import { SectionHeader } from '@/components/ui/SectionHeader'
@@ -166,7 +170,7 @@ function dollarNote(onNote: () => void) {
 }
 
 /** A DM drawn with the kit's parts: its messages and notes, and the box, which can write a private note. */
-function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false, startOpen, top }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean; startOpen?: string; top?: ReactNode }) {
+function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = false, startOpen, top, people = [], boxTop }: { title: ReactNode; lines: Line[]; placeholder: string; notesOnly?: boolean; startNote?: boolean; startOpen?: string; top?: ReactNode; people?: { id: string; name: string }[]; boxTop?: ReactNode }) {
   const [lines, setLines] = useState(start)
   const [note, setNote] = useState(startNote)
   const [open, setOpen] = useState(startOpen)
@@ -241,7 +245,14 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
       thread,
       card: (
         <InHeader label={line.word && <HighlightWord type={line.word} />}>
-          <ConversationCard author={{ name: line.who, ...(line.bot ? { bot: true } : {}) }} time={ago(line.minutes)} own={line.who === 'Ana Duarte'} replies={replies}>
+          <ConversationCard
+            author={{ name: line.who, ...(line.bot ? { bot: true } : {}) }}
+            time={ago(line.minutes)}
+            own={line.who === 'Ana Duarte'}
+            replies={replies}
+            // Your own words stay yours to edit or delete, inside a team you are not in too (Journal, 7 December).
+            {...(line.who === 'Ana Duarte' ? { menu: <><MenuItem label="Edit" onClick={noop} /><MenuItem label="Delete" onClick={noop} /></> } : {})}
+          >
             <Said text={line.text} from={line.from} />
             {/* What Mia sees of Ana's private page: the kit's card for a link she can't open, and nothing of the page. */}
             {line.privateLink && <LinkCard link={{ state: 'unavailable', kind: 'page', noun: 'page' }} />}
@@ -264,7 +275,8 @@ function Dm({ title, lines: start, placeholder, notesOnly = false, startNote = f
             key={note ? 'note' : 'message'}
             label={note || notesOnly ? 'A private note only you see…' : placeholder}
             placeholder={note || notesOnly ? 'A private note only you see…' : placeholder}
-            people={[]}
+            people={people}
+            {...(boxTop ? { top: boxTop } : {})}
             extensions={extensions}
             className={note || notesOnly ? NOTE_BOX : undefined}
             send={async (body) => {
@@ -443,17 +455,22 @@ const PINNED_FOR_YOU = (
   </NoteSurface>
 )
 
-/** Where a Teams story stands: HR from outside or as a member, Leadership (secret) as a member, or #launch as Mia. */
-type TeamsAt = 'hr-outside' | 'hr-inside' | 'leadership' | 'link-mia'
+/**
+ * Where a Teams story stands: Leadership (private) from outside, its members from outside, as a company admin when it
+ * has no owner, with nothing shared yet, as a member, a member mentioning someone outside; Board (secret); #launch as Mia.
+ */
+const TEAMS_AT = ['outside', 'members', 'admin', 'nothing-shared', 'inside', 'mention', 'board', 'link-mia', 'link-inside'] as const
+type TeamsAt = (typeof TEAMS_AT)[number]
 
-const ASK_HR: Line[] = [
-  { id: 'h1', who: 'Ravi Mehta', minutes: 300, text: 'How long is parental leave, and does it start from the first day?' },
-  { id: 'h2', who: 'Lena Novak', minutes: 280, text: 'Sixteen weeks, from the first day. The policy page has the rest.' },
-  { id: 'h3', who: 'Juan Foley', minutes: 60, text: 'Is December payroll on the 20th as usual?' },
+/** Ask Leadership, the topic the whole company reads and writes in. Ana is outside Leadership; her own message is hers to edit. */
+const ASK_LEADERSHIP: Line[] = [
+  { id: 'h1', who: 'Ravi Mehta', minutes: 300, text: 'Will the January all-hands be in person this time?' },
+  { id: 'h2', who: 'Mia Chen', minutes: 280, text: 'Yes, in the office, the 14th. Details next week.' },
+  { id: 'h3', who: 'Ana Duarte', minutes: 60, text: 'Can new hires get a laptop on day one? They wait about a week now.' },
 ]
-const HIRING: Line[] = [
-  { id: 'i1', who: 'Lena Novak', minutes: 200, text: 'Two offers out for the designer role. Answers by Friday.' },
-  { id: 'i2', who: 'Tom Reyes', minutes: 120, text: 'Second-round notes are in. I lean towards Priya.' },
+const BUDGET: Line[] = [
+  { id: 'i1', who: 'Mia Chen', minutes: 200, text: 'Budget 2027 draft is in. Platform gets the biggest share.' },
+  { id: 'i2', who: 'Tom Reyes', minutes: 120, text: 'Read it. Hiring line looks low for Q2.' },
 ]
 const TEAM_CHANGES: Line[] = [
   { id: 'l1', who: 'Mia Chen', minutes: 400, text: 'Draft of the January team changes is in the doc. Nothing goes out before the all-hands.' },
@@ -465,55 +482,157 @@ const LINK_AS_MIA: Line[] = [
   { id: 'k2', who: 'Ana Duarte', minutes: 30, text: 'My notes on the plan are in my draft, I will publish it after the review:', privateLink: true },
 ]
 
+/** #launch as Ana, outside Leadership: Mia pastes a link to a Leadership-only topic; Ana's card says only that she can't open it. */
+const LINK_TO_INSIDE: Line[] = [
+  { id: 'n1', who: 'Juan Foley', minutes: 120, text: 'Post is booked for Thursday at nine.' },
+  { id: 'n2', who: 'Mia Chen', minutes: 30, text: 'The launch budget is settled, see:', privateLink: true },
+]
+
+/** Who reads a private team's topic, in the words every app uses (Private teams kickoff, 7 December). */
+const readsLabel = (front: boolean) => (front ? 'Whole company reads' : 'Leadership only')
+
+/** Leadership's members, as anyone in the company sees them. */
+const LEADERSHIP_MEMBERS = [
+  { id: 'mia', name: 'Mia Chen', caption: 'Owner' },
+  { id: 'tom', name: 'Tom Reyes' },
+]
+
 /**
- * Peek's Teams with a private and a secret team (Miky, 2 December). HR is private: from outside you see its front
- * topic, which anyone can write in, and Ask to join; as a member, its inside too. Leadership is secret: only its
- * members see it at all. Every topic keeps #; the box says who reads what you write.
+ * Peek's Teams with a private and a secret team (Miky, 2 December; Private teams, 7 December). Leadership is private:
+ * from outside you see its lock, the topic it shares (Ask Leadership, which anyone writes in) and its members, whom you
+ * ask to be added (no Ask to join: Journal, 7 December); as a member, its inside too, each topic with who reads it.
+ * Board is secret: only its members see it at all. The box says who reads what you write.
  */
 function TeamsWithPrivate({ at }: { at: TeamsAt }) {
-  const member = at === 'hr-inside'
+  const member = at === 'inside' || at === 'mention'
+  const [membersOpen, setMembersOpen] = useState(at === 'members' || at === 'admin')
+  const [creating, setCreating] = useState(false)
   const open = {
-    'hr-outside': { title: 'Ask HR', lines: ASK_HR, placeholder: 'Message Ask HR, the whole company reads it…' },
-    'hr-inside': { title: 'Hiring committee', lines: HIRING, placeholder: 'Message Hiring committee, HR only…' },
-    leadership: { title: 'Team changes', lines: TEAM_CHANGES, placeholder: 'Message Team changes, Leadership only…' },
-    'link-mia': { title: 'Launch', lines: LINK_AS_MIA, placeholder: 'Message Launch…' },
+    outside: { title: 'Ask Leadership', lines: ASK_LEADERSHIP, front: true },
+    members: { title: 'Ask Leadership', lines: ASK_LEADERSHIP, front: true },
+    admin: { title: 'Ask Leadership', lines: ASK_LEADERSHIP, front: true },
+    'nothing-shared': { title: 'Launch', lines: LINK_AS_MIA.slice(0, 1), front: undefined },
+    inside: { title: 'Budget 2027', lines: BUDGET, front: false },
+    mention: { title: 'Budget 2027', lines: BUDGET, front: false },
+    board: { title: 'Team changes', lines: TEAM_CHANGES, front: undefined },
+    'link-mia': { title: 'Launch', lines: LINK_AS_MIA, front: undefined },
+    'link-inside': { title: 'Launch', lines: LINK_TO_INSIDE, front: undefined },
   }[at]
+  const placeholder = open.front === undefined ? `Message ${open.title}…` : `Message ${open.title} · ${readsLabel(open.front)}`
   const hash = <IconHash size={16} stroke={1.5} />
+  const topic = (label: string, front: boolean, active = false) => (
+    <NavItem href="#" label={label} icon={hash} active={active} hint={<Chip size="small" label={readsLabel(front)} />} tooltip={readsLabel(front)} />
+  )
   return (
-    <PeekFrame
-      leftPanel={
-        <RailListColumn title="Teams" rememberAs="folders">
-          <SectionHeader title="Product" hover="none" />
-          <NavItem href="#" label="Launch" icon={hash} active={at === 'link-mia'} />
-          {/* The lock says what it means, in the same words in every app (Katerina asked, 7 December). */}
-          <SectionHeader
-            title="HR"
-            icon={
-              <WithTooltip inline label="Private team: everyone sees the team and its front; only members see the rest">
-                <IconLock size={14} stroke={1.5} aria-label="Private team" />
-              </WithTooltip>
-            }
-            hover="none"
+    <>
+      {membersOpen && (
+        <MembersDialog
+          members={at === 'admin' ? LEADERSHIP_MEMBERS.map(({ caption: _, ...m }) => m) : LEADERSHIP_MEMBERS}
+          {...(at === 'admin'
+            ? { candidates: [{ id: 'ana', label: 'Ana Duarte' }, { id: 'juan', label: 'Juan Foley' }], onAdd: () => true, note: 'Leadership has no owner. As a company admin, you can add one; you stay outside it.' }
+            : { note: 'Only a member adds someone to Leadership. Ask one of them.' })}
+          onClose={() => setMembersOpen(false)}
+        />
+      )}
+      {creating && <NewPrivateTopic onClose={() => setCreating(false)} />}
+      <PeekFrame
+        leftPanel={
+          <RailListColumn title="Teams" rememberAs="folders">
+            <SectionHeader title="Product" hover="none" />
+            <NavItem href="#" label="Launch" icon={hash} active={at === 'link-mia' || at === 'link-inside' || at === 'nothing-shared'} />
+            {/* The lock says what it means, in the same words in every app (Katerina asked, 7 December). */}
+            <SectionHeader
+              title="Leadership"
+              icon={
+                <WithTooltip inline label="Private team: everyone sees the team and what it shares; only members see the rest">
+                  <IconLock size={14} stroke={1.5} aria-label="Private team" />
+                </WithTooltip>
+              }
+              hover="none"
+              {...(member ? { actions: [{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'New topic', onClick: () => setCreating(true) }] } : {})}
+            />
+            {at !== 'nothing-shared' && topic('Ask Leadership', true, open.title === 'Ask Leadership')}
+            {member ? (
+              <>
+                {topic('Budget 2027', false, true)}
+                {topic('Hiring plan', false)}
+              </>
+            ) : (
+              // From outside: who is in it, to know whom to ask; no Join, no Add (Journal, 7 December).
+              <NavItem href="#" label="Members · 2" icon={<IconUsers size={16} stroke={1.5} />} onClick={() => setMembersOpen(true)} />
+            )}
+            {at === 'nothing-shared' && <p className="px-3 py-1 text-caption text-text-muted">Leadership shares nothing with the company yet.</p>}
+            {/* A secret team: only its members have it in their list, and it is never offered in a mention. */}
+            {at === 'board' && (
+              <>
+                <SectionHeader title="Board" icon={<IconEyeOff size={14} stroke={1.5} />} hover="none" />
+                <NavItem href="#" label="Team changes" icon={hash} active />
+              </>
+            )}
+          </RailListColumn>
+        }
+        rightPanel={
+          <Dm
+            key={at}
+            title={open.title}
+            placeholder={placeholder}
+            lines={open.lines}
+            {...(at === 'mention'
+              ? {
+                  people: [{ id: 'tom', name: 'Tom Reyes' }, { id: 'juan', name: 'Juan Foley' }],
+                  boxTop: <p className="px-3 pt-2 text-caption text-text-secondary">Juan Foley can't read this: Budget 2027 is Leadership only. They'll be told, and see "no access".</p>,
+                }
+              : {})}
           />
-          <NavItem href="#" label="Ask HR" icon={hash} active={at === 'hr-outside'} />
-          {member ? (
-            <>
-              <NavItem href="#" label="Hiring committee" icon={hash} active />
-              <NavItem href="#" label="Payroll" icon={hash} />
-            </>
-          ) : (
-            <NavItem href="#" label="Ask to join HR" icon={<IconDoorEnter size={16} stroke={1.5} />} />
-          )}
-          {/* A secret team: only its members have it in their list, and it is never offered in a mention. */}
-          {at === 'leadership' && (
-            <>
-              <SectionHeader title="Leadership" icon={<IconEyeOff size={14} stroke={1.5} />} hover="none" />
-              <NavItem href="#" label="Team changes" icon={hash} active />
-            </>
-          )}
-        </RailListColumn>
+        }
+      />
+    </>
+  )
+}
+
+/** New topic in Leadership: "Whole company reads" shows only for a private team, off by default (Journal, 7 December). */
+function NewPrivateTopic({ onClose, fails = false }: { onClose: () => void; fails?: boolean }) {
+  const [front, setFront] = useState(false)
+  const { showToast } = useToast()
+  return (
+    <StartTopicDialog
+      folderName="Leadership"
+      onClose={onClose}
+      onCreate={async (title) => {
+        if (fails) {
+          showToast({ label: `Couldn't start ${title || 'the topic'}: the server didn't answer. Try again.`, type: 'error' })
+          return false
+        }
+        return true
+      }}
+      conceptFields={() => (
+        <>
+          <Checkbox label="Whole company reads" checked={front} onChange={setFront} />
+          {front && <p className="text-body-2 text-text-secondary">Anyone in the company reads it and writes in it; only Leadership renames or archives it.</p>}
+        </>
+      )}
+    />
+  )
+}
+
+/** New team: Private is a checkbox under the name; the line says what it means. */
+function NewPrivateTeam({ fails = false }: { fails?: boolean }) {
+  const [privateTeam, setPrivate] = useState(true)
+  const { showToast } = useToast()
+  return (
+    <CreateFolderDialog
+      onClose={noop}
+      onCreate={async (name) => {
+        showToast(fails ? { label: `Couldn't create ${name}: the server didn't answer. Try again.`, type: 'error' } : { label: `Created ${name}` })
+        return !fails
+      }}
+      conceptFields={
+        <>
+          <Checkbox label="Private" checked={privateTeam} onChange={setPrivate} />
+          {/* Off by default (most teams are open); drawn ticked to show what it says. */}
+          {privateTeam && <p className="text-body-2 text-text-secondary">Everyone sees the team, who is in it and what it shares. Only members read the rest.</p>}
+        </>
       }
-      rightPanel={<Dm key={at} title={open.title} placeholder={open.placeholder} lines={open.lines} />}
     />
   )
 }
@@ -623,7 +742,7 @@ function DeskWithMine({ open, news = false }: { open: DeskOpen; news?: boolean }
   )
 }
 
-type Open = 'me' | 'juan' | 'mia' | 'group' | 'desk-news' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'desk-bot' | 'desk-q1' | 'initiative' | 'topic' | TeamsAt | 'search-you' | 'search-mia'
+type Open = 'me' | 'juan' | 'mia' | 'group' | 'desk-news' | 'private-all' | 'private-bot' | 'private-q1' | 'desk-mine' | 'desk-bot' | 'desk-q1' | 'initiative' | 'topic' | TeamsAt | 'new-team' | 'new-team-fails' | 'new-topic' | 'new-topic-fails' | 'search-you' | 'search-mia'
 
 /**
  * What another person doesn't see (Miky, 2 December): the same search, ⌘K, as you and as Mia. You find your private
@@ -673,10 +792,19 @@ const ROUTE: Record<Open, string> = {
   mia: '/app/dms/mia',
   'desk-news': '/app/desk',
   group: '/app/dms/group',
-  'hr-outside': '/app/teams',
-  'hr-inside': '/app/teams',
-  leadership: '/app/teams',
+  outside: '/app/teams',
+  members: '/app/teams',
+  admin: '/app/teams',
+  'nothing-shared': '/app/teams',
+  inside: '/app/teams',
+  mention: '/app/teams',
+  board: '/app/teams',
   'link-mia': '/app/teams',
+  'link-inside': '/app/teams',
+  'new-team': '/app/teams',
+  'new-team-fails': '/app/teams',
+  'new-topic': '/app/teams',
+  'new-topic-fails': '/app/teams',
   'search-you': '/app/dms/juan',
   'search-mia': '/app/teams',
 }
@@ -687,7 +815,21 @@ function PeekPrivate({ open, startNote, called = 'Mine', thread, day }: { open: 
   if (open === 'desk-news') return <DeskWithMine open="all" news />
   if (open.startsWith('desk-')) return <DeskWithMine open={open === 'desk-mine' ? 'all' : (open.slice(5) as DeskOpen)} />
   if (open === 'initiative' || open === 'topic') return <PageWithBot where={open} thread={thread} {...(day ? { lines: A_REAL_DAY } : {})} />
-  if (open === 'hr-outside' || open === 'hr-inside' || open === 'leadership' || open === 'link-mia') return <TeamsWithPrivate at={open} />
+  if (TEAMS_AT.includes(open as TeamsAt)) return <TeamsWithPrivate at={open as TeamsAt} />
+  if (open === 'new-team' || open === 'new-team-fails')
+    return (
+      <>
+        <TeamsWithPrivate at="link-mia" />
+        <NewPrivateTeam fails={open === 'new-team-fails'} />
+      </>
+    )
+  if (open === 'new-topic' || open === 'new-topic-fails')
+    return (
+      <>
+        <TeamsWithPrivate at="inside" />
+        <NewPrivateTopic onClose={noop} fails={open === 'new-topic-fails'} />
+      </>
+    )
   if (open === 'search-mia')
     return (
       <>
@@ -878,14 +1020,59 @@ export const SharedNoteInDm: Story = { name: 'DM: the note you shared with Mia',
 /** Shared is a group (lean 1B): your group DM with Mia and Ravi holds the page the three of you read. */
 export const GroupDmWithPage: Story = { name: 'DM: a group that holds a page', args: { open: 'group' } }
 
-/** A private team, from outside: HR's front topic, which anyone writes in, and Ask to join. The box says who reads it. */
-export const HrFromOutside: Story = { name: 'Teams: HR, private, from outside', args: { open: 'hr-outside' } }
+/** Creating a private team: New team takes Private, with one line on what it means. */
+export const NewPrivateTeamStory: Story = { name: 'Teams: creating a private team', args: { open: 'new-team' } }
 
-/** A private team, as a member: the front and the inside, each box saying who reads it. */
-export const HrInside: Story = { name: 'Teams: HR, private, as a member', args: { open: 'hr-inside' } }
+/** The create did not go through: the dialog stays open with the name, and the toast says so. */
+export const NewPrivateTeamFails: Story = {
+  name: 'Teams: creating a private team, it fails',
+  args: { open: 'new-team-fails' },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body)
+    await userEvent.type(await body.findByPlaceholderText('What is it for?'), 'Leadership')
+    await userEvent.click(await body.findByRole('button', { name: 'Create' }))
+    await expect(await body.findByText(/Couldn't create Leadership/)).toBeVisible()
+  },
+}
 
-/** A secret team, as a member: Leadership is in your list only because you are in it. */
-export const LeadershipSecret: Story = { name: 'Teams: Leadership, secret, as a member', args: { open: 'leadership' } }
+/** A new topic in Leadership: "Whole company reads", off by default, so it is Leadership only unless its maker says. */
+export const NewPrivateTopicStory: Story = { name: 'Teams: choosing who reads a new topic', args: { open: 'new-topic' } }
+
+/** Starting the topic did not go through. */
+export const NewPrivateTopicFails: Story = {
+  name: 'Teams: a new topic, it fails',
+  args: { open: 'new-topic-fails' },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body)
+    await userEvent.type(await body.findByPlaceholderText('What is it about?'), 'Offsite')
+    await userEvent.click(await body.findByRole('button', { name: /Start|Create/ }))
+    await expect(await body.findByText(/Couldn't start Offsite/)).toBeVisible()
+  },
+}
+
+/** Leadership from outside: its lock, Ask Leadership (the whole company reads and writes in it), and its members. Your own message is yours to edit or delete; nobody else's is. */
+export const PrivateFromOutside: Story = { name: 'Teams: Leadership, private, from outside', args: { open: 'outside' } }
+
+/** Its members, from outside: a list, no Join and no Add. You ask one of them. */
+export const PrivateMembers: Story = { name: 'Teams: Leadership, its members from outside', args: { open: 'members' } }
+
+/** A company admin who is not a member, on a team with no owner: they add an owner, and stay outside it. */
+export const PrivateAdmin: Story = { name: 'Teams: Leadership, a company admin with no owner there', args: { open: 'admin' } }
+
+/** A private team that shares nothing yet, from outside: its lock and its members only. */
+export const PrivateNothingShared: Story = { name: 'Teams: Leadership shares nothing yet, from outside', args: { open: 'nothing-shared' } }
+
+/** Leadership as a member: each topic says who reads it, and so does the box. */
+export const PrivateInside: Story = { name: 'Teams: Leadership, private, as a member', args: { open: 'inside' } }
+
+/** A member mentions someone outside in a Leadership-only topic: allowed, and the box warns they can't read it (Journal, 7 December). */
+export const PrivateMention: Story = { name: 'Teams: mentioning someone outside, inside Leadership', args: { open: 'mention' } }
+
+/** A link to a Leadership-only topic, seen from outside: the kit's card for something you can't open, and nothing of it. */
+export const PrivateLinkFromOutside: Story = { name: 'Teams: a link to inside Leadership, from outside', args: { open: 'link-inside' } }
+
+/** A secret team, as a member: Board is in your list only because you are in it. */
+export const BoardSecret: Story = { name: 'Teams: Board, secret, as a member', args: { open: 'board' } }
 
 /** What Mia sees of a link to your private draft: the kit's card for a page she can't open, and nothing of it. */
 export const LinkAsMia: Story = { name: 'As Mia: a link to your private page', args: { open: 'link-mia' } }
