@@ -149,6 +149,18 @@ describe('leaving the page while a change waits out the limit (53433afe)', () =>
     expect(leavingAsks()).toBe(false)
   })
 
+  it('asks while a move is still reading the team it leaves, before any write, and no longer once it is done', async () => {
+    const { holdWhileChanging } = (await import(/* @vite-ignore */ WRITE_WAIT)) as {
+      holdWhileChanging: <T>(change: Promise<T>) => Promise<T>
+    }
+    let finish = () => {}
+    const move = holdWhileChanging(new Promise<void>((resolve) => (finish = resolve)))
+    expect(leavingAsks()).toBe(true)
+    finish()
+    await move
+    expect(leavingAsks()).toBe(false)
+  })
+
   it('does not ask when nothing waits', async () => {
     await publishSigned('https://relay', event('m1'), 'token', ME)
     expect(leavingAsks()).toBe(false)
