@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { Extension } from '@tiptap/core'
 import { CreateFolderDialog } from '@/components/CreateFolderDialog'
 import { StartTopicDialog } from '@/components/StartTopicDialog'
-import { Checkbox, MembersDialog } from '@estiva-app/ui'
+import { MembersDialog } from '@estiva-app/ui'
+import { ChoiceField, readsChoices, TEAM_CHOICES } from './ChoiceField'
 import { IconUsers } from '@tabler/icons-react'
 import { IconAlertTriangle, IconEyeOff, IconFileText, IconHash, IconLock, IconMessage, IconNotes, IconPlus, IconUserPlus } from '@tabler/icons-react'
 import { DeskPageView, type DeskRow } from '@/pages/DeskPage'
@@ -590,9 +591,9 @@ function TeamsWithPrivate({ at }: { at: TeamsAt }) {
   )
 }
 
-/** New topic in Leadership: "Whole company reads" shows only for a private team, off by default (Journal, 7 December). */
+/** New topic in Leadership: who reads it, Leadership only or the whole company, Leadership only chosen (Miky, 7 December). */
 function NewPrivateTopic({ onClose, fails = false }: { onClose: () => void; fails?: boolean }) {
-  const [front, setFront] = useState(false)
+  const [reads, setReads] = useState<'team' | 'company'>('team')
   const { showToast } = useToast()
   return (
     <StartTopicDialog
@@ -605,19 +606,14 @@ function NewPrivateTopic({ onClose, fails = false }: { onClose: () => void; fail
         }
         return true
       }}
-      conceptFields={() => (
-        <>
-          <Checkbox label="Whole company reads" checked={front} onChange={setFront} />
-          {front && <p className="text-body-2 text-text-secondary">Anyone in the company reads it and writes in it; only Leadership renames or archives it.</p>}
-        </>
-      )}
+      conceptFields={() => <ChoiceField label="Who reads it" value={reads} onChange={setReads} choices={readsChoices('Leadership')} />}
     />
   )
 }
 
-/** New team: Private is a checkbox under the name; the line says what it means. */
+/** New team: who can see it, Open or Private, each saying what it means; Open chosen (Miky, 7 December). */
 function NewPrivateTeam({ fails = false }: { fails?: boolean }) {
-  const [privateTeam, setPrivate] = useState(true)
+  const [access, setAccess] = useState<'open' | 'private'>('open')
   const { showToast } = useToast()
   return (
     <CreateFolderDialog
@@ -626,13 +622,7 @@ function NewPrivateTeam({ fails = false }: { fails?: boolean }) {
         showToast(fails ? { label: `Couldn't create ${name}: the server didn't answer. Try again.`, type: 'error' } : { label: `Created ${name}` })
         return !fails
       }}
-      conceptFields={
-        <>
-          <Checkbox label="Private" checked={privateTeam} onChange={setPrivate} />
-          {/* Off by default (most teams are open); drawn ticked to show what it says. */}
-          {privateTeam && <p className="text-body-2 text-text-secondary">Everyone sees the team, who is in it and what it shares. Only members read the rest.</p>}
-        </>
-      }
+      conceptFields={<ChoiceField label="Who can see it" value={access} onChange={setAccess} choices={TEAM_CHOICES} />}
     />
   )
 }
