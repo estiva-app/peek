@@ -107,7 +107,8 @@ describe('read state at the wire', () => {
   })
 
   it('a slot the relay refuses is sent again on the next flush, with every marker it held', async () => {
-    relay.refuse({ when: (event) => event.kind === 30078, times: 1, message: 'rate-limited: slow down' })
+    // Not a quota refusal: the bridge waits those out itself (53433afe), so the slot would never be refused here.
+    relay.refuse({ when: (event) => event.kind === 30078, times: 1, message: 'error: could not store the event' })
     const view = render(<ReadStateSync />)
     recordFileRead(ISSUE, AT)
     recordContainerRead(FOLDER, AT)

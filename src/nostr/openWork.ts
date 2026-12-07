@@ -54,6 +54,7 @@
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { KIND } from '@estiva-app/protocol'
 import { publishSigned, signViaEstivaId } from './bridge'
+import { quietly } from './writeWait'
 import { decryptBlobFrom, readFrom, type ReadSource } from './readFrom'
 import { BLOB_TAG, assertNotReadState, blobAddress, encryptBlob } from './appData'
 
@@ -304,7 +305,9 @@ export async function publishOpenWork(
     // three times. Say which kind, so the next reader does not have to guess.
     return { ok: false, reason: `could not sign kind:${KIND.APP_DATA}: ${(error as Error).message}` }
   }
-  const result = await publishSigned(seam.relayUrl, signed, seam.accessToken, seam.pubkey)
+  // Written as the person moves between conversations, never a change they made: it waits out the per-minute limit
+  // like any write, and never holds them on the page (53433afe).
+  const result = await publishSigned(seam.relayUrl, quietly(signed), seam.accessToken, seam.pubkey)
   return { ok: result.ok, eventId: result.eventId, reason: result.reason }
 }
 
