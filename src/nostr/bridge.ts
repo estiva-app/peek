@@ -43,9 +43,12 @@
 import {
   authorizationHeaderFor,
   buildUnsignedAuthEvent,
+  isRateLimitedRefusal,
   isRelayBusyResponse,
   parsePublishResponse,
   parseQueryResponse,
+  RATE_LIMITED_WRITE_WAIT_MS,
+  rateLimitHintMs,
   RELAY_BUSY_MESSAGE,
   refusalCodeOf,
   retryAfterMsOf,
@@ -70,7 +73,8 @@ import { ESTIVA_ID_ORIGIN, renew, validToken } from '@/auth/estivaId'
 import { noteSessionEnded } from '@/auth/heldSession'
 import { heardRefusal } from '@/lib/failureReports'
 import { heardFailure } from '@/lib/heardFailures'
-import { relayBudget } from './relayBudget'
+import { RATE_LIMIT_DEFAULT_MS, relayBudget } from './relayBudget'
+import { holdUntilAnswered, holdWhileWaiting, isPersonsChange } from './writeWait'
 import { RelayReadError } from './relayRead'
 import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
 import { caughtUpAt, copyCatchUp, timesCopy } from './reopen'
@@ -248,25 +252,34 @@ async function bridgePostOnce(
  * authoritative and the status code alone would read rejections as successes.
  * Same parsing as the server client, and for the same measured reasons.
  */
-export async function publishSigned(
-  relayUrl: string,
-  event: SignedEvent,
-  token: string,
-  pubkey?: string,
-): Promise<PublishResult> {
-  // A read asked from now on never joins one asked before this write: it must be able to see it (THE-19).
-  // Counted again once the relay answered, so a read made after the write never joins one sent while it was on the way.
-  writes += 1
-  let posted: Awaited<ReturnType<typeof bridgePost>>
-  try {
-    posted = await bridgePost(relayUrl, '/events', event, token, pubkey)
-  } finally {
-    writes += 1
-  }
-  const { status, text } = posted
-  const result = isRelayBusyResponse(status, text)
-    ? { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status }
-    : parsePublishResponse(status, text)
+export function publishSigned(relayUrl: string, event: SignedEvent, token: string, pubkey?: string): Promise<PublishResult> {
+  // A write made while another waits out the limit goes after it, so the relay takes them in the order they were made:
+  // a message and its edit, a star and its removal, a member added then removed (53433afe; protocol's `Relay` lane).
+  const ahead = lane
+  const run = ahead ? ahead.then(() => publishNow(relayUrl, event, token, pubkey)) : publishNow(relayUrl, event, token, pubkey)
+  if (ahead) holdLane(run)
+  if (isPersonsChange(event)) holdUntilAnswered(run)
+  return run
+}
+
+/**
+ * Set while a write waits out the rate limit: a publish made then goes after it, and after every write queued before
+ * it. Cleared once everything queued has been answered, so a tab with no wait sends at once, as before.
+ */
+let lane: Promise<unknown> | undefined
+
+function holdLane(run: Promise<unknown>): void {
+  const held = Promise.allSettled([lane, run]).then(() => {})
+  lane = held
+  void held.then(() => {
+    if (lane === held) lane = undefined
+  })
+}
+
+/** Sent once; a refusal for the per-minute limit is waited out ({@link waitedOut}), and only the last answer is reported. */
+async function publishNow(relayUrl: string, event: SignedEvent, token: string, pubkey?: string): Promise<PublishResult> {
+  const first = await publishOnce(relayUrl, event, token, pubkey)
+  const result = isRateLimitedRefusal(first) ? await waitedOut(relayUrl, event, token, pubkey, first) : first
   // Every refused write is reported by its reason code, busy answers included, never the relay's sentence (PROD-5).
   // Reading the code is inside the guard too: a malformed answer never turns a refusal into a thrown write.
   if (!result.ok) {
@@ -277,6 +290,53 @@ export async function publishSigned(
     }
   }
   return result
+}
+
+async function publishOnce(relayUrl: string, event: SignedEvent, token: string, pubkey?: string): Promise<PublishResult> {
+  // A read asked from now on never joins one asked before this write: it must be able to see it (THE-19).
+  // Counted again once the relay answered, so a read made after the write never joins one sent while it was on the way.
+  writes += 1
+  let posted: Awaited<ReturnType<typeof bridgePost>>
+  try {
+    posted = await bridgePost(relayUrl, '/events', event, token, pubkey)
+  } finally {
+    writes += 1
+  }
+  const { status, text } = posted
+  return isRelayBusyResponse(status, text) ? { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status } : parsePublishResponse(status, text)
+}
+
+/** The wait before a resend when the relay's refusal names none (its shared limiter's 503 carries no number). */
+const WRITE_WAIT_STEP_MS = RATE_LIMIT_DEFAULT_MS
+
+/**
+ * A publish refused for the rate limit, sent again after the wait the relay names (else {@link WRITE_WAIT_STEP_MS}),
+ * jittered, until it is taken, refused for another reason, or {@link RATE_LIMITED_WRITE_WAIT_MS} has passed — the
+ * relay counts in a fixed minute, so a little over one always reaches the next (53433afe; protocol's `waitedOut`).
+ *
+ * The relay refuses for the limit before it takes the event, so the same signed event sent again is the same write;
+ * a copy that did land comes back `duplicate:`, which is saved. The last answer is returned as it came.
+ */
+function waitedOut(relayUrl: string, event: SignedEvent, token: string, pubkey: string | undefined, refused: PublishResult): Promise<PublishResult> {
+  const done = (async () => {
+    let result = refused
+    let waited = 0
+    while (isRateLimitedRefusal(result)) {
+      const room = RATE_LIMITED_WRITE_WAIT_MS - waited
+      if (room <= 0) break
+      const named = rateLimitHintMs(result.reason ?? '') || WRITE_WAIT_STEP_MS
+      // A resend before the time the relay named would be refused again, and spend a request of the person's.
+      if (waited > 0 && named > room) break
+      const wait = Math.min(named + Math.random() * 1_000, room)
+      waited += wait
+      await new Promise<void>((resolve) => setTimeout(resolve, wait))
+      result = await publishOnce(relayUrl, event, token, pubkey)
+    }
+    return result
+  })()
+  holdLane(done)
+  holdWhileWaiting(done)
+  return done
 }
 
 /**

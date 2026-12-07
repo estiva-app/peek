@@ -1084,13 +1084,12 @@ describe('publishConfirmed — success is the relay’s acceptance, and a transi
     expect(waits).toHaveLength(0)
   })
 
-  it('a quota refusal waits the time the relay named, then tries again', async () => {
-    publishSigned
-      .mockResolvedValueOnce({ ok: false, reason: 'rate-limited: quota exceeded; retry in 7s', httpStatus: 429 } as never)
-      .mockResolvedValueOnce({ ok: true, eventId: 'c'.repeat(64), httpStatus: 200 } as never)
+  it('a quota refusal the send has already waited out is reported at once, not waited a minute more (53433afe)', async () => {
+    publishSigned.mockResolvedValue({ ok: false, reason: 'rate-limited: quota exceeded; retry in 7s', httpStatus: 429 } as never)
     const result = await publishConfirmed(unsigned, 'https://relay.test', token, 'refused', { sleep })
-    expect(result).toEqual({ ok: true, id: 'c'.repeat(64) })
-    expect(waits).toEqual([7_000])
+    expect(result.ok).toBe(false)
+    expect(publishSigned).toHaveBeenCalledTimes(1)
+    expect(waits).toEqual([])
   })
 
   it('a relay still busy after the quiet asks is reported at once, not asked three times more (APP-9)', async () => {

@@ -7,6 +7,7 @@
 import type { SignedEvent } from '@estiva-app/protocol'
 import { KIND } from '@estiva-app/protocol'
 import { publishSigned, queryRelay, signViaEstivaId } from './bridge'
+import { quietly } from './writeWait'
 import { decryptBlobFrom, readFrom, type ReadSource } from './readFrom'
 import { decryptBlob, decryptBlobUnlessRefused, encryptBlob } from './appData'
 import type { RelaySeam } from './stars'
@@ -98,7 +99,8 @@ export async function publishReadState(
   } catch (error) {
     return { ok: false, reason: `could not sign kind:${KIND.APP_DATA}: ${(error as Error).message}` }
   }
-  const result = await publishSigned(seam.relayUrl, signed, seam.accessToken, seam.pubkey)
+  // Peek's own bookkeeping: it waits out the per-minute limit like any write, and never holds the person on the page.
+  const result = await publishSigned(seam.relayUrl, quietly(signed), seam.accessToken, seam.pubkey)
   return { ok: result.ok, eventId: result.eventId, reason: result.reason }
 }
 

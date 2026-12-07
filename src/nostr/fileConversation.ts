@@ -67,6 +67,7 @@ import {
   type ResolutionAction,
   type SignedEvent,
   type UnsignedEvent,
+  isRateLimitedRefusal,
 } from '@estiva-app/protocol'
 import {
   anchorsOf,
@@ -94,7 +95,6 @@ import { SignerNoAnswer } from '@estiva-app/identity'
 import type { UnsignedActionEvent } from '@estiva-app/interop'
 import { publishSigned, signViaEstivaId } from './bridge'
 import { aboutOf } from './channelStreams'
-import { RATE_LIMIT_MAX_WAIT_MS, retryAfterMs } from './relayRead'
 import {
   buildCommentAsViewer,
   fileCommentOf,
@@ -739,21 +739,17 @@ const sleepFor = (ms: number) => new Promise<void>((done) => setTimeout(done, ms
 /**
  * How long to wait before trying again, or null when trying again cannot help.
  *
- * A quota refusal names its own wait (`retryAfterMs`). A failure that never
- * reached a verdict — the request threw, the answer was a 5xx or a 408 — is
+ * A failure that never reached a verdict — the request threw, the answer was a 5xx or a 408 — is
  * worth another try after a backoff. Anything else is the relay's considered
  * answer about this event (a 4xx, `accepted:false`), and asking again returns
  * the same refusal. So is a busy relay's ({@link RELAY_BUSY_MESSAGE}): the
  * bridge has already asked it again quietly, and these tries on top of those
- * would ask a struggling relay twelve times for one write (APP-9).
+ * would ask a struggling relay twelve times for one write (APP-9). So is a
+ * quota refusal: `publishSigned` has already waited the relay's minute out
+ * (53433afe), and one that comes back still refused has run out of time.
  */
 function retryWaitMs(result: PublishResult, threw: boolean, attempt: number): number | null {
-  if (result.reason === RELAY_BUSY_MESSAGE) return null
-  const quota = retryAfterMs(result.reason ?? '')
-  if (quota !== null || result.httpStatus === 429) {
-    const wait = quota ?? PUBLISH_BACKOFF_MS
-    return wait > RATE_LIMIT_MAX_WAIT_MS ? null : wait
-  }
+  if (result.reason === RELAY_BUSY_MESSAGE || isRateLimitedRefusal(result)) return null
   const status = result.httpStatus
   if (threw || (status !== undefined && (status >= 500 || status === 408))) return PUBLISH_BACKOFF_MS * 2 ** (attempt - 1)
   return null
