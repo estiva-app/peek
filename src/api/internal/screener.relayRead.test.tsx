@@ -67,9 +67,13 @@ vi.mock('@/api/people', () => ({
 }))
 
 let openWorkFileAddresses = new Set<string>()
+/** Files in open work, as the list holds them: each with its resolved object (top-level comments only). */
+let openWorkItems: unknown[] = []
+/** Comment ids urgent for the viewer (`useMembership().isUrgent`). */
+let urgentIds = new Set<string>()
 let openWorkDmIds = new Set<string>()
 vi.mock('@/api/internal/openWork', () => ({
-  useOpenWork: () => ({ items: [], fileAddresses: openWorkFileAddresses, dmIds: openWorkDmIds, isLoading: false }),
+  useOpenWork: () => ({ items: openWorkItems, fileAddresses: openWorkFileAddresses, dmIds: openWorkDmIds, isLoading: false }),
 }))
 
 /*
@@ -78,6 +82,8 @@ vi.mock('@/api/internal/openWork', () => ({
 */
 let followsState: 'unknown' | 'present' = 'unknown'
 let followed = new Set<string>()
+/** The viewer, as the signed-in token names them: a key, since a mention is judged by it. */
+const ME = '1'.repeat(64)
 /* Stable between renders for the same set, as the real seam's is: a fresh array each render would re-ask. */
 let memberFilesOf: { of: Set<string>; files: string[] } | undefined
 vi.mock('@/api/internal/membership', () => ({
@@ -89,9 +95,11 @@ vi.mock('@/api/internal/membership', () => ({
       isMember: (k: string) => followed.has(k),
       isMuted: () => false,
       termsOf: () => ({ member: true, muted: false }),
-      isMentioned: () => false,
-      isUrgent: () => false,
+      // As the real read judges it: the comment's text names the viewer, not merely a `p` tag.
+      isMentioned: (id: string) => namedComments.some((e) => e.id === id && e.content.includes('nostr:npub1me')),
+      isUrgent: (id: string) => urgentIds.has(id),
       mine,
+      namedComments,
     }
   },
 }))
@@ -101,10 +109,30 @@ let decisions = new Set<string>()
 let mine: ReadonlySet<string> = new Set()
 /** Who wrote each file's comment; 'someone' when not named. */
 let commentAuthors = new Map<string, string>()
+/** When each file's comment was written; after the marker (unread) when not named. */
+let commentAt = new Map<string, number>()
+/** Each file's comment's id, as hex as the relay's when a reply's thread is judged; `c-<address>` when not named. */
+let commentIds = new Map<string, string>()
+/**
+ * The comments the membership read holds that the viewer wrote or that tag them
+ * (`useMembership().namedComments`), replies included: a file's own read holds
+ * its top-level comments only.
+ */
+type Named = { id: string; pubkey: string; kind: number; content: string; created_at: number; tags: string[][]; sig: string }
+let namedComments: Named[] = []
+const reply = (over: { id: string; pubkey: string; file: string; root: string; content: string; tags?: string[][] }): Named => ({
+  id: over.id,
+  pubkey: over.pubkey,
+  kind: 1111,
+  content: over.content,
+  created_at: 1_787_000_100,
+  tags: [['A', over.file], ['e', over.root], ['p', ME], ...(over.tags ?? [])],
+  sig: 'sig',
+})
 const fileObject = (address: string) => ({
   ...(decisions.has(address) ? { kind: 30852, noun: 'decision' } : { kind: 30840 }),
   slots: { title: { value: `Title of ${address.slice(-1)}` } },
-  comments: [{ id: `c-${address}`, author: commentAuthors.get(address) ?? 'someone', body: `comment on ${address.slice(-1)}`, createdAt: 1_787_000_000 }],
+  comments: [{ id: commentIds.get(address) ?? `c-${address}`, author: commentAuthors.get(address) ?? 'someone', body: `comment on ${address.slice(-1)}`, createdAt: commentAt.get(address) ?? 1_787_000_000 }],
 })
 let refuseReads = false
 let archivedFiles = new Set<string>()
@@ -144,7 +172,7 @@ const FRONTIER = {
   merged: new Proxy({}, { get: () => 1_786_999_000 }) as Record<string, number>,
 }
 vi.mock('@/nostr/useReadStateSync', () => ({ useReadFrontier: () => FRONTIER }))
-vi.mock('@/auth/estivaId', () => ({ validToken: () => ({ pubkey: 'me' }), storedToken: () => ({ pubkey: 'me' }) }))
+vi.mock('@/auth/estivaId', () => ({ validToken: () => ({ pubkey: '1'.repeat(64) }), storedToken: () => ({ pubkey: '1'.repeat(64) }) }))
 
 const publish = vi.fn<(next: { snoozed: Record<string, number>; dismissed: Record<string, number> }) => Promise<void>>(
   async () => undefined,
@@ -177,9 +205,14 @@ beforeEach(() => {
   decisions = new Set()
   mine = new Set()
   commentAuthors = new Map()
+  commentAt = new Map()
+  commentIds = new Map()
+  namedComments = []
   archivedAbove = new Map()
   dmStream = [dmMessage()]
   openWorkFileAddresses = new Set()
+  openWorkItems = []
+  urgentIds = new Set()
   openWorkDmIds = new Set()
   followsState = 'unknown'
   followed = new Set()
@@ -277,6 +310,54 @@ describe('followed files (FOL-34)', () => {
     await waitFor(() => expect(fileRows(result.current.items)).toEqual([A, B].sort()))
     const names = Object.fromEntries(result.current.items.flatMap((i) => (i.kind === 'file' ? [[i.address, i.title]] : [])))
     expect(names).toEqual({ [A]: `Decision: Title of ${A.slice(-1)}`, [B]: `Title of ${B.slice(-1)}` })
+  })
+
+  it('a reply naming you screens its file with the reply’s words, and your own reply does not (REA-10)', async () => {
+    // Katerina named Miky in a reply in a topic's conversation: the file's read holds top-level comments only, so
+    // nothing screened. Both files' top-level comments are read; only the replies are new.
+    followsState = 'present'
+    followed = new Set([A, B])
+    const [rootA, rootB] = ['c'.repeat(64), 'd'.repeat(64)]
+    commentAt = new Map([[A, 1_786_998_000], [B, 1_786_998_000]])
+    commentIds = new Map([[A, rootA], [B, rootB]])
+    namedComments = [
+      reply({ id: 'e'.repeat(64), pubkey: 'katerina', file: A, root: rootA, content: 'nostr:npub1me can you look?' }),
+      reply({ id: 'f'.repeat(64), pubkey: ME, file: B, root: rootB, content: 'my own reply' }),
+    ]
+    const { result } = await setup()
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([A]))
+    const row = result.current.items.find((i) => i.kind === 'file')
+    // Opened, it lands in the reply's thread; the hover card reads that thread from its top-level comment.
+    expect(row).toMatchObject({ preview: 'nostr:npub1me can you look?', thread: rootA, authorPubkey: 'katerina' })
+    expect(result.current.previewOf(row!.id)).toMatchObject({ kind: 'file', address: A, comment: { id: rootA } })
+  })
+
+  it('a plain reply under your own comment screens its file, as it lights the dot (REA-10)', async () => {
+    // A reply tags the author of the comment it answers; the dot's rule lights a reply in your own conversation.
+    const root = 'c'.repeat(64)
+    followsState = 'present'
+    followed = new Set([A])
+    commentAt = new Map([[A, 1_786_998_000]])
+    commentIds = new Map([[A, root]])
+    commentAuthors = new Map([[A, ME]])
+    namedComments = [reply({ id: 'e'.repeat(64), pubkey: 'katerina', file: A, root, content: 'Ok, done' })]
+    const { result } = await setup()
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([A]))
+    expect(result.current.items.find((i) => i.kind === 'file')).toMatchObject({ preview: 'Ok, done', thread: root })
+  })
+
+  it('an urgent reply naming you puts a file in Urgent, in open work too (REA-10)', async () => {
+    // Open work holds the file's resolved object, top-level comments only: the reply comes from the membership read.
+    const root = 'c'.repeat(64)
+    followsState = 'present'
+    openWorkFileAddresses = new Set([A])
+    openWorkItems = [
+      { kind: 'file', address: A, title: 'Title of a', object: { kind: 30840, slots: {}, comments: [{ id: root, author: 'someone', body: 'old', createdAt: 1_786_998_000 }] } },
+    ]
+    namedComments = [reply({ id: 'e'.repeat(64), pubkey: 'katerina', file: A, root, content: 'urgent, please', tags: [['urgent', ME]] })]
+    urgentIds = new Set(['e'.repeat(64)])
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.urgentFiles.map((f) => f.address)).toEqual([A]))
   })
 
   it('a file whose project someone archived stays while unread, marked archived too (PEE-68)', async () => {
@@ -383,7 +464,7 @@ describe('the DM half (CON-14)', () => {
 
   it('hands the hover card the screening message’s thread', async () => {
     dmStream = [
-      dmMessage({ id: 'root', root: 'root', at: 1_786_000_000, by: 'me', body: 'my question' }),
+      dmMessage({ id: 'root', root: 'root', at: 1_786_000_000, by: ME, body: 'my question' }),
       dmMessage({ id: 'r1', root: 'root', at: 1_787_000_100, body: 'the answer' }),
       dmMessage({ id: 'other', root: 'other', at: 1_786_500_000, body: 'elsewhere' }),
     ]

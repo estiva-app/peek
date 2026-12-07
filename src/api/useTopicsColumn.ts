@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { byActivity, isArchived, relayNamesTeams, watchTopicActivity, type ActivityFile, type ActivityWatch, type ForeignObject, type TopicActivity } from '@estiva-app/interop'
 import { fileIdOf, type SignedEvent } from '@estiva-app/protocol'
 import { anchorIdsOf, anchorsOf, type Following } from '@estiva-app/conversation'
-import { resolveObjectAsViewer, topicActivityAsViewer, topicAddressesAsViewer, topicListsAsViewer } from '@/nostr/foreign'
+import { conversationsAsViewer, resolveObjectAsViewer, topicActivityAsViewer, topicAddressesAsViewer, topicListsAsViewer } from '@/nostr/foreign'
 import { getLiveClient } from '@/nostr/liveTopics'
 import { peekRelay } from '@/nostr/relayInfo'
 import { readTopicOrder, writeTopicOrder } from '@/lib/topicOrder'
@@ -13,6 +13,7 @@ import { fetchChangesNaming } from '@/nostr/fileMembers'
 import { useRelayViewer, useResolvedReferences } from './foreign'
 import { topicFollowingOf, type ListedNews, type TeamFacts } from './placeDots'
 import { hasRelay } from './relayUrl'
+import { allRemembered, endWarm, rememberBadges, startWarm } from './badgeMemory'
 
 export type TopicsColumnState =
   | 'loading'
@@ -680,11 +681,56 @@ function useReadableTopicsHeld() {
   )
   const live = useMemo(() => readable.filter((topic) => !isArchived(topic)), [readable])
   const archived = useMemo(() => readable.filter((topic) => isArchived(topic)), [readable])
+  // The Teams column and a team's page draw these places' dots: answered from the copy now, they draw with their rows (PEE-73).
+  useBadgesWarmFromCopy(viewer, live)
   const allResolved = mineHeld.topics !== null && mineHeld.topics.every((address) => address in topicObjects)
   if (allResolved && pubkey) resolvedOnce.add(pubkey)
   // Ready once everything resolved the first time; a later read's new topic is added when it resolves (`resolvedOnce`).
   const topicsResolved = allResolved || (!!pubkey && resolvedOnce.has(pubkey))
   return { viewer, pubkey, mineHeld, topicsResolved, objectOf, live, archived }
+}
+
+/**
+ * Answer these places' conversations from the copy on the device while the tab is idle, so the Teams column and a
+ * team's page opened later draw their dots with their rows (PEE-73, `badgeMemory`).
+ *
+ * Asked exactly as the Teams column asks (the same places, in the same order): the copy answers only a read it has
+ * seen the relay answer. A copy that has not seen it answers nothing, and the list waits for the relay as before.
+ * Nothing is asked when every place is already remembered, and nothing of the relay is ever asked.
+ */
+function useBadgesWarmFromCopy(viewer: ReturnType<typeof useRelayViewer>, places: readonly ForeignObject[]): void {
+  const key = useMemo(() => places.map((place) => place.address).join(','), [places])
+  useEffect(() => {
+    const v = viewer()
+    if (!v || !key) return
+    const pubkey = v.token.pubkey
+    if (allRemembered(pubkey, places)) return
+    const warmKey = `${pubkey} ${key}`
+    let cancelled = false
+    const run = () => {
+      if (cancelled || !startWarm(warmKey)) return
+      void Promise.resolve()
+        .then(() => conversationsAsViewer([...places], v.relayUrl, v.token, 'copy'))
+        .then((answer) => rememberBadges(pubkey, answer, false))
+        // Not in the copy: the list asks for itself when it opens.
+        .catch(() => {})
+        .finally(() => endWarm(warmKey))
+    }
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(run, { timeout: 2_000 })
+      return () => {
+        cancelled = true
+        cancelIdleCallback(id)
+      }
+    }
+    const id = setTimeout(run, 200)
+    return () => {
+      cancelled = true
+      clearTimeout(id)
+    }
+    // `places` is identified by `key`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, viewer])
 }
 
 /**

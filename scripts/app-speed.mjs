@@ -5,7 +5,7 @@
  *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,ship-*-reopen] [--runs 3]
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
  *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
- *     [--away <minutes>]     (desk-reopen: Peek closed that long before the reopen, THE-6)
+ *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
  *   to measure at Miky's scale (ALO-17). `--reads`: each run also keeps every relay read (when, ms, bytes, filter).
  *   `--ship-query <q>`: every Ship leg opens with `?<q>`, such as `issueFields=on`, a tab's opt-in to a switch (ISS-4).
@@ -189,13 +189,19 @@ const report = (label) => ['--eval', `__sp.report(${JSON.stringify(label)}, ${RE
 const wholeAll = ['--wait', '1000', '--until', '__sp.quietAll() > 5000 || performance.now() > 120000']
 // What the copy on the device holds, read from IndexedDB: signed events (counted by their `sig`) and bytes, whatever
 // the platform's snapshot keeps them in. Kinds are counted by every `"kind":N` in the stored JSON: for comparing two
-// counts of one run, not a total that must equal `events`.
-const COPY_COUNT = `new Promise((done) => { const open = indexedDB.open('peek-device-copy'); open.onerror = () => done('{"error":"no copy"}');
-  open.onsuccess = () => { const db = open.result; const names = [...db.objectStoreNames]; if (!names.length) return done('{"events":0,"mb":0}');
+// counts of one run, not a total that must equal `events`. Platform 0.19 keeps the events as JSON text in blocks
+// (`peek-device-copy.2`), counted as that text; a build before it keeps one row per event (`peek-device-copy`).
+// Only a database that exists is opened, so counting never creates one.
+const COPY_COUNT = `(async () => { const there = (await indexedDB.databases()).map((d) => d.name);
+  const name = there.includes('peek-device-copy.2') ? 'peek-device-copy.2' : there.includes('peek-device-copy') ? 'peek-device-copy' : null;
+  if (!name) return '{"events":0,"mb":0}';
+  return new Promise((done) => { const open = indexedDB.open(name); open.onerror = () => done('{"error":"no copy"}');
+  open.onsuccess = () => { const db = open.result; const names = [...db.objectStoreNames]; if (!names.length) return db.close(), done('{"events":0,"mb":0}');
     const tx = db.transaction(names); let events = 0, bytes = 0, left = names.length; const kinds = {};
-    for (const n of names) tx.objectStore(n).getAll().onsuccess = (e) => { const text = JSON.stringify(e.target.result); bytes += text.length;
+    for (const n of names) tx.objectStore(n).getAll().onsuccess = (e) => {
+      const text = e.target.result.map((row) => (typeof row.text === 'string' ? row.text : JSON.stringify(row))).join(''); bytes += text.length;
       events += text.split('"sig":"').length - 1; for (const m of text.matchAll(/"kind":(\\d+)/g)) kinds[m[1]] = (kinds[m[1]] ?? 0) + 1;
-      if (!--left) done(JSON.stringify({ events, mb: bytes / 1e6, kinds })) } } })`
+      if (!--left) db.close(), done(JSON.stringify({ events, mb: bytes / 1e6, kinds })) } } }) })()`
 
 // desk-reopen: what the first open, the one that fills the copy, had refused or failed: an answer that never came is
 // missing from the copy, and the reopen then asks it plainly (THE-6, the 2.2 MB run of 26 Nov).
@@ -223,15 +229,15 @@ const SQUEEZE_NEXT = (() => {
   if (!(Number(n) > 0) || !(Number(gap) >= 0)) throw new Error('--squeeze <n>@<ms>, e.g. 45@1500')
   return ['--eval', `__spSqueezeNow(${Number(n)})`, ...(Number(gap) > 0 ? ['--wait', String(Number(gap))] : [])]
 })()
-// desk-reopen `--away <minutes>` (THE-6): Peek is closed that long before the reopen, as when someone comes back
-// after an hour. The tab moves to Peek's own /version.json, a page on the same origin that runs no Peek, so the
-// sign-in stays and nothing keeps the copy current; the reopen then catches up what changed in that time.
+// desk-reopen and ship-*-reopen `--away <minutes>` (THE-6, SPD-6): the app is closed that long before the reopen, as
+// when someone comes back after an hour. The tab moves to the app's own /version.json, a page on the same origin that
+// runs no app, so the sign-in stays and nothing keeps the copy current; the reopen then catches up what changed.
 const LEGS_ASKED = (option('legs', '') ?? '').split(',')
 const AWAY = args.includes('--away') ? option('away', '') : undefined
 const AWAY_NEXT = (() => {
   if (AWAY === undefined) return []
   if (!(Number(AWAY) > 0)) throw new Error('--away <minutes>, e.g. 60')
-  if (!LEGS_ASKED.includes('desk-reopen')) throw new Error('--away measures desk-reopen only: add it to --legs')
+  if (!LEGS_ASKED.every((leg) => leg === 'desk-reopen' || /^ship-[a-z]+-reopen$/.test(leg))) throw new Error('--away measures desk-reopen and ship-*-reopen only')
   if (SQUEEZE) throw new Error('--away and --squeeze: the squeeze spends the quota from a Peek tab, which --away closes')
   return ['--tab', '/version.json', '--wait', String(Math.round(Number(AWAY) * 60000))]
 })()
@@ -251,13 +257,35 @@ const SHIP_SCREENS = {
   'ship-issue': () => SHIP_ISSUE,
   'ship-topic': () => SHIP_TOPIC,
 }
+/*
+  `--peek-reloaded` (SPD-7, with --with-peek): Peek's tab is reopened just before Ship's, so both reopens spend the
+  person's allowance in the same seconds — the busy case. `--squeeze <n>@<ms>` with --with-peek spends the quota from
+  the Peek tab before Ship's reopen. Ship keeps no count of the questions it asked whole: that it asked none is read
+  from the wire, its refusals (NEG-ERR included) and no HTTP read the size of a whole question.
+*/
 const WITH_PEEK = args.includes('--with-peek')
+const PEEK_RELOADED = args.includes('--peek-reloaded')
+if (PEEK_RELOADED && !WITH_PEEK) throw new Error('--peek-reloaded needs --with-peek')
+// The squeeze is spent from a Peek tab: a Ship reopen has one only with --with-peek, and the Desk-beside-Ship leg none.
+if (SQUEEZE && LEGS_ASKED.some((leg) => /^ship-[a-z]+-reopen$/.test(leg)) && !WITH_PEEK) throw new Error('--squeeze on a ship-*-reopen leg needs --with-peek')
+if (SQUEEZE && LEGS_ASKED.includes('desk-reopen-beside-ship')) throw new Error('--squeeze does not apply to desk-reopen-beside-ship')
+const PEEK_DESK = 'https://peek.estiva.app/app/desk'
 const PEEK_REFUSALS = `JSON.stringify({ peekRefusals: __sp.refusals.map((r) => ({ ...r, wall: __sp.origin + r.at })) })`
 const shipReopen = (leg, path) => [
   '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, '--wait', '5000',
-  ...(WITH_PEEK ? ['--also', 'https://peek.estiva.app/app/desk', ...settle(60000), ...wholeAll, '--switch', '-'] : []),
-  '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
+  ...(WITH_PEEK ? ['--also', PEEK_DESK, ...settle(60000), ...wholeAll, ...(PEEK_RELOADED ? ['--tab', PEEK_DESK] : []), ...SQUEEZE_NEXT, '--switch', '-'] : []),
+  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
   ...(WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []),
+]
+/*
+  `desk-reopen-beside-ship` (SPD-7): the other order. Ship's Topics and Peek's Desk opened as the same person, then
+  Ship reopened and Peek's Desk reopened straight after it; the report is the Desk's, against its 3 s and 2 MB.
+*/
+const deskBesideShip = () => [
+  '--base', 'https://ship.estiva.app', '--url', ship('/topics'), ...settle(60000), ...wholeAll, '--wait', '5000',
+  '--also', PEEK_DESK, ...settle(60000), ...wholeAll, '--wait', '5000', '--switch', '-',
+  '--tab', ship('/topics'), '--switch', '-',
+  '--tab', PEEK_DESK, ...settle(60000), ...wholeAll, '--eval', CATCH_UPS, '--eval', COPY_DRAW, ...report('desk-reopen-beside-ship'),
 ]
 
 const LEGS = {
@@ -292,6 +320,7 @@ const LEGS = {
     '--eval', FIRST_OPEN, '--wait', '5000', '--eval', COPY_COUNT, '--wait', '10000', '--eval', COPY_COUNT, ...SQUEEZE_NEXT, ...AWAY_NEXT, '--tab', '/app/desk', ...settle(60000), ...wholeAll, '--eval', COPY_COUNT,
     '--eval', CATCH_UPS, '--eval', COPY_DRAW, ...report('desk-reopen')],
   ...Object.fromEntries(Object.entries(SHIP_SCREENS).map(([leg, path]) => [`${leg}-reopen`, () => shipReopen(leg, path)])),
+  'desk-reopen-beside-ship': deskBesideShip,
   'peek-topic-all': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('All'), ...report('peek-topic-all')],
   'peek-topic-important': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${QA_TOPIC.address}`, ...settle(60000), ...whole, ...atLevel('Important'), ...report('peek-topic-important')],
   ...Object.fromEntries(Object.keys(PAGES).map((leg) => [leg, () => ['--base', 'https://peek.estiva.app', '--url', PAGES[leg][0], ...settle(60000), ...whole, ...report(leg)]])),
@@ -306,7 +335,7 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined) {
   let died = ''
   try {
     const signIn = session ? ['--as', as, '--session', session] : ['--as', as]
-    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + (WITH_PEEK ? 300000 : 0) }))
+    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
   } catch (error) {
     stdout = error.stdout
     died = `probe exited ${error.code ?? error.signal}: ${String(error.stderr ?? error.message).trim().split('\n').slice(-3).join(' | ')}`
@@ -525,7 +554,7 @@ if (args.includes('--compare')) {
   for (const leg of legs) if (PAGES[leg]) awaitList.unshift(['^peek\\.', `${escapeRe(PAGES[leg][0].split('?')[0].replace(/^\/(topic|document)\//, '/'))}/?$`, [PAGES[leg][1]]])
   const awaitFile = join(scratch, 'recorder.js')
   // desk-reopen's extra recording (every socket frame's moment, the page's changes) stays off for the other legs.
-  const watch = legs.some((l) => l.endsWith('-reopen')) ? 'window.__spWatch = true;\n' : ''
+  const watch = legs.some((l) => l.includes('-reopen')) ? 'window.__spWatch = true;\n' : ''
   if (WITH_PEEK && !legs.every((l) => SHIP_SCREENS[l.replace(/-reopen$/, '')] && l.endsWith('-reopen'))) throw new Error('--with-peek measures the ship-*-reopen legs only')
   // `--pause <s>`: a rest before each browser leg but the first, so one leg's reads do not spend the next one's quota
   // (about 75 s as Miky).
@@ -563,6 +592,7 @@ if (args.includes('--compare')) {
   }
   console.log(table(result))
   if (result.rows['desk-reopen']) console.log(`\nReopen of the Desk from the copy (${result.as}):\n${reopenTable(result.rows['desk-reopen'])}`)
+  if (result.rows['desk-reopen-beside-ship']) console.log(`\nReopen of the Desk just after Ship's (${result.as}):\n${reopenTable(result.rows['desk-reopen-beside-ship'])}`)
   if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(`\nReopen of Ship (${result.as}):\n${shipReopenTable(result)}`)
   console.error(`\nRaw runs: ${out}`)
 }

@@ -20,6 +20,7 @@ const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
 }))
 
 vi.mock('./bridge', () => ({ queryRelay, publishSigned, signViaEstivaId }))
+import { SignerNoAnswer } from '@estiva-app/identity'
 
 import {
   CHANNEL_PAGE,
@@ -239,6 +240,55 @@ describe('fileConversationAsViewer reads the whole conversation below the roots'
       token,
     )
     expect(found.roots.map((r) => r.id)).toEqual([root.id, legacyTopicComment.id])
+  })
+
+  it('a file that changed type keeps the comment made while it was a To-do, and still drops another file’s (§6.15)', async () => {
+    // The same file, written first as a To-do (30852) and converted in place: one id, two addresses.
+    const TODO = `30852:${MIKY}:estiva-suits-updates`
+    const onTodo = event({
+      kind: COMMENT,
+      content: 'Said on the To-do',
+      tags: [['A', TODO], ['K', '30852'], ['P', MIKY], ['a', TODO], ['k', '30852'], ['p', MIKY], ['h', FOLDER]],
+    })
+    queryRelay.mockImplementation(relayOver([manifest, peekManifest, file, root, onTodo, mentionFromElsewhere, reply]))
+    const converted: ConversationContainer = { ...container, forms: [ADDRESS, TODO] }
+    const found = await fileConversationAsViewer(converted, [root.id, onTodo.id, mentionFromElsewhere.id], 'https://relay.test', token)
+    expect(found.roots.map((r) => r.body)).toEqual(['First', 'Said on the To-do'])
+    expect(found.replies[root.id]?.map((r) => r.body)).toEqual(['Agreed'])
+  })
+
+  describe('a file that changed type (§6.15, ATO-4)', () => {
+    const TODO = `30852:${MIKY}:estiva-suits-updates`
+    const onTodoTags = [['A', TODO], ['K', '30852'], ['P', MIKY]]
+    const onTodo = event({ kind: COMMENT, content: 'Said on the To-do', tags: [...onTodoTags, ['a', TODO], ['k', '30852'], ['p', MIKY], ['h', FOLDER]] })
+    const replyOnTodo = (content: string, parent: string, at: number, pubkey = CATH) =>
+      event({ kind: COMMENT, content, pubkey, created_at: at, tags: [...onTodoTags, ['e', parent], ['k', String(COMMENT)], ['p', MIKY], ['h', FOLDER]] })
+    const converted: ConversationContainer = { ...container, forms: [ADDRESS, TODO] }
+
+    it('names no file as a reference on a comment made while it was a To-do: the To-do is this file', async () => {
+      queryRelay.mockImplementation(relayOver([manifest, peekManifest, file, root, onTodo]))
+      const found = await fileConversationAsViewer(converted, [root.id, onTodo.id], 'https://relay.test', token)
+      expect(found.roots.find((r) => r.id === onTodo.id)?.references).toEqual([])
+    })
+
+    it('files a reply to a reply on the To-do in its thread', async () => {
+      const answer = replyOnTodo('Thanks', 'c'.repeat(64), onTodo.created_at + 20)
+      const first = replyOnTodo('Agreed on the To-do', onTodo.id, onTodo.created_at + 10)
+      const deeper = { ...answer, tags: answer.tags.map((t) => (t[0] === 'e' ? ['e', first.id] : t)) }
+      queryRelay.mockImplementation(relayOver([manifest, peekManifest, file, root, onTodo, first, deeper]))
+      const found = await fileConversationAsViewer(converted, [root.id, onTodo.id], 'https://relay.test', token)
+      expect(found.replies[onTodo.id]?.map((r) => r.body)).toEqual(['Agreed on the To-do', 'Thanks'])
+    })
+
+    it('draws the replies to a deleted To-do comment under its stand-in', async () => {
+      const GONE = 'e'.repeat(64)
+      const orphan = replyOnTodo('Still here on the To-do', GONE, 1_800_000_200, MIKY)
+      const deletion = event({ kind: 5, pubkey: MIKY, created_at: 1_800_000_300, tags: [['e', GONE]] })
+      queryRelay.mockImplementation(relayOver([manifest, peekManifest, file, root, orphan, deletion]))
+      const found = await fileConversationAsViewer(converted, [root.id], 'https://relay.test', token)
+      expect(found.roots.find((r) => r.id === GONE)).toMatchObject({ deleted: true })
+      expect(found.replies[GONE]?.map((r) => r.body)).toEqual(['Still here on the To-do'])
+    })
   })
 
   it('drops a root the relay no longer returns — a deleted comment is gone, not blank', async () => {
@@ -1022,6 +1072,16 @@ describe('publishConfirmed — success is the relay’s acceptance, and a transi
     const calls = publishSigned.mock.calls as unknown as unknown[][]
     expect(calls[0][1]).toBe(calls[1][1])
     expect(waits).toHaveLength(1)
+  })
+
+  it('a sign Estiva ID did not answer is refused at once, not tried again on top of the signer’s own retry (EST-7)', async () => {
+    signViaEstivaId.mockRejectedValueOnce(new SignerNoAnswer(503))
+    const result = await publishConfirmed(unsigned, 'https://relay.test', token, 'refused', { sleep })
+    // Plain words, never the error's own "HTTP 503".
+    expect(result).toEqual({ ok: false, reason: 'Estiva ID did not answer. Try again.' })
+    expect(signViaEstivaId).toHaveBeenCalledTimes(1)
+    expect(publishSigned).not.toHaveBeenCalled()
+    expect(waits).toHaveLength(0)
   })
 
   it('a quota refusal waits the time the relay named, then tries again', async () => {

@@ -192,6 +192,13 @@ function keepWhenIdle(): void {
  */
 export function warmDeviceCopy(relayUrl: string | null | undefined, pubkey: string | undefined): void {
   if (relayUrl && pubkey && !leaving) copyFor(relayUrl, pubkey)
+  /*
+    Opened signed out after a sign-out: the copy is wiped again. A sign-out in a tab still on a build before platform
+    0.19 clears only the copy's old database, not the one 0.19 moved it to (@estiva-app/platform 0.19.0 CHANGELOG,
+    "each app wipes its copy when it next opens with that person signed out"); and a sign-out's own clear may not
+    have finished before its page left.
+  */
+  else if (!pubkey && ownerOnDevice() === SIGNED_OUT) void deviceStorage().clear().catch(() => undefined)
 }
 
 function settled<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {

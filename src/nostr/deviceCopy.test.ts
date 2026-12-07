@@ -14,6 +14,7 @@ import {
   plaintextFromCopy,
   readFromCopy,
   resetDeviceCopyForTest,
+  warmDeviceCopy,
 } from './deviceCopy'
 import { caughtUpAt, timesCopy } from './reopen'
 import { rememberedOwnAgents, rememberOwnAgents, resetOwnAgentsForTest } from './agentOwners'
@@ -136,6 +137,33 @@ describe('the copy on the device', () => {
     keepRelayAnswer(RELAY, [filter], ME, [blob])
     await wait(1_200)
     expect(storage.records.size).toBe(0)
+  })
+
+  it('signed out in a tab on an older build: Peek opened signed out removes the copy that build could not reach', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    keepRelayAnswer(RELAY, [filter], ME, [blob])
+    await wait(1_100)
+    expect(storage.records.size).toBe(1)
+    // The older build's sign-out cleared only its own database, and said so in the owner key.
+    pageStorage.setItem('peek-device-copy-owner', 'signed-out')
+
+    resetDeviceCopyForTest(storage) // a new page, nobody signed in
+    warmDeviceCopy(RELAY, undefined)
+    await wait(0)
+    expect(storage.records.size).toBe(0)
+  })
+
+  it('opened signed out after a session ran out, never signed out: the copy stays for that person', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    keepRelayAnswer(RELAY, [filter], ME, [blob])
+    await wait(1_100)
+
+    resetDeviceCopyForTest(storage) // a new page, the session gone
+    warmDeviceCopy(RELAY, undefined)
+    await wait(0)
+    expect(storage.records.size).toBe(1)
   })
 })
 

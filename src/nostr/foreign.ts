@@ -50,7 +50,7 @@ import {
   toRenderTree,
   FILE_KINDS,
 } from '@estiva-app/protocol'
-import { SignRefused, SignerTokenExpired } from '@estiva-app/identity'
+import { SignRefused, SignerNoAnswer, SignerTokenExpired } from '@estiva-app/identity'
 import {
   ARCHIVED_FIELD,
   SUMMARY_FIELD,
@@ -1346,6 +1346,7 @@ const NOT_HOME = 'in no team yet, so it can go only to the team it was started i
 function ownFailureWords(error: unknown): string {
   if (error instanceof SignerTokenExpired) return 'your sign-in has ended. Sign in again.'
   if (error instanceof SignRefused) return 'Estiva ID would not sign it.'
+  if (error instanceof SignerNoAnswer) return 'Estiva ID did not answer. Try again.'
   return 'the relay could not be reached. Try again.'
 }
 
@@ -1744,14 +1745,16 @@ export async function placeForReferenceAsViewer(
       app draws it (THEJ-1); any other named type resolves to nothing, so its
       page says Peek cannot open it.
       why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
+
+      A link names any form the file has had and opens what it is now (§6.15,
+      ATO-4): a To-do's link, once it became an issue, opens the issue.
     */
     if (PEEK_DRAWS.includes(pointer.kind) && pointer.identifier) {
-      const [file] = await viewerQuery(relayUrl, token)([
-        { kinds: [pointer.kind], authors: [pointer.pubkey], '#d': [pointer.identifier], limit: 1 },
-      ])
-      const drawn = file && (file.kind !== KIND_NAMED_FILE || file.tags.some((t) => t[0] === 'k' && t[1] === HIGHLIGHT_TYPE))
+      const opened = await openFile(viewerQuery(relayUrl, token), { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: false })
+      const file = opened?.root
+      const drawn = file && PEEK_DRAWS.includes(file.kind) && (file.kind !== KIND_NAMED_FILE || file.tags.some((t) => t[0] === 'k' && t[1] === HIGHLIGHT_TYPE))
       const folder = drawn ? folderOf(file) : null
-      return folder ? { folder, file: pointerToAddress(pointer) } : null
+      return folder && opened ? { folder, file: opened.address } : null
     }
     // Another app's addressable object is not ours to open, however
     // well-formed its reference is.

@@ -122,8 +122,11 @@ const treeDrawn = (moment) =>
 const signedOutState = `(async () => {
   const keys = Object.keys(localStorage).filter((k) => k.startsWith('peek'))
   const dbs = (await indexedDB.databases()).map((d) => d.name)
-  const records = !dbs.includes('peek-device-copy') ? null : await new Promise((done) => {
-    const open = indexedDB.open('peek-device-copy')
+  // Platform 0.19 keeps the copy in 'peek-device-copy.2' (blocks), and a build before it in 'peek-device-copy': each one
+  // there is counted, so an old copy whose delete a tab on an older build holds up still shows. null: neither exists.
+  const there = ['peek-device-copy.2', 'peek-device-copy'].filter((name) => dbs.includes(name))
+  const countIn = (name) => new Promise((done) => {
+    const open = indexedDB.open(name)
     open.onerror = () => done('error')
     open.onsuccess = () => {
       const db = open.result
@@ -141,6 +144,7 @@ const signedOutState = `(async () => {
       }
     }
   })
+  const records = there.length ? Object.fromEntries(await Promise.all(there.map(async (name) => [name, await countIn(name)]))) : null
   return JSON.stringify({ session: localStorage.getItem('peek.estivaId.token') !== null, keys, dbs, records, signInScreen: /Continue with your passkey/.test(document.body.innerText) })
 })()`
 

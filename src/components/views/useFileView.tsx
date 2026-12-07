@@ -105,7 +105,10 @@ export function useFileView({
   const writable = file ?? listedTopic
   const canComment = !!writable?.naddr && (writable.actions ?? []).some((a) => a.id === 'comment')
   const container: ConversationContainer | null =
-    canComment && writable?.address && writable.folder ? { kind: 'file', address: writable.address, h: writable.folder } : null
+    canComment && writable?.address && writable.folder
+      ? // A converted file's conversation is on every form it had (§6.15, ATO-4): the To-do's comment is the issue's.
+        { kind: 'file', address: writable.address, h: writable.folder, ...(writable.forms ? { forms: writable.forms } : {}) }
+      : null
   const ownView = container !== null
   const title = (file ?? listed)?.slots.title?.value ?? titleHint ?? 'File'
 

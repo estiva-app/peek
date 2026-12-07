@@ -90,6 +90,7 @@ import {
 } from '@estiva-app/conversation'
 import type { QueryFn, Threads } from '@estiva-app/interop'
 import type { StoredToken } from '@/auth/estivaId'
+import { SignerNoAnswer } from '@estiva-app/identity'
 import type { UnsignedActionEvent } from '@estiva-app/interop'
 import { publishSigned, signViaEstivaId } from './bridge'
 import { aboutOf } from './channelStreams'
@@ -113,6 +114,11 @@ export type ConversationContainer =
       address: string
       /** The file's Folder — what every event written into this conversation carries as `h`. */
       h: string
+      /**
+       * Every form the file has had, `address` first, when it converted (§6.15, ATO-4; interop's `ForeignObject.forms`):
+       * a comment made on the To-do an issue was converted from is the issue's.
+       */
+      forms?: readonly string[]
     }
   | {
       kind: 'channel'
@@ -230,10 +236,10 @@ export const authorshipOf = (event: { tags: string[][] }): string[][] | undefine
   return tags.length ? tags : undefined
 }
 
-const withTags = (comment: FileComment, event: SignedEvent | undefined, address: string): ConversationEvent => ({
+const withTags = (comment: FileComment, event: SignedEvent | undefined, own: readonly string[]): ConversationEvent => ({
   ...comment,
   files: event ? attachmentsOf(event) : [],
-  references: event ? referencesOf(event, address) : [],
+  references: event ? referencesOf(event, own) : [],
   urgent: event ? urgentOf(event) : [],
   parts: event ? partsAndAnchorOf(event) : [],
   embeds: event ? embedsOf(event) : [],
@@ -291,11 +297,14 @@ export const relayAttachmentOf = (f: Imeta): RelayAttachment => ({
   imeta: f,
 })
 
-/** The addresses a comment names besides the file it is on — `a` and NIP-22's `A`. */
-function referencesOf(event: SignedEvent, address: string): string[] {
+/**
+ * The addresses a comment names besides the file it is on — `a` and NIP-22's `A`. `own` is every address the file
+ * has had (§6.15): a comment made while it was a To-do names the To-do, which is this file, not another.
+ */
+function referencesOf(event: SignedEvent, own: readonly string[]): string[] {
   const out = new Set<string>()
   for (const tag of event.tags) {
-    if ((tag[0] === 'a' || tag[0] === 'A') && tag[1] && tag[1] !== address) out.add(tag[1])
+    if ((tag[0] === 'a' || tag[0] === 'A') && tag[1] && !own.includes(tag[1])) out.add(tag[1])
   }
   return [...out]
 }
@@ -351,8 +360,9 @@ export function fileConversationAsViewer(
 
 /** {@link fileConversationAsViewer} over any query: the relay's, or the conversation store's (OPT-3). */
 async function fileConversationWith(container: FileContainer, rootIds: readonly string[], query: QueryFn): Promise<FileConversation> {
-  const { threads, gone } = await threadsWithGoneRoots(container.address, rootIds, query)
-  return folded([...threadsDrawn(container, rootIds, threads), ...gone.events], query, (event) => withTags(fileCommentOf(event), event, container.address), undefined, gone)
+  const own = container.forms ?? [container.address]
+  const { threads, gone } = await threadsWithGoneRoots(container.address, own, rootIds, query)
+  return folded([...threadsDrawn(container, rootIds, threads), ...gone.events], query, (event) => withTags(fileCommentOf(event), event, own), undefined, gone)
 }
 
 /**
@@ -370,7 +380,7 @@ export const FIRST_PAGE = 30
 export async function firstPageWith(container: FileContainer, rootIds: readonly string[], query: QueryFn): Promise<FileConversation> {
   const newest = rootIds.slice(-FIRST_PAGE)
   const drawn = threadsDrawn(container, newest, await threadEventsWith(container.address, newest, query))
-  const conversation = await folded(drawn, query, (event) => withTags(fileCommentOf(event), event, container.address))
+  const conversation = await folded(drawn, query, (event) => withTags(fileCommentOf(event), event, container.forms ?? [container.address]))
   const messages = rootIds.length + Object.values(conversation.replies).reduce((n, list) => n + list.length, 0)
   return { ...conversation, earlier: { messages } }
 }
@@ -389,7 +399,7 @@ function threadsDrawn(container: FileContainer, rootIds: readonly string[], thre
     // produced `rootIds` already kept only those (interop's `conversationsOf`);
     // a `kind:9` among them is one the owner declares, so both are allowed here
     // and this re-reads only the tags.
-    .filter((root) => isCommentOn(root, container.address, DECLARABLE_COMMENT_KINDS))
+    .filter((root) => isCommentOn(root, container.forms ?? container.address, DECLARABLE_COMMENT_KINDS))
   return [...roots, ...roots.flatMap((root) => threads.replies[root.id] ?? [])]
 }
 
@@ -404,7 +414,7 @@ export async function fileThreadsAsViewer(
   relayUrl: string,
   token: StoredToken,
 ): Promise<FileThreads> {
-  const { threads, gone } = await threadsWithGoneRoots(address, rootIds, viewerQuery(relayUrl, token))
+  const { threads, gone } = await threadsWithGoneRoots(address, [address], rootIds, viewerQuery(relayUrl, token))
   const replies: Record<string, FileComment[]> = {}
   for (const [rootId, list] of Object.entries(threads.replies)) replies[rootId] = list.map(fileCommentOf)
   // The gone comments, by the shared fold (§6.5): deleted by their author, or not returned.
@@ -422,21 +432,21 @@ export async function fileThreadsAsViewer(
 }
 
 /** interop's thread read, and beside it the replies whose comment is gone and what says whether it was deleted — both file panes' read. */
-async function threadsWithGoneRoots(address: string, rootIds: readonly string[], query: QueryFn): Promise<{ threads: Threads; gone: GoneRoots }> {
+async function threadsWithGoneRoots(address: string, forms: readonly string[], rootIds: readonly string[], query: QueryFn): Promise<{ threads: Threads; gone: GoneRoots }> {
   const [threads, onFile] = await Promise.all([
     threadEventsWith(address, rootIds, query),
     // Only for replies whose comment was deleted: a refusal here costs those, not the conversation.
-    commentsOnFile(address, query).catch(() => []),
+    commentsOnFile(forms, query).catch(() => []),
   ])
   // What the relay still holds and this read reached. Not `rootIds`: a re-read
   // right after a delete still asks about the deleted root, and its replies,
   // which `#e` still returns, would hang from a root that is not drawn.
   const known = new Set(Object.keys(threads.roots))
   for (const [rootId, list] of Object.entries(threads.replies)) if (known.has(rootId)) for (const e of list) known.add(e.id)
-  const nested = nestedRepliesOf(threads, onFile, address)
+  const nested = nestedRepliesOf(threads, onFile, forms)
   // Filed in their thread, so not taken for the replies of a gone comment below.
   for (const list of Object.values(nested)) for (const event of list) known.add(event.id)
-  const gone = await goneRootsOf(onFile, known, address, query).catch(() => NONE_GONE)
+  const gone = await goneRootsOf(onFile, known, forms, query).catch(() => NONE_GONE)
   const replies = { ...threads.replies }
   for (const [rootId, more] of Object.entries(nested)) replies[rootId] = [...(replies[rootId] ?? []), ...more].sort(byOrder)
   return { threads: { ...threads, replies }, gone }
@@ -451,12 +461,12 @@ async function threadsWithGoneRoots(address: string, rootIds: readonly string[],
  * so a root this conversation does not draw adds nothing, and only a reply whose thread's `A` is this file, as in
  * {@link goneRootsOf}.
  */
-function nestedRepliesOf(threads: Threads, onFile: readonly SignedEvent[], address: string): Record<string, SignedEvent[]> {
+function nestedRepliesOf(threads: Threads, onFile: readonly SignedEvent[], forms: readonly string[]): Record<string, SignedEvent[]> {
   // Each drawn event's thread: a root is its own, a direct reply is the root interop filed it under.
   const threadOf = new Map<string, string>(Object.keys(threads.roots).map((id) => [id, id]))
   for (const [rootId, list] of Object.entries(threads.replies)) if (threadOf.has(rootId)) for (const e of list) threadOf.set(e.id, rootId)
   const nested: Record<string, SignedEvent[]> = {}
-  let waiting = onFile.filter((event) => !threadOf.has(event.id) && anchorsOf(event).includes(address))
+  let waiting = onFile.filter((event) => !threadOf.has(event.id) && anchorsOf(event).some((a) => forms.includes(a)))
   // A child can come before its parent in the answer: file in rounds until one files nothing.
   for (let filed = true; filed && waiting.length > 0; ) {
     filed = false
@@ -491,8 +501,8 @@ const NONE_GONE: GoneRoots = { events: [], deletionsRead: true }
 const FILE_COMMENTS_LIMIT = 1_000
 
 /** Every `kind:1111` whose NIP-22 root is the file — roots and replies alike. */
-function commentsOnFile(address: string, query: QueryFn): Promise<SignedEvent[]> {
-  return query([{ kinds: [KIND.COMMENT], '#A': [address], limit: FILE_COMMENTS_LIMIT }])
+function commentsOnFile(forms: readonly string[], query: QueryFn): Promise<SignedEvent[]> {
+  return query([{ kinds: [KIND.COMMENT], '#A': [...forms], limit: FILE_COMMENTS_LIMIT }])
 }
 
 /**
@@ -514,9 +524,9 @@ function commentsOnFile(address: string, query: QueryFn): Promise<SignedEvent[]>
  * replies are left out. Only a reply whose thread's `A` is this file counts,
  * so a reply filed about another page adds no thread to this one.
  */
-async function goneRootsOf(onFile: readonly SignedEvent[], known: ReadonlySet<string>, address: string, query: QueryFn): Promise<GoneRoots> {
+async function goneRootsOf(onFile: readonly SignedEvent[], known: ReadonlySet<string>, forms: readonly string[], query: QueryFn): Promise<GoneRoots> {
   // A reply is never a comment (SPEC §6.4); what places it on this file is its thread's `A`.
-  const candidates = onFile.filter((event) => !known.has(event.id) && anchorsOf(event).includes(address))
+  const candidates = onFile.filter((event) => !known.has(event.id) && anchorsOf(event).some((a) => forms.includes(a)))
   const { replies, missingRoots } = groupThreads(candidates)
   const ids = missingRoots.filter((id) => !known.has(id))
   if (ids.length === 0) return NONE_GONE
@@ -607,7 +617,7 @@ async function channelConversationWith(h: string, query: QueryFn, general = fals
     createdAt: event.created_at,
     kind: event.kind,
     files: attachmentsOf(event),
-    references: referencesOf(event, ''),
+    references: referencesOf(event, []),
     urgent: urgentOf(event),
     parts: partsAndAnchorOf(event),
     embeds: embedsOf(event),
@@ -776,6 +786,9 @@ export async function publishConfirmed(
       signed ??= await signViaEstivaId(unsigned, token.accessToken, token.pubkey)
       result = await publishSigned(relayUrl, signed, token.accessToken, token.pubkey)
     } catch (error) {
+      // Estiva ID did not answer, and the signer has already asked it twice
+      // (EST-7): trying again here would hold "Sending…" for ~90 s instead of ~30.
+      if (error instanceof SignerNoAnswer) return refused({ ok: false, reason: 'Estiva ID did not answer. Try again.' }, fallback)
       threw = true
       result = { ok: false, reason: error instanceof Error ? error.message : String(error) }
     }

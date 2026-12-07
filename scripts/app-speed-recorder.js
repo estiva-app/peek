@@ -166,7 +166,8 @@
           if (sub && verb === 'CLOSED' && sub.done === null) sub.done = now(), (sub.closed = text.slice(0, 160))
         }
         const type = /^\["(\w+)"/.exec(text)?.[1]
-        if (type === 'CLOSED' || type === 'NOTICE' || (type === 'OK' && /^\["OK",[^,]+,false/.test(text))) {
+        // A refused comparison answers NEG-ERR, not CLOSED (SPD-7): counted as a refusal too.
+        if (type === 'CLOSED' || type === 'NOTICE' || type === 'NEG-ERR' || (type === 'OK' && /^\["OK",[^,]+,false/.test(text))) {
           sp.ws.push({ at: now(), dir: 'in', type, body: text.slice(0, 200) })
           if (refused(text)) sp.refusals.push({ at: now(), via: 'ws', body: text.slice(0, 200) })
           if (type !== 'OK' && failedAnswer(text)) sp.failed.push({ at: now(), via: 'ws', body: text.slice(0, 200) })
@@ -293,6 +294,9 @@
     const all = texts.length > 0 && texts.every((t) => key(t) in sp.marks)
     if (all && !('allTexts' in sp.marks)) sp.marks.allTexts = now()
     if (all && !ph && !('allNoPlaceholder' in sp.marks)) sp.marks.allNoPlaceholder = now()
+    // The whole screen: the page's texts and no placeholder anywhere, the sidebar's included (Miky, 2 Dec: a Ship screen
+    // has reopened when the page and the sidebar are both there). Leaf's sidebar keeps some for good: Ship legs only.
+    if (all && !('wholeScreen' in sp.marks) && !body.querySelector(PLACEHOLDER)) sp.marks.wholeScreen = now()
   }, 25)
 
   // When the page's own area last changed on screen, outside the sidebar (desk-reopen): a row, its text or its dot. The

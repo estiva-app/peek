@@ -40,7 +40,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { heldToken } from '@/auth/heldSession'
 import type { RelaySeam } from './stars'
-import { channelContext, fileContext, serializeReadStateBlob, threadContext, toContextSeconds, type SlotIdentity } from '@estiva-app/conversation'
+import { channelContext, fileReadMarkers, serializeReadStateBlob, threadContext, toContextSeconds, type SlotIdentity } from '@estiva-app/conversation'
 import { loadSlotIdentity, rotateSlotId } from './readState'
 import { MAX_PLAINTEXT_BYTES } from './appData'
 import { fetchOwnSlot, loadMergedReadState, publishReadState, resetSlotCacheForTests } from './readStateRelay'
@@ -330,11 +330,17 @@ export function recordContainerRead(channelUuid: string | null | undefined, atMs
  * issue's — and the channel's marker does not reach a file's stream in the
  * other direction (§11.3). Same shape as {@link recordThreadRead}: there is
  * simply no path from here to the container context.
+ *
+ * Written under `file:<d>` as well as the address (§11.6, ATO-4): the id is
+ * the same for every form the file has had, so an open of the issue a To-do
+ * became clears it in every app, whichever form each one reads.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-files-unread-state-is-keyed-file-and-its-id.md
  */
 export function recordFileRead(address: string | null | undefined, atMs: number): void {
-  const context = fileContext(address)
-  if (!context) return
-  ensureQueue().record(context, toContextSeconds(atMs))
+  const markers = address ? fileReadMarkers(address, toContextSeconds(atMs)) : {}
+  const contexts = Object.entries(markers)
+  if (!contexts.length) return
+  for (const [context, at] of contexts) ensureQueue().record(context, at)
   frontierChanged()
 }
 
