@@ -47,12 +47,12 @@ export function ChoiceField<V extends string>({ label, value, onChange, choices 
 
 /** Who can see a new team: Open by default. */
 export const TEAM_CHOICES: Choice<'open' | 'private'>[] = [
-  { value: 'open', label: 'Open', description: 'Everyone in the company reads it and can join.' },
-  { value: 'private', label: 'Private', description: 'Everyone sees the team, who is in it and what it shares. Only members read the rest.' },
+  { value: 'open', label: 'Open', description: 'Anyone can join.' },
+  { value: 'private', label: 'Private', description: 'Only members see inside.' },
 ]
 
 /** Who reads something new in a private team: the team only by default. */
 export const readsChoices = (team: string): Choice<'team' | 'company'>[] => [
-  { value: 'team', label: `${team} only`, description: `Only members of ${team} read it.` },
-  { value: 'company', label: 'Whole company reads', description: `Anyone in the company reads it and adds to it; only ${team} changes it.` },
+  { value: 'team', label: `${team} only`, description: 'Only members see it.' },
+  { value: 'company', label: 'Everyone', description: 'Anyone can see it and comment.' },
 ]

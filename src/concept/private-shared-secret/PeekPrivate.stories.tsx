@@ -490,7 +490,7 @@ const LINK_TO_INSIDE: Line[] = [
 ]
 
 /** Who reads a private team's topic, in the words every app uses (Private teams kickoff, 7 December). */
-const readsLabel = (front: boolean) => (front ? 'Whole company reads' : 'Leadership only')
+const readsLabel = (front: boolean) => (front ? 'Everyone' : 'Leadership only')
 
 /** Leadership's members, as anyone in the company sees them. */
 const LEADERSHIP_MEMBERS = [
@@ -530,8 +530,8 @@ function TeamsWithPrivate({ at }: { at: TeamsAt }) {
         <MembersDialog
           members={at === 'admin' ? LEADERSHIP_MEMBERS.map(({ caption: _, ...m }) => m) : LEADERSHIP_MEMBERS}
           {...(at === 'admin'
-            ? { candidates: [{ id: 'ana', label: 'Ana Duarte' }, { id: 'juan', label: 'Juan Foley' }], onAdd: () => true, note: 'Leadership has no owner. As a company admin, you can add one; you stay outside it.' }
-            : { note: 'Only a member adds someone to Leadership. Ask one of them.' })}
+            ? { candidates: [{ id: 'ana', label: 'Ana Duarte' }, { id: 'juan', label: 'Juan Foley' }], onAdd: () => true, note: 'No owner yet. As an admin, you can add one.' }
+            : { note: 'Ask a member to add you.' })}
           onClose={() => setMembersOpen(false)}
         />
       )}
@@ -545,7 +545,7 @@ function TeamsWithPrivate({ at }: { at: TeamsAt }) {
             <SectionHeader
               title="Leadership"
               icon={
-                <WithTooltip inline label="Private team: everyone sees the team and what it shares; only members see the rest">
+                <WithTooltip inline label="Private: only members see inside">
                   <IconLock size={14} stroke={1.5} aria-label="Private team" />
                 </WithTooltip>
               }
@@ -562,7 +562,7 @@ function TeamsWithPrivate({ at }: { at: TeamsAt }) {
               // From outside: who is in it, to know whom to ask; no Join, no Add (Journal, 7 December).
               <NavItem href="#" label="Members · 2" icon={<IconUsers size={16} stroke={1.5} />} onClick={() => setMembersOpen(true)} />
             )}
-            {at === 'nothing-shared' && <p className="px-3 py-1 text-caption text-text-muted">Leadership shares nothing with the company yet.</p>}
+            {at === 'nothing-shared' && <p className="px-3 py-1 text-caption text-text-muted">Nothing shared yet.</p>}
             {/* A secret team: only its members have it in their list, and it is never offered in a mention. */}
             {at === 'board' && (
               <>
@@ -581,7 +581,7 @@ function TeamsWithPrivate({ at }: { at: TeamsAt }) {
             {...(at === 'mention'
               ? {
                   people: [{ id: 'tom', name: 'Tom Reyes' }, { id: 'juan', name: 'Juan Foley' }],
-                  boxTop: <p className="px-3 pt-2 text-caption text-text-secondary">Juan Foley can't read this: Budget 2027 is Leadership only. They'll be told, and see "no access".</p>,
+                  boxTop: <p className="px-3 pt-2 text-caption text-text-secondary">Juan Foley isn't in Leadership and won't see this.</p>,
                 }
               : {})}
           />
@@ -601,12 +601,12 @@ function NewPrivateTopic({ onClose, fails = false }: { onClose: () => void; fail
       onClose={onClose}
       onCreate={async (title) => {
         if (fails) {
-          showToast({ label: `Couldn't start ${title || 'the topic'}: the server didn't answer. Try again.`, type: 'error' })
+          showToast({ label: `Couldn't start ${title || 'the topic'}. Try again.`, type: 'error' })
           return false
         }
         return true
       }}
-      conceptFields={() => <ChoiceField label="Who reads it" value={reads} onChange={setReads} choices={readsChoices('Leadership')} />}
+      conceptFields={() => <ChoiceField label="Who can see it" value={reads} onChange={setReads} choices={readsChoices('Leadership')} />}
     />
   )
 }
@@ -619,7 +619,7 @@ function NewPrivateTeam({ fails = false }: { fails?: boolean }) {
     <CreateFolderDialog
       onClose={noop}
       onCreate={async (name) => {
-        showToast(fails ? { label: `Couldn't create ${name}: the server didn't answer. Try again.`, type: 'error' } : { label: `Created ${name}` })
+        showToast(fails ? { label: `Couldn't create ${name}. Try again.`, type: 'error' } : { label: `Created ${name}` })
         return !fails
       }}
       conceptFields={<ChoiceField label="Who can see it" value={access} onChange={setAccess} choices={TEAM_CHOICES} />}
