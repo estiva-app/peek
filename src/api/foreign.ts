@@ -922,7 +922,9 @@ export function useForeignObjects() {
     }): Promise<ActResult & { created?: string; incomplete?: string; textNotSaved?: true }> => {
       const v = viewer()
       if (!v) return { ok: false, reason: 'Sign in to change another app’s object.' }
-      return applyActionAsViewer(args, v.relayUrl, v.token)
+      // It reads the file before it writes (a fresh read wins), and that read can wait out the per-minute limit: a
+      // move's new parent, a rename or an archive asks Leave site? until it settles, as moveFile does (53433afe).
+      return holdWhileChanging(applyActionAsViewer(args, v.relayUrl, v.token))
     },
     [viewer],
   )
