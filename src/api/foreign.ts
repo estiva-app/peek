@@ -63,6 +63,7 @@ import {
   type FileThreads,
 } from '@/nostr/foreign'
 import { relayFailureKind as relayFailureKindOf } from '@/nostr/relayRead'
+import { holdWhileChanging } from '@/nostr/writeWait'
 
 /** The launcher's four kinds: a relay that never answered says "could not reach" there, as it did before 5cd7579f. */
 function relayFailureKind(error: unknown) {
@@ -778,15 +779,22 @@ export function useForeignObjects() {
     async (file: MovableFile & { parentKind?: number }, from: readonly FolderRef[], to: FolderRef, keepSpace = false): Promise<MoveOutcome> => {
       const v = viewer()
       if (!v) return { ok: false as const, reason: 'Sign in to move a file.' }
-      // Every source, a Folder with no state too: it lists the file by containment, and the planner
-      // must see that to refuse the move rather than report one that never happened.
-      const sources = from.filter((folder) => folder.id !== to.id)
-      const read = await Promise.all(
-        sources.map((folder) => resolveFolderContentsAsViewer(folder.id, v.relayUrl, v.token, { includeArchived: true }).then((contents) => contents.files, () => null)),
+      // Its reads wait out the per-minute limit before the move is sent, so closing the tab meanwhile asks first (53433afe).
+      return holdWhileChanging(
+        (async (): Promise<MoveOutcome> => {
+          // Every source, a Folder with no state too: it lists the file by containment, and the planner
+          // must see that to refuse the move rather than report one that never happened.
+          const sources = from.filter((folder) => folder.id !== to.id)
+          const read = await Promise.all(
+            sources.map((folder) =>
+              resolveFolderContentsAsViewer(folder.id, v.relayUrl, v.token, { includeArchived: true }).then((contents) => contents.files, () => null),
+            ),
+          )
+          if (read.some((files) => files === null)) return { ok: false as const, reason: 'The team it is in could not be read, so nothing was moved. Try again.' }
+          const listings = new Map(sources.map((folder, i) => [folder.id, read[i]!] as const))
+          return moveFileAsViewer(file, listings, from, to, v.relayUrl, v.token, keepSpace)
+        })(),
       )
-      if (read.some((files) => files === null)) return { ok: false as const, reason: 'The team it is in could not be read, so nothing was moved. Try again.' }
-      const listings = new Map(sources.map((folder, i) => [folder.id, read[i]!] as const))
-      return moveFileAsViewer(file, listings, from, to, v.relayUrl, v.token, keepSpace)
     },
     [viewer],
   )
@@ -914,7 +922,9 @@ export function useForeignObjects() {
     }): Promise<ActResult & { created?: string; incomplete?: string; textNotSaved?: true }> => {
       const v = viewer()
       if (!v) return { ok: false, reason: 'Sign in to change another app’s object.' }
-      return applyActionAsViewer(args, v.relayUrl, v.token)
+      // It reads the file before it writes (a fresh read wins), and that read can wait out the per-minute limit: a
+      // move's new parent, a rename or an archive asks Leave site? until it settles, as moveFile does (53433afe).
+      return holdWhileChanging(applyActionAsViewer(args, v.relayUrl, v.token))
     },
     [viewer],
   )

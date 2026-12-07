@@ -73,6 +73,16 @@ export function holdUntilAnswered(answer: Promise<unknown>): void {
   holdIn(unanswered, answer)
 }
 
+/**
+ * A change of the person's that reads before it writes, such as a move (it reads each team it leaves): its reads wait
+ * out the limit before any write is sent, so the whole of it holds the person on the page until it settles.
+ */
+export function holdWhileChanging<T>(change: Promise<T>): Promise<T> {
+  holdIn(unanswered, change)
+  holdWhileWaiting(change)
+  return change
+}
+
 /** A write is waiting out the limit until `done` settles. */
 export function holdWhileWaiting(done: Promise<unknown>): void {
   holdIn(waiting, done)
