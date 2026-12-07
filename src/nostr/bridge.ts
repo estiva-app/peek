@@ -309,6 +309,9 @@ async function publishOnce(relayUrl: string, event: SignedEvent, token: string, 
 /** The wait before a resend when the relay's refusal names none (its shared limiter's 503 carries no number). */
 const WRITE_WAIT_STEP_MS = RATE_LIMIT_DEFAULT_MS
 
+/** Every write waiting out the limit, in the order each was refused: settles once all of them have ended. */
+let waits: Promise<void> = Promise.resolve()
+
 /**
  * A publish refused for the rate limit, sent again after the wait the relay names (else {@link WRITE_WAIT_STEP_MS}),
  * jittered, until it is taken, refused for another reason, or {@link RATE_LIMITED_WRITE_WAIT_MS} has passed — the
@@ -318,22 +321,27 @@ const WRITE_WAIT_STEP_MS = RATE_LIMIT_DEFAULT_MS
  * a copy that did land comes back `duplicate:`, which is saved. The last answer is returned as it came.
  */
 function waitedOut(relayUrl: string, event: SignedEvent, token: string, pubkey: string | undefined, refused: PublishResult): Promise<PublishResult> {
+  // Two writes on the way at once are both refused, and each wait has its own jitter: the later one is resent only
+  // once every earlier wait has ended, so a star and its removal, or a message and its edit, keep their order.
+  const earlier = waits
   const done = (async () => {
     let result = refused
     let waited = 0
     while (isRateLimitedRefusal(result)) {
       const room = RATE_LIMITED_WRITE_WAIT_MS - waited
       if (room <= 0) break
-      const named = rateLimitHintMs(result.reason ?? '') || WRITE_WAIT_STEP_MS
+      const named = rateLimitHintMs(result.reason ?? '') ?? WRITE_WAIT_STEP_MS
       // A resend before the time the relay named would be refused again, and spend a request of the person's.
       if (waited > 0 && named > room) break
       const wait = Math.min(named + Math.random() * 1_000, room)
       waited += wait
       await new Promise<void>((resolve) => setTimeout(resolve, wait))
+      await earlier
       result = await publishOnce(relayUrl, event, token, pubkey)
     }
     return result
   })()
+  waits = Promise.allSettled([earlier, done]).then(() => {})
   holdLane(done)
   holdWhileWaiting(done)
   return done

@@ -10,7 +10,9 @@ const heard = vi.hoisted(() => ({ codes: [] as string[] }))
 vi.mock('@/lib/failureReports', () => ({ heardRefusal: (code: string) => heard.codes.push(code) }))
 
 import { publishSigned, resetReadsOnTheWayForTests } from './bridge'
-import { quietly } from './writeWait'
+
+/** `quietly`, imported where it is used, so the rest of this file also loads (and fails) on the code before it. */
+const quietly = async <E extends object>(e: E): Promise<E> => (await import('./writeWait')).quietly(e)
 
 /*
   53433afe: the relay keeps one count of 300 a minute per person, reads and saves together, so a message sent after a
@@ -86,6 +88,16 @@ describe('a send refused for the per-minute limit (53433afe)', () => {
     expect(posted).toEqual(['message', 'message', 'its-edit'])
   })
 
+  it('two sends on the way together, both refused, are sent again in the order they were made', async () => {
+    // The relay counts down, so the later one is told a shorter wait: alone, it would go out first.
+    answers = [() => QUOTA(21), () => QUOTA(20)]
+    const star = publishSigned('https://relay', event('star'), 'token', ME)
+    const unstar = publishSigned('https://relay', event('unstar'), 'token', ME)
+    await vi.advanceTimersByTimeAsync(25_000)
+    await Promise.all([star, unstar])
+    expect(posted).toEqual(['star', 'unstar', 'star', 'unstar'])
+  })
+
   it('is taken back once the relay still refuses it after about 70 s, and only that last refusal is reported', async () => {
     answers = Array.from({ length: 10 }, () => () => QUOTA(30))
     const sent = publishSigned('https://relay', event('m1'), 'token', ME)
@@ -117,7 +129,7 @@ describe('leaving the page while a change waits out the limit (53433afe)', () =>
 
   it('does not hold the person for Peek’s own read-state write waiting alone', async () => {
     answers = [() => QUOTA(20)]
-    const sent = publishSigned('https://relay', quietly(event('read-state')), 'token', ME)
+    const sent = publishSigned('https://relay', await quietly(event('read-state')), 'token', ME)
     await vi.advanceTimersByTimeAsync(0)
     expect(leavingAsks()).toBe(false)
     await vi.advanceTimersByTimeAsync(20_000)
@@ -126,7 +138,7 @@ describe('leaving the page while a change waits out the limit (53433afe)', () =>
 
   it('asks while the person’s change is queued behind Peek’s own waiting write', async () => {
     answers = [() => QUOTA(20)]
-    const background = publishSigned('https://relay', quietly(event('read-state')), 'token', ME)
+    const background = publishSigned('https://relay', await quietly(event('read-state')), 'token', ME)
     await vi.advanceTimersByTimeAsync(0)
     const message = publishSigned('https://relay', event('m1'), 'token', ME)
     expect(leavingAsks()).toBe(true)

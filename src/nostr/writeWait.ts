@@ -11,8 +11,9 @@
  *
  * **Leaving while a change waits asks first.** A wait is long enough to close the tab in, and a change lost then is
  * lost with no word. So while a change of the person's is still on its way and a write waits, closing or reloading
- * the tab brings up the browser's own "Leave site?". Peek's own bookkeeping (read state, membership, open work, the
- * screener) waits the same way and never holds the person ({@link quietly}).
+ * the tab brings up the browser's own "Leave site?". Peek's own bookkeeping (read state, and open work, written as the
+ * person moves between conversations) waits the same way and never holds the person ({@link quietly}). A star, a
+ * join or leave, a screener answer and a hidden DM are the person's clicks, and do hold them.
  */
 
 /** Writes still waiting out the limit, the person's and Peek's own. */

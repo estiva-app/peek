@@ -751,6 +751,8 @@ const sleepFor = (ms: number) => new Promise<void>((done) => setTimeout(done, ms
 function retryWaitMs(result: PublishResult, threw: boolean, attempt: number): number | null {
   if (result.reason === RELAY_BUSY_MESSAGE || isRateLimitedRefusal(result)) return null
   const status = result.httpStatus
+  // A 429 in words the bridge does not read as the relay's quota (a gateway's page): one short backoff, as before.
+  if (status === 429) return PUBLISH_BACKOFF_MS
   if (threw || (status !== undefined && (status >= 500 || status === 408))) return PUBLISH_BACKOFF_MS * 2 ** (attempt - 1)
   return null
 }
