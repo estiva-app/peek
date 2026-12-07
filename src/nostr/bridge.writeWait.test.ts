@@ -14,7 +14,7 @@ import { publishSigned, resetReadsOnTheWayForTests } from './bridge'
 /** `quietly`, imported where it is used, so the rest of this file also loads (and fails) on the code before it. */
 const WRITE_WAIT = './writeWait'
 const quietly = async <E extends object>(e: E): Promise<E> =>
-  ((await import(/* @vite-ignore */ WRITE_WAIT)) as typeof import('./writeWait')).quietly(e)
+  ((await import(/* @vite-ignore */ WRITE_WAIT)) as { quietly: <T extends object>(event: T) => T }).quietly(e)
 
 /*
   53433afe: the relay keeps one count of 300 a minute per person, reads and saves together, so a message sent after a
