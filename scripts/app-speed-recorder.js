@@ -284,9 +284,11 @@
   const placeOf = (el) => {
     const headings = [...document.querySelectorAll('main h1, main h2, main h3, main h4, main [role=heading]')]
     const before = headings.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
-    const tag = el.outerHTML.slice(0, el.outerHTML.indexOf('>') + 1).slice(0, 90)
+    const attrs = [...el.attributes].map((a) => `${a.name}="${a.value}"`).join(' ')
+    const tag = `<${el.tagName.toLowerCase()}${attrs ? ` ${attrs}` : ''}>`.slice(0, 90)
     return `${before?.innerText.trim().split('\n')[0].slice(0, 40) ?? '(top)'} ${tag}`
   }
+  let lastWaiting = []
   setInterval(() => {
     const body = document.body
     if (!body) return
@@ -300,9 +302,14 @@
     if (ph && !wasPlaceholder) sp.placeholders.push([now(), 'on', ph])
     if (!ph && wasPlaceholder) sp.placeholders.push([now(), 'off'])
     wasPlaceholder = !!ph
-    // Which part of the page each one holds (8f26f67d): its region's label or heading, logged when the set changes.
-    const where = waiting.filter((el) => !waiting.some((other) => other !== el && other.contains(el))).map(placeOf).sort().join(' · ')
-    if (where !== (sp.placeholderWhere.at(-1)?.[1] ?? '')) sp.placeholderWhere.push([now(), where])
+    // Which part of the page each one holds (8f26f67d): the heading before it, logged when the set changes. Named only
+    // then, so a tick that changes nothing costs the run no more than it did before.
+    const outer = waiting.filter((el) => !waiting.some((other) => other !== el && other.contains(el)))
+    if (outer.length !== lastWaiting.length || outer.some((el, i) => el !== lastWaiting[i])) {
+      lastWaiting = outer
+      const where = outer.map(placeOf).sort().join(' · ')
+      if (where !== (sp.placeholderWhere.at(-1)?.[1] ?? '')) sp.placeholderWhere.push([now(), where])
+    }
     const all = texts.length > 0 && texts.every((t) => key(t) in sp.marks)
     if (all && !('allTexts' in sp.marks)) sp.marks.allTexts = now()
     if (all && !ph && !('allNoPlaceholder' in sp.marks)) sp.marks.allNoPlaceholder = now()
@@ -415,8 +422,9 @@
       ...(everyRead
         ? {
             otherHttp: sp.http.filter((h) => !relay(h)).map((h) => ({ host: h.host, path: h.path, method: h.method, at: h.at, ms: h.ms, status: h.status ?? h.error ?? 'pending' })),
-            socketOut: sp.ws.filter((w) => w.dir !== 'in').map((w) => ({ at: w.at, dir: w.dir, type: w.type ?? w.url })),
-            resources: performance.getEntriesByType('resource').map((r) => ({ name: r.name.replace(/\?.*$/, '').slice(0, 120), type: r.initiatorType, at: r.startTime, end: r.responseEnd })),
+            socketOut: sp.ws.filter((w) => w.dir !== 'in').map((w) => ({ at: w.at, dir: w.dir, type: w.type ?? w.url?.replace(/\?.*$/, '') })),
+            // The first 300: the load is what it is about, not a long run's polling.
+            resources: performance.getEntriesByType('resource').slice(0, 300).map((r) => ({ name: r.name.replace(/\?.*$/, '').slice(0, 120), type: r.initiatorType, at: r.startTime, end: r.responseEnd })),
             perfMarks: performance.getEntriesByType('mark').map((m) => ({ name: m.name, at: m.startTime })),
           }
         : {}),
