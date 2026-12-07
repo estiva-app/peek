@@ -54,11 +54,6 @@ export function CreateFolderDialog({
       onSubmit={() => onCreate(trimmed)}
       onClose={onClose}
     >
-      {rename === undefined && (
-        <p className="text-body-2 text-text-secondary">
-          A place for files and conversations. Everyone you add to it can read what is in it.
-        </p>
-      )}
       {/*
         "Folder name", the label the row above the list carried — `Field`
         wires `aria-labelledby`, which wins over an `aria-label`, so the
