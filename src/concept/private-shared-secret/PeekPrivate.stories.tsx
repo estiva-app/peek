@@ -13,7 +13,7 @@ import { RailListColumn } from '@/layouts/RailListColumn'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { DebugProvider } from '@/lib/debug'
 import { PeekDataProvider } from '@/api'
-import { ActivityLine, MenuSection } from '@estiva-app/ui'
+import { ActivityLine, MenuSection, WithTooltip } from '@estiva-app/ui'
 import { IconArrowBackUp } from '@tabler/icons-react'
 import { Chip, CommandPalette, CommandPaletteSearch, LinkCard, PinnedComment, ToastProvider, useToast } from '@estiva-app/ui'
 import { createPortal } from 'react-dom'
@@ -485,7 +485,16 @@ function TeamsWithPrivate({ at }: { at: TeamsAt }) {
         <RailListColumn title="Teams" rememberAs="folders">
           <SectionHeader title="Product" hover="none" />
           <NavItem href="#" label="Launch" icon={hash} active={at === 'link-mia'} />
-          <SectionHeader title="HR" icon={<IconLock size={14} stroke={1.5} />} hover="none" />
+          {/* The lock says what it means, in the same words in every app (Katerina asked, 7 December). */}
+          <SectionHeader
+            title="HR"
+            icon={
+              <WithTooltip inline label="Private team: everyone sees the team and its front; only members see the rest">
+                <IconLock size={14} stroke={1.5} aria-label="Private team" />
+              </WithTooltip>
+            }
+            hover="none"
+          />
           <NavItem href="#" label="Ask HR" icon={hash} active={at === 'hr-outside'} />
           {member ? (
             <>
