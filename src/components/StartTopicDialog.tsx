@@ -117,7 +117,9 @@ export function StartTopicDialog({
             <p className="text-body-2 text-text-secondary">
               {parent
                 ? `A conversation about one part of ${parentTitle}. Everyone in ${where} can read it, and ${parent.appName ?? 'its app'} shows it there as related.`
-                : `A conversation in ${where}. Everyone in the team can read it.`}
+                : conceptFields
+                  ? `A conversation in ${where}.`
+                  : `A conversation in ${where}. Everyone in the team can read it.`}
             </p>
           )}
           <Field label="Title">
