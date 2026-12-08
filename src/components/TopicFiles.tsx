@@ -1,6 +1,6 @@
-import { useEffect, useReducer, useState, type DragEvent } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { IconArchive, IconPlus } from '@tabler/icons-react'
-import { CollapsibleSection, CommandPalette, CommandPaletteSearch, CornerMenu, EmptyState, KindIcon, SectionHeader, isApplePlatform, thingKindOf, type CommandPaletteRow } from '@estiva-app/ui'
+import { CollapsibleSection, CommandPalette, CommandPaletteSearch, CornerMenu, EmptyState, KindIcon, SectionHeader, SortableRows, isApplePlatform, thingKindOf, type CommandPaletteRow } from '@estiva-app/ui'
 import type { FileLook } from '@estiva-app/interop'
 import { fileChoices, spaceTeamOf, subscribeReferences, useTeams, type TopicFile, type useTopicFiles } from '@/api'
 import { MessageCard } from '@/components/ui/MessageLinks'
@@ -54,9 +54,6 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
   useReportFailure(typeof state === 'object' && 'failed' in state ? 'not-loaded' : undefined)
   const { showToast } = useToast()
   const [picking, setPicking] = useState(false)
-  // The file being dragged, and where it would land: before the live file at that index (the length: after the last).
-  const [dragging, setDragging] = useState<string | null>(null)
-  const [dropAt, setDropAt] = useState<number | null>(null)
   const files = typeof state === 'object' && 'files' in state ? state.files : []
   const live = files.filter((file) => !file.archived)
   const archived = files.filter((file) => file.archived)
@@ -82,33 +79,8 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
     showToast({ label: `Removed “${nameOf(gone)}”`, type: 'success', actionLabel: 'Undo', onAction: () => void putBack(gone.listed, after).then(told) })
   }
 
-  const from = dragging ? live.findIndex((f) => f.file === dragging) : -1
-  // Where it is now: no line there, and a drop there moves nothing.
-  const lands = (to: number | null): to is number => from >= 0 && to !== null && to !== from && to !== from + 1
-  const drop = () => {
-    const to = dropAt
-    setDragging(null)
-    setDropAt(null)
-    if (lands(to)) void move(live[from].file, to === 0 ? null : live[to - 1].file).then(told)
-  }
-  /*
-    The whole list takes the drag, its gaps too, since the line is drawn in a gap: over a file, the half it is over
-    says above or below it; between files or below them, the first file whose middle is lower.
-  */
-  const over = (event: DragEvent<HTMLDivElement>) => {
-    if (!dragging) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'move'
-    const middle = (row: Element) => {
-      const box = row.getBoundingClientRect()
-      return box.top + box.height / 2
-    }
-    const row = (event.target as Element).closest?.('[data-drop-index]')
-    const rows = [...event.currentTarget.querySelectorAll('[data-drop-index]')]
-    const below = rows.find((one) => event.clientY < middle(one))
-    const at = row && rows.includes(row) ? (event.clientY < middle(row) ? 0 : 1) + Number(row.getAttribute('data-drop-index')) : below ? Number(below.getAttribute('data-drop-index')) : live.length
-    setDropAt(at)
-  }
+  // The files that draw: one whose address names nothing is left out of the list, and out of the order's neighbours.
+  const shown = live.filter((entry) => referenceOfValue(entry.address))
 
   return (
     <div className="flex flex-col" data-topic-files={topic}>
@@ -119,53 +91,32 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
         showActions="always"
         className="mx-2 mt-4"
       />
-      <div
-        className="flex flex-col gap-3 px-4 pt-2"
-        onDragOver={over}
-        onDrop={(event) => {
-          if (!dragging) return
-          event.preventDefault()
-          drop()
-        }}
-      >
+      <div className="flex flex-col gap-3 px-4 pt-2">
         {state === 'loading' ? null : 'failed' in state ? (
           <EmptyState scope="section" message="Couldn’t load the files. Reload to try again." />
         ) : files.length === 0 ? (
           <EmptyState scope="section" message={`None yet. ${initiative ? 'An initiative' : 'A topic'} can be only a conversation.`} />
         ) : (
           <>
-            {live.map((entry, index) => {
-              const { file, address } = entry
-              const uri = referenceOfValue(address)
-              if (!uri) return null
-              const look = lookOf(entry)
-              const arrangeable = changes && !busy.has(file)
-              /*
-                The whole file is dragged, no grip, so the files keep their alignment; its "…" floats over its corner
-                (Miky, 6 Nov). A drop line in the gap says where it lands, in the accent the editor's drop line uses.
-              */
-              return (
-                <div
-                  key={file}
-                  data-topic-file={address}
-                  className={cn('relative', (busy.has(file) || dragging === file) && 'opacity-50')}
-                  draggable={arrangeable}
-                  onDragStart={(event) => {
-                    // A link inside a file that cannot be moved still drags as a link, and moves nothing here.
-                    if (!arrangeable) return
-                    event.dataTransfer.effectAllowed = 'move'
-                    // Its own type: dropped into a message box or another app, it is no text.
-                    event.dataTransfer.setData('application/x-estiva-topic-file', address)
-                    event.dataTransfer.setDragImage(event.currentTarget, 16, 16)
-                    setDragging(file)
-                  }}
-                  data-drop-index={index}
-                  onDragEnd={() => {
-                    setDragging(null)
-                    setDropAt(null)
-                  }}
-                >
-                  {lands(dropAt) && dropAt === index && <DropLine at="top" />}
+            {/*
+              The whole file is dragged, no grip, so the files keep their alignment; its "…" floats over its corner
+              (Miky, 6 Nov). The kit's SortableRows draws the line in the 12px gap and takes only these files (ISSU-8).
+              A file being saved does not drag; a link inside it still drags as a link.
+            */}
+            <SortableRows
+              gap={12}
+              items={shown}
+              keyOf={(entry) => entry.file}
+              enabled={changes}
+              canDrag={(entry) => !busy.has(entry.file)}
+              onMove={(file, { after }) => void move(file, after).then(told)}
+              renderRow={(entry) => {
+                const { file, address } = entry
+                const uri = referenceOfValue(address)!
+                const look = lookOf(entry)
+                const arrangeable = changes && !busy.has(file)
+                return (
+                  <div data-topic-file={address} className={cn(busy.has(file) && 'opacity-50')}>
                   <CornerMenu
                     menu={
                       arrangeable
@@ -175,10 +126,10 @@ export function TopicFiles({ topic, files: read, title, readOnly, mayChange = tr
                   >
                     <MessageCard uri={uri} compact={look === 'row'} readOnly={readOnly} />
                   </CornerMenu>
-                  {lands(dropAt) && dropAt === live.length && index === live.length - 1 && <DropLine at="bottom" />}
-                </div>
-              )
-            })}
+                  </div>
+                )
+              }}
+            />
             {archived.length > 0 && (
               // The kit's folding row, closed: out of the way, one press from here (Miky, 6 Nov). Read-only inside, as an archived file is everywhere.
               <CollapsibleSection
@@ -232,10 +183,6 @@ export function lookOf(file: TopicFile): FileLook {
   return chain.find((widget): widget is FileLook => widget === 'row' || widget === 'card') ?? 'card'
 }
 
-/** Where a dragged file lands: a line in the 12px gap above or below the file, centred in it. */
-function DropLine({ at }: { at: 'top' | 'bottom' }) {
-  return <div aria-hidden className={cn('pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-accent-primary', at === 'top' ? '-top-2' : '-bottom-2')} />
-}
 
 /** How long "Searching files…" waits for an answer that may already be held, ms. */
 const SEARCH_SETTLE_MS = 3000
