@@ -296,7 +296,11 @@ const LIVED_IN_NEXT = LIVED_IN
   ? [...Array.from({ length: Math.ceil(LIVED_IN / 20) }, (_, i) => ['--eval', LIVED_IN_STEP(i * 20, Math.min(20, LIVED_IN - i * 20))]).flat(),
       '--wait', '5000', '--eval', COPY_COUNT]
   : []
+// The walk opens each page past Ship's read dwell (1.5 s), and as Miky that would mark his projects and issues read
+// for good (read state only moves forward): with --lived-in every read-state write (kind 30078) is refused at the
+// relay (probe.mjs --refuse-kind), so nothing the run opens turns read.
 const shipReopen = (leg, path) => [
+  ...(LIVED_IN ? ['--refuse-kind', '30078'] : []),
   '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, ...LIVED_IN_NEXT, '--wait', '5000',
   ...(WITH_PEEK ? ['--also', PEEK_DESK, ...settle(60000), ...wholeAll, ...(PEEK_RELOADED ? ['--tab', PEEK_DESK] : []), ...SQUEEZE_NEXT, '--switch', '-'] : []),
   ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...(LIVED_IN ? ['--eval', COPY_COUNT] : []), ...report(`${leg}-reopen`),
