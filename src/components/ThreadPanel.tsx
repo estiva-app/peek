@@ -120,6 +120,8 @@ interface ThreadPanelProps {
   conversation: ConversationData
   /** The file whose conversation this is: a reply or an edit linking it adds no card (§13.6.2). */
   writtenOn?: string
+  /** Only this team's members read the thread: its reply box warns of a mention of anyone else (PRI-6). */
+  inside?: { name: string; members: ReadonlySet<string> }
   /** Merged replies (body/highlight/reactions already applied by the seam). */
   replies: ThreadReply[]
   isResolved?: boolean
@@ -193,6 +195,7 @@ interface ThreadPanelProps {
 export function ThreadPanel({
   conversation,
   writtenOn,
+  inside,
   replies,
   isResolved = false,
   resolvedByReplyId,
@@ -290,7 +293,7 @@ export function ThreadPanel({
       notice={readOnlyNotice ?? (readOnlyProp ? undefined : composerNotice)}
       box={
         readOnly ? undefined : (
-          <ConversationBox kind="reply" onSend={onSendReply} here={writtenOn} contextLabel={`Reply to ${conversation.authorName}`} draftKey={draftKeys.thread(conversation.id)} />
+          <ConversationBox kind="reply" onSend={onSendReply} here={writtenOn} inside={inside} contextLabel={`Reply to ${conversation.authorName}`} draftKey={draftKeys.thread(conversation.id)} />
         )
       }
     >

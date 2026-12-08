@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
-import { EmptyState, FormDialog } from '@estiva-app/ui'
+import { EmptyState, FormDialog, RadioGroup } from '@estiva-app/ui'
 import { Field } from './ui/Field'
 import { Select } from './ui/Select'
 import { TextInput } from './ui/TextInput'
@@ -48,9 +48,15 @@ export function StartTopicDialog({
   initialTitle = '',
   initialSummary = '',
   noun = 'topic',
+  team,
+  initialReads = 'team',
   onCreate,
   onClose,
 }: {
+  /** Who can see it, chosen first: a topic started again after a refusal keeps the choice it was started with. */
+  initialReads?: 'team' | 'everyone'
+  /** The team it goes in, when the caller already knows it: a private one asks who can see the topic. Ignored if `folders` is passed. */
+  team?: FolderSummary
   /** What it starts, by its word: a team's topic, or an initiative (today's topic in the new word, Katerina, 16 November). The data is the same. */
   noun?: 'topic' | 'initiative'
   /** The Folder it goes in, when the caller already knows — ignored if `folders` is passed. */
@@ -71,8 +77,10 @@ export function StartTopicDialog({
   /**
    * `folder` is the chosen Folder's id, and is absent unless `folders` was
    * passed. `summary` is on one line and trimmed; blank is `''`, no summary.
+   * `front` is the private team's front when the person chose Everyone: the
+   * topic is stored and listed there, so the whole company reads it.
    */
-  onCreate: (title: string, folder: string | undefined, summary: string) => Promise<boolean>
+  onCreate: (title: string, folder: string | undefined, summary: string, front?: string) => Promise<boolean>
   onClose: () => void
 }) {
   const [title, setTitle] = useState(initialTitle)
@@ -91,6 +99,17 @@ export function StartTopicDialog({
   const chosen = folders?.find((f) => f.id === folder)
   const where = choosing ? (chosen?.name ?? chosen?.id ?? 'the team') : (folderName ?? 'this team')
   const ready = !!trimmed && (!choosing || !!folder)
+  /*
+    In a private team the maker says who can see it: the team only, already chosen, or Everyone, stored on the team's
+    front (PRI-6, the prototype Miky approved on 7 December). It stays where it was made (SPEC §3.3, other-room). A
+    topic under a file goes where its file is, so it is not asked.
+
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
+  */
+  const privateTeam = parent ? undefined : choosing ? chosen : team
+  const front = privateTeam?.private ? privateTeam.front : undefined
+  const teamWord = privateTeam?.name ?? where
+  const [reads, setReads] = useState<'team' | 'everyone'>(initialReads)
 
   return (
     // The kit's FormDialog (C10): Enter in the title and the footer's Start send it the same way, and it closes once that went through.
@@ -99,7 +118,7 @@ export function StartTopicDialog({
       submitLabel="Start"
       busyLabel="Starting…"
       ready={ready}
-      onSubmit={() => onCreate(trimmed, choosing ? folder : undefined, summaryText(summary))}
+      onSubmit={() => onCreate(trimmed, choosing ? folder : undefined, summaryText(summary), front && reads === 'everyone' ? front : undefined)}
       onClose={onClose}
     >
       {choosing && folders.length === 0 ? (
@@ -110,7 +129,8 @@ export function StartTopicDialog({
             A topic is a conversation in its team, and says so. An initiative says nothing here (Katerina, 17 November:
             "it's more for topics dialog. We need to remove that text altogether").
           */}
-          {(parent || noun === 'topic') && (
+          {/* A private team's says nothing here either: the choice below says who reads it (Journal Decision, 7 December: no explaining lines). */}
+          {(parent || noun === 'topic') && !front && (
             <p className="text-body-2 text-text-secondary">
               {parent
                 ? `A conversation about one part of ${parentTitle}. Everyone in ${where} can read it, and ${parent.appName ?? 'its app'} shows it there as related.`
@@ -125,7 +145,7 @@ export function StartTopicDialog({
               autoFocus
             />
           </Field>
-          <SummaryField value={summary} onChange={setSummary} />
+          <SummaryField value={summary} onChange={setSummary} helper={!front} />
           {choosing && (
             <Field label="Team">
               <Select
@@ -136,6 +156,18 @@ export function StartTopicDialog({
                   label: candidate.name ?? candidate.id,
                 }))}
                 ariaLabel="Team"
+              />
+            </Field>
+          )}
+          {front && (
+            <Field label="Who can see it">
+              <RadioGroup
+                value={reads}
+                onChange={setReads}
+                options={[
+                  { value: 'team', label: `${teamWord} only`, description: 'Only members see it.' },
+                  { value: 'everyone', label: 'Everyone', description: 'Anyone can see it and comment.' },
+                ]}
               />
             </Field>
           )}

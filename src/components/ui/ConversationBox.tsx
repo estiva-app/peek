@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Editor, JSONContent } from '@tiptap/react'
 import { MAX_LINKS_ASKED, type ForeignObject } from '@estiva-app/interop'
 import {
@@ -215,6 +215,10 @@ export interface ConversationBoxProps {
   drafts?: DraftStore
   /** What the box writes to: its accessible name, and the command launcher's context chip. */
   contextLabel?: string
+  /** Who reads what is written here, in a private team: "Everyone" or "<team> only" (PRI-6). */
+  reads?: string
+  /** Only this team's members read what is written here: a mention of anyone else is warned of, and still sent. */
+  inside?: { name: string; members: ReadonlySet<string> }
   /** The file whose conversation this box writes in: linking it adds no card here (§13.6.2). */
   here?: string
   /** Why nothing can be written here: the line in the box's place. */
@@ -261,8 +265,9 @@ function useUpload(): ((file: File) => Promise<UploadAnswer>) | undefined {
 }
 
 /** Where a message or a reply is written in Peek: the kit's CommentBox, with Peek's drafts, its `[` and `@` lists and its Resolve row. */
-export function ConversationBox({ kind = 'conversation', onSend, draftKey, drafts = DEFAULT_DRAFTS, contextLabel, here, closed, resolvedObjects, className }: ConversationBoxProps) {
+export function ConversationBox({ kind = 'conversation', onSend, draftKey, drafts = DEFAULT_DRAFTS, contextLabel, reads, inside, here, closed, resolvedObjects, className }: ConversationBoxProps) {
   const { people, labels } = usePeople()
+  const outside = useMentionedOutside(inside)
   const draft = useMemo(() => (draftKey ? composerDraft(drafts, draftKey, labels) : undefined), [draftKey, drafts, labels])
   const under = useMemo(() => boxUnder(here), [here])
   const upload = useUpload()
@@ -294,6 +299,7 @@ export function ConversationBox({ kind = 'conversation', onSend, draftKey, draft
   const latestLabel = useRef(contextLabel)
   latestLabel.current = contextLabel
   const onEditor = (editor: Editor | null) => {
+    outside.watch(editor)
     const was = registered.current
     if (was) {
       was.editor.off('focus', was.onFocus)
@@ -319,7 +325,11 @@ export function ConversationBox({ kind = 'conversation', onSend, draftKey, draft
       <CommentBox
         key={draftKey}
         label={contextLabel ?? (kind === 'reply' ? 'Reply' : 'Message')}
-        placeholder={<Placeholder kind={kind} />}
+        // In a private team the box says who will read it (PRI-6): "Message Budget 2027 · Leadership only".
+        placeholder={reads && kind !== 'reply' ? <span>{`Message ${contextLabel ?? 'this topic'} · ${reads}`}</span> : <Placeholder kind={kind} />}
+        {...(outside.names.length && inside
+          ? { top: <p className="px-3 pt-2 text-caption text-text-secondary">{outsideLine(outside.names, inside.name)}</p> }
+          : {})}
         people={people}
         references={referenceSections}
         referencesChanged={subscribeReferences}
@@ -486,6 +496,51 @@ const SENDS_NOTHING = async (): Promise<SendAnswer> => ({ accepted: false, reaso
 /** The box's place where nothing can be written (an archived file): the line saying why, as the box draws it in every app. */
 export function ClosedBox({ reason }: { reason: string }) {
   return <CommentBox label="Message" placeholder={null} people={NO_PEOPLE} send={SENDS_NOTHING} closed={{ reason }} />
+}
+
+/**
+ * The people mentioned in the box who are not in `inside`'s team, by name, as the box is typed in (PRI-6; the
+ * Accepted Journal Decision "@ offers anyone, the box warns"). Nothing is refused: the message still sends.
+ */
+function useMentionedOutside(inside: { members: ReadonlySet<string> } | undefined) {
+  const [names, setNames] = useState<readonly string[]>([])
+  const off = useRef<(() => void) | null>(null)
+  const reread = useRef<(() => void) | null>(null)
+  const members = useRef(inside?.members)
+  members.current = inside?.members
+  // The team's members can arrive after a mention was typed: read the box again then, not on the next keystroke.
+  useEffect(() => reread.current?.(), [inside?.members])
+  const watch = useCallback((editor: Editor | null) => {
+    off.current?.()
+    off.current = null
+    reread.current = null
+    if (!editor) return
+    const read = () => {
+      const team = members.current
+      if (!team) return setNames((was) => (was.length ? [] : was))
+      const found: string[] = []
+      editor.state.doc.descendants((node) => {
+        if (node.type.name !== 'mention' && node.type.name !== 'urgentMention') return
+        const pubkey = node.attrs.pubkey as string | null | undefined
+        const label = String(node.attrs.label ?? '')
+        if (pubkey && !team.has(pubkey) && !found.includes(label)) found.push(label)
+      })
+      setNames((was) => (was.join('\n') === found.join('\n') ? was : found))
+    }
+    read()
+    reread.current = read
+    editor.on('update', read)
+    off.current = () => editor.off('update', read)
+  }, [])
+  useEffect(() => () => off.current?.(), [])
+  return { names, watch }
+}
+
+/** "Juan Foley isn't in Leadership and won't see this." — or, for several, "Juan Foley and Ana Duarte aren't in…". */
+export function outsideLine(names: readonly string[], team: string): string {
+  if (names.length === 1) return `${names[0]} isn't in ${team} and won't see this.`
+  const list = `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return `${list} aren't in ${team} and won't see this.`
 }
 
 /** What the empty box says. */
