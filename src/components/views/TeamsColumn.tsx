@@ -42,10 +42,11 @@ const ICON = { size: 16, stroke: 1.5 } as const
 /*
   The team icon on every open team (Katerina, 16 November), and a lock on a private one that says what it means, in the
   same words in every app (Katerina asked, 7 December): on the team only, never its topics, whether you are in it or not.
+  The same icon heads the team's page.
 
   why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
 */
-function teamIcon(team: Team) {
+export function TeamIcon({ team }: { team: Team }) {
   return team.private ? (
     <WithTooltip inline label="Private: only members see inside">
       <IconLock {...ICON} aria-label="Private team" />
@@ -468,7 +469,7 @@ export function TeamsColumnView({
         key={team.id}
         href={`/app/teams/${team.id}`}
         label={team.name}
-        icon={teamIcon(team)}
+        icon={<TeamIcon team={team} />}
         active={teamPageOpen(team)}
         defaultOpen
         {...(inside ? { openFor: inside } : {})}
@@ -560,7 +561,7 @@ export function TeamsColumnView({
         >
           {othersShown.map((team) => (
             // A private team you are not in, as most are: its lock, and its Members under it (PRI-4).
-            <NavItem key={team.id} href={`/app/teams/${team.id}`} label={team.name} icon={teamIcon(team)} active={openTeam === team.id && !chatOpen}>
+            <NavItem key={team.id} href={`/app/teams/${team.id}`} label={team.name} icon={<TeamIcon team={team} />} active={openTeam === team.id && !chatOpen}>
               {team.private && !team.isMember && !unreadOnly && membersRow(team)}
             </NavItem>
           ))}
