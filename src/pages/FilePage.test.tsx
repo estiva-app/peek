@@ -740,9 +740,10 @@ describe('FilePage opens a topic in a Folder at its short form', () => {
     await waitFor(() => expect(screen.getByTestId('url').textContent).toBe(ISSUE_LINK))
   })
 
-  it('says so for a d no bare file carries, rather than drawing an empty conversation', async () => {
+  it('a topic link the relay answers nothing for (inside a private team, or gone) is no access, not a failed read (PRI-6)', async () => {
     mount('/topic/nothing-here-00000000-0000-4000-8000-000000000000')
-    expect(await screen.findByText('This conversation could not be read.')).toBeInTheDocument()
+    expect(await screen.findByText("You can't open this topic.")).toBeInTheDocument()
+    expect(screen.queryByText('This conversation could not be read.')).toBeNull()
     expect(screen.queryByText('That link does not point at anything Peek can open.')).toBeNull()
   })
 

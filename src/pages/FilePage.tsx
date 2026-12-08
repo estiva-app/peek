@@ -130,6 +130,7 @@ export function FilePage({ address: drawnAt }: { address?: string } = {}) {
       shortForm === 'unresolved' || (typeof shortForm === 'object' && 'failed' in shortForm) ? shortForm : undefined,
     openThreadId,
     onOpenThread: setOpenThread,
+    topicLink: word === 'topic' && !address,
   })
   const { conversation, file, previous, rootIds } = view
   // The file's own title, not the one the sidebar keeps showing while the next file resolves.
