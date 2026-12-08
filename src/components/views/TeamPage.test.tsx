@@ -228,6 +228,21 @@ describe('a team’s page header (TP-02, TP-04)', () => {
     expect(api.addToTeam).not.toHaveBeenCalledWith('eng', ME, expect.anything())
   })
 
+  it('a workspace admin outside a team with no owner adds one owner at a time, since the relay takes only the first (PRI-4)', async () => {
+    mount(team({ isMember: false, private: true, admins: [ME] }))
+    await userEvent.click(within(await openMembers()).getByText('Add members'))
+    // Found once: with someone chosen, the box no longer shows its placeholder.
+    const search = within(screen.getByRole('dialog')).getByPlaceholderText('Search people...')
+    for (const name of ['Zoe', 'Yves']) {
+      await userEvent.clear(search)
+      await userEvent.type(search, name)
+      await userEvent.click(screen.getAllByRole('option').find((option) => option.textContent?.endsWith(name))!)
+    }
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Invite' }))
+    expect(api.addToTeam).not.toHaveBeenCalled()
+    expect(toasts.shown.at(-1)?.label).toBe('Add one person as its owner. They can add the rest.')
+  })
+
   it('a member of a team is not offered the admin’s Add an owner, and adds plainly (PRI-4)', async () => {
     mount(team({ admins: [ME] }))
     expect(within(await openMembers()).queryByText('No owner yet. As an admin, you can add one.')).toBeNull()

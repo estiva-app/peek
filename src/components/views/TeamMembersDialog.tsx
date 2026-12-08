@@ -48,6 +48,11 @@ export function TeamMembersDialog({
   const canAdd = !team.archived && candidates.length > 0 && (team.isMember || stewardOutside)
 
   const add = async (chosen: MembersDialogCandidate[]) => {
+    // Looking after it, an admin gives the team one owner; once it has one, the owner adds the rest.
+    if (stewardOutside && chosen.length > 1) {
+      showToast({ label: 'Add one person as its owner. They can add the rest.', type: 'error', failure: 'not-added' })
+      return false
+    }
     for (const person of chosen) {
       const result = stewardOutside ? await addToTeam(team.id, person.id, 'owner') : await addToTeam(team.id, person.id)
       if (!result.ok) {
@@ -64,7 +69,12 @@ export function TeamMembersDialog({
 
   return (
     <MembersDialog
-      members={team.members.map((member) => ({ id: member.pubkey, ...faceOf(member.pubkey) }))}
+      // Its owners say so: someone outside asks one of them (PRI-4's story "its members").
+      members={team.members.map((member) => ({
+        id: member.pubkey,
+        ...faceOf(member.pubkey),
+        ...(team.admins.includes(member.pubkey) ? { caption: 'Owner' } : {}),
+      }))}
       count={team.members.length}
       {...(self ? { self } : {})}
       {...(canAdd ? { candidates, onAdd: add } : {})}

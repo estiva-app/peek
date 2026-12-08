@@ -177,28 +177,34 @@ function routeWordsWithin(ms: number): Promise<void> {
  * The slug is decorative: a caller without the title writes the bare uuid and
  * `FilePage` canonicalises once it knows what the file is called.
  */
-export function filePath(address: string, title?: string, options: { inside?: boolean } = {}): string | null {
-  return filePathOf(address, routeWords, title, options)
+export function filePath(address: string, title?: string, options: { inside?: boolean; team?: string } = {}): string | null {
+  return filePathOf(address, routeWords, title, { inside: options.inside ?? isInsidePrivateTeam(options.team) })
 }
 
 /*
   The private teams this tab has read (PRI-4): a link to anything stored inside one carries no title, so a link pasted
   where others read it says nothing of what is inside (SPEC §7.7, interop's `inside`). Fed by `useTeams` as it reads
-  them, so the pure link builders here can ask without a read of their own; one not read yet is not private to them,
-  and `FilePage` asks again once the teams are in.
+  them, so the pure link builders here can ask without a read of their own. Until the first read, any team may be
+  private, so a link made that early carries no title either; `FilePage` asks again once the teams are in. Every link
+  Peek draws for a file passes its `h` to `filePath` as `team`.
 
   why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
 */
-let privateTeams: ReadonlySet<string> = new Set()
+let privateTeams: ReadonlySet<string> | null = null
 
 /** What `useTeams` read: the ids of the private teams among them. */
 export function rememberPrivateTeams(ids: Iterable<string>): void {
   privateTeams = new Set(ids)
 }
 
+/** Back to before the first read: every team may be private. For tests, as `forgetRouteWords`. */
+export function forgetPrivateTeams(): void {
+  privateTeams = null
+}
+
 /** Whether a thing whose `h` is `team` is inside a private team, so its links carry no title. */
 export function isInsidePrivateTeam(team: string | undefined): boolean {
-  return !!team && privateTeams.has(team)
+  return !!team && (privateTeams === null || privateTeams.has(team))
 }
 
 /** {@link filePath} at one comment's thread (FOL-36), or null when the file has no link. */

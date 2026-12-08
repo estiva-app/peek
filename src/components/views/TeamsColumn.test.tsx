@@ -155,6 +155,19 @@ describe('the Teams column (step 3)', () => {
     expect(row(/^Members · /).getAttribute('href')).toBe('/app/teams/eng?members')
   })
 
+  it('outside a private team, a plain click on its Members row opens them where you are (PRI-4)', async () => {
+    const onOpenMembers = vi.fn()
+    mount({ teams: [{ ...ENGINEERING, private: true, isMember: false, isFollowing: true }], onOpenMembers })
+    await userEvent.click(row(/^Members · /))
+    expect(onOpenMembers).toHaveBeenCalledWith(expect.objectContaining({ id: 'eng' }))
+  })
+
+  it('outside a private team that shares nothing, the column says so under it; one that shares a topic does not (PRI-4)', () => {
+    const leadership = team('lead', 'Leadership', { private: true, isMember: false, isFollowing: true })
+    mount({ teams: [leadership, { ...ENGINEERING, private: true, isMember: false, isFollowing: true }] })
+    expect(screen.getAllByText('Nothing shared yet.')).toHaveLength(1)
+  })
+
   it('a member of a private team, or anyone on an open one, gets no Members row (PRI-4)', () => {
     mount({ teams: [{ ...ENGINEERING, private: true }, { ...DESIGN, isMember: false }] })
     expect(screen.queryByRole('link', { name: /^Members · / })).toBeNull()

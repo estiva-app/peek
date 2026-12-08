@@ -193,7 +193,7 @@ export function useTeamPageDot(
     const held = [
       ...asLines(chat.news[team.id] ?? NO_LINES, chatHref, 'chat', chatWhere),
       ...files.flatMap((file) => {
-        const href = filePath(file.address!, file.slots.title?.value)
+        const href = filePath(file.address!, file.slots.title?.value, { team: file.scopedTo })
         return href ? asLines(badges.news[file.ref] ?? NO_LINES, href, 'topic', titleOf(file)) : []
       }),
     ]
@@ -216,7 +216,7 @@ export function useTeamPageDot(
           ? [
               ...chatSource(team, me, mine, chatHref, chatWhere),
               ...files.filter((file) => badges.judges[file.ref]).flatMap((file): PageSource[] => {
-                const href = filePath(file.address!, file.slots.title?.value)
+                const href = filePath(file.address!, file.slots.title?.value, { team: file.scopedTo })
                 return href
                   ? [{ type: 'topic', address: file.address!, href, where: titleOf(file), judges: badges.judges[file.ref]!, listed: listed.get(file.address!) }]
                   : []

@@ -194,8 +194,8 @@ export function useTeams({ read = true }: {
 
   // Which teams are private, for the link builders: a link to anything inside one carries no title (PRI-4).
   useEffect(() => {
-    if (folderList) rememberPrivateTeams(folderList.filter((folder) => folder.private).map((folder) => folder.id))
-  }, [folderList])
+    if (folders) rememberPrivateTeams(folders.filter((folder) => folder.private).map((folder) => folder.id))
+  }, [folders])
 
   useEffect(() => {
     if (!key || !read) return

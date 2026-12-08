@@ -311,7 +311,7 @@ export function useFilePane(
       )}
     </>
   ) : undefined
-  const parentHref = parentAddress && parent && typeof parent === 'object' ? filePath(parentAddress, parent.slots.title?.value) : null
+  const parentHref = parentAddress && parent && typeof parent === 'object' ? filePath(parentAddress, parent.slots.title?.value, { team: parent.scopedTo }) : null
   const trail =
     elsewhere && file ? (
       <Breadcrumb
