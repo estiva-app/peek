@@ -61,6 +61,19 @@ beforeEach(() => {
 })
 
 describe('creating a folder', () => {
+  it('a private team is created private, then listed, so the relay pairs it with its front (PRI-4, SPEC §3.3)', async () => {
+    const result = await createFolderAsViewer('Leadership', 'https://relay.test', token, 'private')
+
+    expect(result).toMatchObject({ ok: true })
+    expect(sent().map((e) => e.kind)).toEqual([9007, 1852])
+    expect(tag(sent()[0]!, 'visibility')).toEqual(['private'])
+  })
+
+  it('an open team says nothing about visibility, as before (PRI-4)', async () => {
+    await createFolderAsViewer('Leaf', 'https://relay.test', token, 'open')
+    expect(tag(sent()[0]!, 'visibility')).toEqual([])
+  })
+
   it('creates the channel and then names it as a Folder, so it has state', async () => {
     const result = await createFolderAsViewer('Leaf', 'https://relay.test', token)
 

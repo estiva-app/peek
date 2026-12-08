@@ -927,9 +927,12 @@ export async function createFolderAsViewer(
   name: string,
   relayUrl: string,
   token: StoredToken,
+  /** `private` makes a private team (SPEC §3): the relay pairs it with its front on the `kind:1852` that follows. */
+  visibility?: 'open' | 'private',
 ): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
   const id = crypto.randomUUID()
-  const result = await publishInOrder(planCreateFolder(token.pubkey, Date.now(), { folder: id, name }), relayUrl, token)
+  const plan = planCreateFolder(token.pubkey, Date.now(), { folder: id, name, ...(visibility === 'private' ? { visibility } : {}) })
+  const result = await publishInOrder(plan, relayUrl, token)
   if (result.ok) return { ok: true, id }
   if (result.index === 0) return { ok: false, reason: result.reason ?? 'The server refused to create the team.' }
   // The channel exists and is reachable by its id; only the list will not show it.

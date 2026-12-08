@@ -30,7 +30,7 @@
  */
 import { addressToPointer } from '@estiva-app/protocol'
 import { KIND_BARE_FILE, KIND_NAMED_FILE, objectRef, writtenOpenerOf, type ForeignObject } from '@estiva-app/interop'
-import { currentRouteWords, filePath } from '@/lib/objectUrl'
+import { currentRouteWords, filePath, isInsidePrivateTeam } from '@/lib/objectUrl'
 import { MESSAGE_KIND, TOPIC_KIND } from '@/nostr/manifest'
 
 export type ReferenceLink =
@@ -66,7 +66,8 @@ export function referenceLink(
       return null
     }
     if (!identifier) return null
-    const title = object.slots.title
+    // Inside a private team a link carries no title (PRI-4, SPEC §7.7).
+    const title = isInsidePrivateTeam(object.scopedTo) ? undefined : object.slots.title
     return { place: 'topic', href: `/topic-old/${objectRef(identifier, title && !title.isPubkey ? title.value : undefined)}` }
   }
 
@@ -79,7 +80,7 @@ export function referenceLink(
     const title = object.slots.title
     if (!object.address) return { place: 'file', href: `/o/${uri.replace(/^nostr:/i, '')}` }
     // An address no file can have (a `d` that is not a random lowercase uuid) has no link (LIN-3).
-    const href = filePath(object.address, title && !title.isPubkey ? title.value : undefined)
+    const href = filePath(object.address, title && !title.isPubkey ? title.value : undefined, { inside: isInsidePrivateTeam(object.scopedTo) })
     return href ? { place: 'file', href } : null
   }
 

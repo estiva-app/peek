@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { IconBellOff, IconDotsVertical, IconHash, IconUsers } from '@tabler/icons-react'
 import {
   EmptyState,
@@ -6,7 +7,6 @@ import {
   KindIcon,
   ListTable,
   ListTableRow,
-  MembersDialog,
   MembersPill,
   Menu,
   PageHeader,
@@ -17,7 +17,6 @@ import {
   WithTooltip,
   thingKindOf,
   type ListTableColumn,
-  type MembersDialogCandidate,
   type UnreadDotTone,
 } from '@estiva-app/ui'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
@@ -44,6 +43,7 @@ import { chatLabel, teamChatPath } from '@/components/views/TeamsColumn'
 import { useFolderActions } from '@/components/views/useFolderActions'
 import { useNotFollowing } from '@/components/views/useNotFollowing'
 import { FolderActionDialog } from '@/components/views/FolderActionDialog'
+import { TeamMembersDialog } from '@/components/views/TeamMembersDialog'
 import { filePath } from '@/lib/objectUrl'
 import { rememberOpenedFrom } from '@/lib/openedFrom'
 import { useToast } from '@/lib/toast'
@@ -101,7 +101,7 @@ export function TeamPage({
   folders: FolderSummary[] | null
   reloadFolders: () => Promise<unknown>
 }) {
-  const { joinTeam, leaveTeam, addToTeam, followTeam } = usePeekActions()
+  const { joinTeam, leaveTeam, followTeam } = usePeekActions()
   const { showToast } = useToast()
   const names = useMentionNames()
   const { topics } = useTeamTopics()
@@ -109,7 +109,22 @@ export function TeamPage({
   useReportFailure(filesFailed ? 'not-loaded' : undefined)
   const { menuFor, action, close } = useFolderActions()
   const [busy, setBusy] = useState(false)
-  const [members, setMembers] = useState<'list' | 'add' | null>(null)
+  const [membersAsked, setMembers] = useState<'list' | 'add' | null>(null)
+  // `?members` opens Members: the Teams column's Members row under a private team, for someone outside it (PRI-4).
+  const [params, setParams] = useSearchParams()
+  const linkedMembers = params.has('members')
+  const members = membersAsked ?? (linkedMembers ? 'list' : null)
+  const closeMembers = () => {
+    setMembers(null)
+    if (linkedMembers)
+      setParams(
+        (next) => {
+          next.delete('members')
+          return next
+        },
+        { replace: true },
+      )
+  }
   // The viewer, whose own row in Members holds Leave, or Join.
   const { me } = useMembership()
 
@@ -120,16 +135,6 @@ export function TeamPage({
     picture: roster?.find((person) => person.pubkey === pubkey)?.avatarSrc,
     bot: nameOf.get(pubkey)?.bot === true,
   })
-  const inTeam = new Set(team.members.map((member) => member.pubkey))
-  /*
-    Add offers the company's people and agents not on the team — the roster, never an app's or the server's own key, and
-    never the viewer (TEA-11).
-
-    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-service-key-is-let-in-but-is-not-in-the-company.md
-  */
-  const candidates: MembersDialogCandidate[] = (roster ?? []).flatMap((person) =>
-    person.pubkey && !inTeam.has(person.pubkey) ? [{ id: person.pubkey, label: person.name, picture: person.avatarSrc, bot: person.bot }] : [],
-  )
 
   const { spaces, led } = teamPlaces(team, topics)
   const places = useMemo(() => [...spaces, ...led], [spaces, led])
@@ -212,7 +217,7 @@ export function TeamPage({
 
   const placeLine = (topic: ForeignObject, initiative: boolean): PlaceLine => ({
     key: topic.ref,
-    href: (topic.address && filePath(topic.address, topic.slots.title?.value)) || '#',
+    href: (topic.address && filePath(topic.address, topic.slots.title?.value, { team: topic.scopedTo })) || '#',
     label: topic.slots.title?.value ?? 'Untitled',
     ...(topic.slots.subtitle?.value?.trim() ? { description: topic.slots.subtitle.value.trim() } : {}),
     // One icon per kind, as its row in the column wears it: # a team's topic, ◎ an initiative.
@@ -243,6 +248,7 @@ export function TeamPage({
     : undefined
   const rooms = [...(chatLine ? [chatLine] : []), ...spaces.map((topic) => placeLine(topic, false))]
   const initiatives = led.map((topic) => placeLine(topic, true))
+  const nothingShared = team.private && !team.isMember && rooms.length === 0 && initiatives.length === 0 && files?.length === 0
   const [now] = useState(() => Date.now())
 
   return (
@@ -271,10 +277,15 @@ export function TeamPage({
       />
       {/* The page's whole width, 24px in, its parts 24px apart, as Explore's (TP-07). */}
       <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-6 px-6 py-5">
-        <section className="flex flex-col gap-1">
-          <SectionHeader title="Topics" count={rooms.length} hover="none" />
-          {rooms.length === 0 ? <EmptyState scope="rows" message="No topics yet." /> : <PlaceTable label={`${team.name}’s topics`} lines={rooms} now={now} />}
-        </section>
+        {/* Someone outside a private team that shares nothing sees only that (PRI-4's story "nothing shared yet"). */}
+        {nothingShared ? (
+          <EmptyState scope="rows" message="Nothing shared yet." />
+        ) : (
+          <section className="flex flex-col gap-1">
+            <SectionHeader title="Topics" count={rooms.length} hover="none" />
+            {rooms.length === 0 ? <EmptyState scope="rows" message="No topics yet." /> : <PlaceTable label={`${team.name}’s topics`} lines={rooms} now={now} />}
+          </section>
+        )}
         {initiatives.length > 0 && (
           <section className="flex flex-col gap-1">
             <SectionHeader title="Initiatives" count={initiatives.length} hover="none" />
@@ -295,7 +306,7 @@ export function TeamPage({
                 {files.map((file) => (
                   <ListTableRow
                     key={file.ref}
-                    href={(file.address && filePath(file.address, file.slots.title?.value)) || '#'}
+                    href={(file.address && filePath(file.address, file.slots.title?.value, { team: file.scopedTo })) || '#'}
                     label={file.slots.title?.value ?? 'Untitled'}
                     icon={<KindIcon kind={thingKindOf(file.kind)} tone="inherit" />}
                     onClick={() => file.address && rememberOpenedFrom(file.address, 'folders')}
@@ -309,9 +320,8 @@ export function TeamPage({
       </ScrollArea>
       {members && (
         // Today's members, people and agents (an agent's face says so); Add for a member; your own Leave or Join on your row.
-        <MembersDialog
-          members={team.members.map((member) => ({ id: member.pubkey, ...faceOf(member.pubkey) }))}
-          count={team.members.length}
+        <TeamMembersDialog
+          team={team}
           {...(team.archived || !me
             ? {}
             : canLeave
@@ -319,26 +329,8 @@ export function TeamPage({
               : !team.isMember && !team.private
                 ? { self: { action: 'join' as const, id: me, onToggle: join } }
                 : {})}
-          // Add only while someone in the company is not in it yet (TEA-11, today's).
-          {...(team.isMember && !team.archived && candidates.length > 0
-            ? {
-                candidates,
-                onAdd: async (chosen: MembersDialogCandidate[]) => {
-                  for (const person of chosen) {
-                    const result = await addToTeam(team.id, person.id)
-                    if (!result.ok) {
-                      showToast({ label: result.reason, type: 'error', failure: 'not-added' })
-                      return false
-                    }
-                  }
-                  // Said, with no Undo: they may already have seen it (Q-10).
-                  showToast({ label: `Added to ${team.name}`, type: 'success' })
-                  return true
-                },
-              }
-            : {})}
           initialView={members}
-          onClose={() => setMembers(null)}
+          onClose={closeMembers}
         />
       )}
       {action && <FolderActionDialog key={`${action.kind}:${action.folder.id}`} action={action} folders={folders} reload={reloadFolders} onClose={close} />}

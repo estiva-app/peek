@@ -170,9 +170,19 @@ export function leaveTeamAsViewer(team: string, relayUrl: string, token: StoredT
   return publish(buildLeaveGroup(token.pubkey, Date.now(), { channelUuid: team }), relayUrl, token, 'You are still in the team.')
 }
 
-/** Add someone to a team the viewer is in: a `kind:9000` naming them. */
-export function addToTeamAsViewer(team: string, person: string, relayUrl: string, token: StoredToken): Promise<TeamWrite> {
-  return publish(buildAddMember(token.pubkey, Date.now(), { channelUuid: team, targetPubkey: person }), relayUrl, token, 'They were not added.')
+/**
+ * Add someone to a team the viewer is in: a `kind:9000` naming them. With `owner`, they are added as its owner: what a
+ * workspace owner or admin who is not a member does on a team with no owner (SPEC §3.3 add), and stays outside it.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-team-with-no-owner-is-looked-after-by-the-workspaces-admins.md
+ */
+export function addToTeamAsViewer(team: string, person: string, relayUrl: string, token: StoredToken, role?: 'owner'): Promise<TeamWrite> {
+  return publish(
+    buildAddMember(token.pubkey, Date.now(), { channelUuid: team, targetPubkey: person, ...(role ? { role } : {}) }),
+    relayUrl,
+    token,
+    'They were not added.',
+  )
 }
 
 /** Mark a topic one of a team's spaces, or take the mark off: one `kind:1852 add` (§3.3). Only the team's members may. */

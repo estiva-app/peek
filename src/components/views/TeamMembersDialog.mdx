@@ -1,0 +1,32 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Folders/TeamMembersDialog" />
+
+# TeamMembersDialog
+
+A team's Members, the same wherever it opens.
+
+**Seen in** — No story: it draws the kit's MembersDialog, whose stories are in the estiva-ui Storybook, and it needs the people directory and the viewer's membership.
+
+## When
+
+- A team's Members: from its page, and, for someone outside a private team, from the Members row under it in the Teams column.
+
+## When not
+
+- For a topic's or a file's members. That is the kit's `MembersDialog`, fed by that place.
+
+## How
+
+```tsx
+import { TeamMembersDialog } from '@/components/views/TeamMembersDialog'
+
+<TeamMembersDialog team={team} self={{ action: 'leave', onToggle: leave, id: me }} onClose={close} />
+```
+
+- `team` is a `Team` from `useTeams`. `self` is the viewer's own row (Leave, or Join on an open team); leave it out where the viewer has none. `initialView="add"` opens on Add.
+
+## What it owns
+
+- **Peek's half:** who is in the team, with names, pictures and an agent's mark; its owners captioned "Owner"; Add for a member, offering the company's people not in it; for a workspace admin outside a team with no owner, the note "No owner yet. As an admin, you can add one." and an Add that makes one person its owner; for someone outside a private team, "Ask a member to add you." and no Add.
+- **The look and the behaviour are the kit's MembersDialog.** See MembersDialog in the estiva-ui Storybook.

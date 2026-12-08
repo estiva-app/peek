@@ -3,6 +3,7 @@ import { followingOf, teamMembersOf, unreadOnPlace, type Following, type TeamMem
 import { KIND_BARE_FILE, KIND_CHANNEL_METADATA, topLevelFolders, type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { heldToken } from '@/auth/heldSession'
+import { rememberPrivateTeams } from '@/lib/objectUrl'
 import { useMembership } from '@/api/internal/membership'
 import type { StreamMessage } from '@/nostr/channelStreams'
 import { dOfAddress, entryNames, listedOf, readTeamsAsViewer, readTeamsFromCopy, type ListedEntry, type TeamsRead } from '@/nostr/teams'
@@ -190,6 +191,11 @@ export function useTeams({ read = true }: {
   const chats = useMemo(() => (folderList ?? []).map(chatAddressOf).sort(), [folderList])
   const key = viewer && folderList ? `${viewer}|${ids.join(',')}` : ''
   const state = useSyncExternalStore(subscribe, snapshot, snapshot)
+
+  // Which teams are private, for the link builders: a link to anything inside one carries no title (PRI-4).
+  useEffect(() => {
+    if (folders) rememberPrivateTeams(folders.filter((folder) => folder.private).map((folder) => folder.id))
+  }, [folders])
 
   useEffect(() => {
     if (!key || !read) return

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { IconFolder, IconHash, IconPlus, IconUsers } from '@tabler/icons-react'
-import { CollapsibleSection, EmptyState, KindIcon, NavItem, NavTree, shortcutLabel, SkeletonList, SkeletonRow, UnreadDot, type UnreadDotTone } from '@estiva-app/ui'
+import { IconFolder, IconHash, IconLock, IconPlus, IconUsers } from '@tabler/icons-react'
+import { CollapsibleSection, EmptyState, KindIcon, NavItem, NavTree, shortcutLabel, SkeletonList, SkeletonRow, UnreadDot, WithTooltip, type UnreadDotTone } from '@estiva-app/ui'
 import { KIND_BARE_FILE, type ForeignObject } from '@estiva-app/interop'
 import {
   teamPlaces,
@@ -17,6 +17,7 @@ import {
 } from '@/api'
 import { RowNewsCard } from '@/components/RowNewsCard'
 import { TreeRow } from '@/components/views/FileTreeView'
+import { TeamMembersDialog } from '@/components/views/TeamMembersDialog'
 import { TopicMenuItems } from '@/components/ui/TopicMoreMenu'
 import { useToggleOpenWork } from '@/components/views/useToggleOpenWork'
 import { useNotFollowing } from '@/components/views/useNotFollowing'
@@ -85,6 +86,8 @@ export function TeamsColumn({
   const { topics, loading, signedOut } = useTeamTopics()
   const { markSpace } = usePeekActions()
   const { showToast } = useToast()
+  // A private team's Members, opened from outside it where you are, over what you were reading (PRI-4).
+  const [membersOf, setMembersOf] = useState<Team | null>(null)
   const leaves = useLeavesTopic(teams)
   // Not following: the one level a row shows (Q-22), as the team's page shows it too.
   const notFollowing = useNotFollowing()
@@ -128,8 +131,10 @@ export function TeamsColumn({
     )
   }
 
+  const membersTeam = membersOf && teams.find((team) => team.id === membersOf.id)
   return (
-    <TeamsColumnView
+    <>
+      <TeamsColumnView
       teams={teams.filter((team) => !team.archived)}
       topics={topics}
       chatUnread={chatUnread}
@@ -151,7 +156,10 @@ export function TeamsColumn({
       onCopyChatLink={copyChatLink}
       chatInOpenWork={(team) => openWork.has(team.chatAddress)}
       onToggleChatOpenWork={(team) => openWork.toggle(team.chatAddress)}
-    />
+      onOpenMembers={setMembersOf}
+      />
+      {membersTeam && <TeamMembersDialog team={membersTeam} onClose={() => setMembersOf(null)} />}
+    </>
   )
 }
 
@@ -348,6 +356,7 @@ export function TeamsColumnView({
   notFollowingOf,
   onStartTopic,
   onCopyChatLink,
+  onOpenMembers,
   chatInOpenWork,
   onToggleChatOpenWork,
   renderFiles,
@@ -379,6 +388,8 @@ export function TeamsColumnView({
   onStartTopic?: (team: Team) => void
   /** A team chat's Copy link (Q-25). */
   onCopyChatLink?: (team: Team) => void
+  /** Open a private team's Members where you are, from its Members row (PRI-4); without it the row is a link. */
+  onOpenMembers?: (team: Team) => void
   /** Whether a team's chat is in Open work. */
   chatInOpenWork?: (team: Team) => boolean
   /** A team chat's Add to Open work, or Remove (Katerina, 17 November): offered while you are in the chat, as its page's button is. */
@@ -441,8 +452,21 @@ export function TeamsColumnView({
         key={team.id}
         href={`/app/teams/${team.id}`}
         label={team.name}
-        // The team icon on every team: there are no private teams (Katerina, 16 November).
-        icon={<IconUsers {...ICON} aria-hidden />}
+        /*
+          The team icon on every open team (Katerina, 16 November), and a lock on a private one that says what it means,
+          in the same words in every app (Katerina asked, 7 December). The lock is on the team only, never its topics.
+
+          why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
+        */
+        icon={
+          team.private ? (
+            <WithTooltip inline label="Private: only members see inside">
+              <IconLock {...ICON} aria-label="Private team" />
+            </WithTooltip>
+          ) : (
+            <IconUsers {...ICON} aria-hidden />
+          )
+        }
         active={teamPageOpen(team)}
         defaultOpen
         {...(inside ? { openFor: inside } : {})}
@@ -486,6 +510,22 @@ export function TeamsColumnView({
             onControl={onControl}
             renderFiles={renderFiles}
           />
+        )}
+        {/*
+          From outside a private team: who is in it, to know whom to ask; no Join and no Add (Journal, 7 December). It
+          opens the team's Members where you are, which says "Ask a member to add you"; and when it shares nothing, says
+          so (PRI-4's stories "its members" and "nothing shared yet").
+        */}
+        {team.private && !team.isMember && !unreadOnly && (
+          <NavItem
+            href={`/app/teams/${team.id}?members`}
+            label={`Members · ${team.members.length}`}
+            icon={<IconUsers {...ICON} aria-hidden />}
+            {...(onOpenMembers ? { onPlainClick: () => onOpenMembers(team) } : {})}
+          />
+        )}
+        {team.private && !team.isMember && !unreadOnly && topicsShown.length === 0 && initiativesShown.length === 0 && !filesShown && (
+          <EmptyState scope="rows" message="Nothing shared yet." />
         )}
       </NavItem>
     )

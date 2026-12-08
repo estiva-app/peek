@@ -245,7 +245,7 @@ export function TreeRow({
   const archiveAction = controls.archive && !archivedNow?.with ? (archivedNow ? 'unarchive' : 'archive') : undefined
   const hasMenu = offers || renames || copies || moves || !!space || !!(openWorkAction && followKey) || !!(memberAction && followKey && file.folder) || !!controls.delete || !!archiveAction
 
-  const href = (file.address && filePath(file.address, file.slots.title?.value)) || '#'
+  const href = (file.address && filePath(file.address, file.slots.title?.value, { team: file.scopedTo })) || '#'
   // A lit row says why (ACT-3): its card lists what lit the dot. Nothing new, no dot and no card.
   const lines = isUnread ? news?.[file.ref] : undefined
   // Leaving its card, or opening the row on a touch screen, sees the reactions to you it listed (ACT-7).
@@ -314,7 +314,7 @@ export function TreeRow({
             onRename={renames ? () => onControl?.('rename', file) : undefined}
             onMove={moves ? () => onControl?.('move', file) : undefined}
             // Through the page's controls, which say so in a toast; on its own (a story, a test), straight to the clipboard.
-            onCopyLink={copies ? () => (onControl ? onControl('copy-link', file) : void copyFileLink(followKey!, file.slots.title?.value)) : undefined}
+            onCopyLink={copies ? () => (onControl ? onControl('copy-link', file) : void copyFileLink(followKey!, file.slots.title?.value, file.scopedTo)) : undefined}
             openWorkAction={openWorkAction}
             // The key acts on the open page only (a topic's or a file's), so only that page's row names it.
             openWorkShortcut={selected && openWorkAction ? shortcutLabel(OPEN_WORK_KEY) : undefined}

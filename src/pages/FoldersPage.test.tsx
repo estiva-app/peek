@@ -520,7 +520,7 @@ describe('FoldersPage makes a Folder from its name, in Teams', () => {
     await user.type(name, 'Launch notes{Shift>}{Enter}{/Shift}')
     expect(created.folder).not.toHaveBeenCalled()
     await user.type(name, '{Enter}')
-    expect(created.folder).toHaveBeenCalledWith('Launch notes')
+    expect(created.folder).toHaveBeenCalledWith('Launch notes', 'open')
   })
 })
 

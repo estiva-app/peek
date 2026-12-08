@@ -111,7 +111,7 @@ export function useFilePane(
   */
   const copyLink = file?.address
     ? () =>
-        void copyFileLink(file.address!, file.slots.title?.value).then((copied) => {
+        void copyFileLink(file.address!, file.slots.title?.value, file.scopedTo).then((copied) => {
           if (copied) showToast({ label: 'Link copied', type: 'success' })
         })
     : undefined
@@ -311,7 +311,7 @@ export function useFilePane(
       )}
     </>
   ) : undefined
-  const parentHref = parentAddress && parent && typeof parent === 'object' ? filePath(parentAddress, parent.slots.title?.value) : null
+  const parentHref = parentAddress && parent && typeof parent === 'object' ? filePath(parentAddress, parent.slots.title?.value, { team: parent.scopedTo }) : null
   const trail =
     elsewhere && file ? (
       <Breadcrumb

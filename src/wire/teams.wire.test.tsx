@@ -57,6 +57,14 @@ describe('a team’s membership, at the wire', () => {
     expect(tagsOf(add, 'p')).toEqual([KATERINA])
   })
 
+  it('an admin adding an owner to a team with none sends one kind:9000 naming the person as its owner (PRI-4)', async () => {
+    expect(await actions().addToTeam(TEAM, KATERINA, 'owner')).toEqual({ ok: true })
+    const [add] = relay.sentOf(9000)
+    expect(tagOf(add, 'h')).toBe(TEAM)
+    expect(tagsOf(add, 'p')).toEqual([KATERINA])
+    expect(tagOf(add, 'role')).toBe('owner')
+  })
+
   it('a refused join is said, and nothing claims it worked', async () => {
     relay.refuse({ when: (event) => event.kind === 9021, message: 'blocked: team is not open' })
     const result = await actions().joinTeam(TEAM)

@@ -190,7 +190,7 @@ export function useExploreTopics(tab: ExploreTab): { state: ExploreState; retry:
         address,
         title,
         ...(summary ? { summary } : {}),
-        href: filePath(address, topic.slots.title?.value) ?? '#',
+        href: filePath(address, topic.slots.title?.value, { team: topic.scopedTo }) ?? '#',
         ...(team ? { team } : {}),
         ...(members !== undefined ? { members } : {}),
         ...(people ? { people } : {}),
