@@ -351,10 +351,12 @@ export function useMayMove(address: string | undefined): boolean {
  * (TOPI-5: anyone who can add a file can arrange). The relay takes a change
  * in a team's Folder from a member, and from anyone in one that is not
  * private. Read from what the tab holds: with the team not held it is
- * offered, and a refusal says why.
+ * offered, and a refusal says why. A topic everyone sees is stored on the
+ * team's front, where someone outside adds and changes only their own words
+ * (PRI-6): it is the team's, by the same rule.
  */
 export function mayChangeTopicIn(teams: readonly Team[] | null, folder: string | null | undefined): boolean {
-  const team = folder ? teams?.find((t) => t.id === folder) : undefined
+  const team = folder ? teams?.find((t) => t.id === folder || (!!t.front && t.front === folder)) : undefined
   return !team || team.isMember || !team.private
 }
 

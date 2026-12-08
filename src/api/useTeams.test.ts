@@ -111,6 +111,13 @@ describe('mayChangeTopicIn (TOPI-5)', () => {
     expect(mayChangeTopicIn([teamOf({ ...folder, private: true }, read([MIKY]), KATERINA)], TEAM)).toBe(false)
   })
 
+  it('a topic everyone sees in a private team is changed only by its members, not by someone outside who can write in it (PRI-6)', () => {
+    const FRONT = 'f'.repeat(8) + '-0000-4000-8000-000000000000'
+    const privateTeam: FolderSummary = { ...folder, private: true, front: FRONT }
+    expect(mayChangeTopicIn([teamOf(privateTeam, read([MIKY]), MIKY)], FRONT)).toBe(true)
+    expect(mayChangeTopicIn([teamOf(privateTeam, read([MIKY]), KATERINA)], FRONT)).toBe(false)
+  })
+
   it('offers it while the team is not held: a refusal then says why', () => {
     expect(mayChangeTopicIn(null, TEAM)).toBe(true)
     expect(mayChangeTopicIn([], TEAM)).toBe(true)

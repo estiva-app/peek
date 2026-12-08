@@ -12,7 +12,7 @@ import { SidePanelButton } from '@/components/SidePanelButton'
 import { OpenWorkButton } from '@/components/OpenWorkButton'
 import { Members } from '@/components/Members'
 import { usePlaceFollowControls } from '@/components/PlaceFollow'
-import { listingOf, mayMove, useFileMembers, useForeignObjects, useMembership, useOpenWorkFiles, useResolvedReferences, useTeams, useTopicPageDot, useWorkspaceDirectory } from '@/api'
+import { listingOf, mayChangeTopicIn, mayMove, useFileMembers, useForeignObjects, useMembership, useOpenWorkFiles, useResolvedReferences, useTeams, useTopicPageDot, useWorkspaceDirectory } from '@/api'
 import { rememberOpenedFrom } from '@/lib/openedFrom'
 import { PageDot, type PageLine } from '@/components/PageListDot'
 import { useToast } from '@/lib/toast'
@@ -235,7 +235,12 @@ export function useFilePane(
   */
   const archive = file?.archived
   const archivedWith = archive?.with
-  const archiveAction = controls.archive && !archivedWith ? (archive ? 'unarchive' : 'archive') : undefined
+  /*
+    Someone outside a private team, in a topic everyone sees, adds and changes only their own words (PRI-6): no Rename,
+    Move, Archive or Delete of the topic, which the relay would refuse.
+  */
+  const changes = mayChangeTopicIn(teams, file?.folder)
+  const archiveAction = controls.archive && !archivedWith && changes ? (archive ? 'unarchive' : 'archive') : undefined
   /*
     Deleted (SPEC §6.5, ALO-6): gone from every list, and a link still opens it — so the page says who deleted it and
     when, first, with Restore: its Delete action with the empty value. Ahead of an archive: a deleted file is not work.
@@ -437,9 +442,9 @@ export function useFilePane(
                     onCopyLink={hasTopicControls ? copyLink : undefined}
                     archiveAction={archiveAction}
                     onToggleArchive={archiveAction ? () => fileControls.open(archiveAction, file) : undefined}
-                    onRename={controls.rename && !readOnly ? () => fileControls.open('rename', file) : undefined}
-                    onMove={moves && file && !readOnly ? () => fileControls.open('move', file) : undefined}
-                    onDeleteTopic={controls.delete ? () => fileControls.open('delete', file) : undefined}
+                    onRename={controls.rename && !readOnly && changes ? () => fileControls.open('rename', file) : undefined}
+                    onMove={moves && file && !readOnly && changes ? () => fileControls.open('move', file) : undefined}
+                    onDeleteTopic={controls.delete && changes ? () => fileControls.open('delete', file) : undefined}
                     // As the prototype has it (Q-27, F-10): Details, Rename, Move…, Copy link, then Archive… and Delete apart.
                     archiveApart
                   />
