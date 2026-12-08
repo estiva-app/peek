@@ -142,6 +142,24 @@ describe('the Teams column (step 3)', () => {
     expect(row('general').getAttribute('href')).toBe('/app/teams/co/chat')
   })
 
+  it('a private team wears a lock that says what it means; an open one, the team icon (PRI-4)', () => {
+    mount({ teams: [{ ...ENGINEERING, private: true }, DESIGN] })
+    // The lock's own name comes first in the row's: "Private team Engineering".
+    expect(within(row(/Engineering$/)).getByLabelText('Private team')).toBeTruthy()
+    expect(within(row('Design')).queryByLabelText('Private team')).toBeNull()
+  })
+
+  it('outside a private team, a Members row under it opens its members on its page (PRI-4)', () => {
+    // Followed, so it is among the column's own teams rather than in the shut fold of the others.
+    mount({ teams: [{ ...ENGINEERING, private: true, isMember: false, isFollowing: true }] })
+    expect(row(/^Members · /).getAttribute('href')).toBe('/app/teams/eng?members')
+  })
+
+  it('a member of a private team, or anyone on an open one, gets no Members row (PRI-4)', () => {
+    mount({ teams: [{ ...ENGINEERING, private: true }, { ...DESIGN, isMember: false }] })
+    expect(screen.queryByRole('link', { name: /^Members · / })).toBeNull()
+  })
+
   it('a team you follow lists its topics, and never its chat', () => {
     mount()
     expect(row('Hiring')).toBeTruthy()

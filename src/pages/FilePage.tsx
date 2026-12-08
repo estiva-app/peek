@@ -154,7 +154,10 @@ export function FilePage({ address: drawnAt }: { address?: string } = {}) {
     with a declared word has a short form; any other kind stays at its `/o/`.
   */
   const shortFormAddress = file?.address ?? null
-  const linkPath = shortFormAddress ? filePath(shortFormAddress, file?.slots.title?.value) : null
+  // Inside a private team the address bar carries no title (PRI-4, SPEC §7.7): it is the link people copy from it.
+  const { teams } = useTeams({ read: false })
+  const inside = !!file?.scopedTo && !!teams?.some((team) => team.id === file.scopedTo && team.private)
+  const linkPath = shortFormAddress ? filePath(shortFormAddress, file?.slots.title?.value, { inside }) : null
   // Only a word's link is moved to: `/o/` is where a file with no word yet stays, never where a page is sent.
   const canonicalPath = linkPath && !isNaddrPath(linkPath) ? linkPath : null
   useEffect(() => {

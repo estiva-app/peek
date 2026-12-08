@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { IconFolder, IconHash, IconPlus, IconUsers } from '@tabler/icons-react'
-import { CollapsibleSection, EmptyState, KindIcon, NavItem, NavTree, shortcutLabel, SkeletonList, SkeletonRow, UnreadDot, type UnreadDotTone } from '@estiva-app/ui'
+import { IconFolder, IconHash, IconLock, IconPlus, IconUsers } from '@tabler/icons-react'
+import { CollapsibleSection, EmptyState, KindIcon, NavItem, NavTree, shortcutLabel, SkeletonList, SkeletonRow, UnreadDot, WithTooltip, type UnreadDotTone } from '@estiva-app/ui'
 import { KIND_BARE_FILE, type ForeignObject } from '@estiva-app/interop'
 import {
   teamPlaces,
@@ -441,8 +441,21 @@ export function TeamsColumnView({
         key={team.id}
         href={`/app/teams/${team.id}`}
         label={team.name}
-        // The team icon on every team: there are no private teams (Katerina, 16 November).
-        icon={<IconUsers {...ICON} aria-hidden />}
+        /*
+          The team icon on every open team (Katerina, 16 November), and a lock on a private one that says what it means,
+          in the same words in every app (Katerina asked, 7 December). The lock is on the team only, never its topics.
+
+          why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
+        */
+        icon={
+          team.private ? (
+            <WithTooltip inline label="Private: only members see inside">
+              <IconLock {...ICON} aria-label="Private team" />
+            </WithTooltip>
+          ) : (
+            <IconUsers {...ICON} aria-hidden />
+          )
+        }
         active={teamPageOpen(team)}
         defaultOpen
         {...(inside ? { openFor: inside } : {})}
@@ -486,6 +499,13 @@ export function TeamsColumnView({
             onControl={onControl}
             renderFiles={renderFiles}
           />
+        )}
+        {/*
+          From outside a private team: who is in it, to know whom to ask; no Join and no Add (Journal, 7 December). It
+          opens the team's Members, which says "Ask a member to add you."
+        */}
+        {team.private && !team.isMember && !unreadOnly && (
+          <NavItem href={`/app/teams/${team.id}?members`} label={`Members · ${team.members.length}`} icon={<IconUsers {...ICON} aria-hidden />} />
         )}
       </NavItem>
     )

@@ -391,7 +391,7 @@ export function useFileControls({
       }
       if (control === 'copy-link') {
         if (!file.address) return
-        void copyFileLink(file.address, file.slots.title?.value).then((copied) => {
+        void copyFileLink(file.address, file.slots.title?.value, file.scopedTo).then((copied) => {
           if (copied) showToast({ label: 'Link copied', type: 'success' })
         })
         return

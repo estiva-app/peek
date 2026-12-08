@@ -47,7 +47,7 @@ export function usePeekActions() {
     /** Leave a team: a `kind:9022`. */
     leaveTeam: (team: string) => asViewer((relayUrl, token) => leaveTeamAsViewer(team, relayUrl, token)),
     /** Add someone to a team the viewer is in: a `kind:9000`. */
-    addToTeam: (team: string, person: string) => asViewer((relayUrl, token) => addToTeamAsViewer(team, person, relayUrl, token)),
+    addToTeam: (team: string, person: string, role?: 'owner') => asViewer((relayUrl, token) => addToTeamAsViewer(team, person, relayUrl, token, role)),
     /** Follow a team, or stop: the viewer's private teams list. */
     followTeam: (team: string, follow: boolean) => asViewer((relayUrl, token) => followTeamAsViewer(team, follow, relayUrl, token)),
     /** Make a topic one of a team's spaces, or not: a `kind:1852 add` with or without the `space` role. */

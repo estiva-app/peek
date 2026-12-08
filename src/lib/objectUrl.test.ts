@@ -13,6 +13,7 @@ import {
   refNamesFile,
   shareableFileUrl,
   copyFileLink,
+  rememberPrivateTeams,
   topicPath,
   shareableTopicUrl,
   shareableMessageUrl,
@@ -176,6 +177,14 @@ describe('Copy link', () => {
   it('copies the short link', async () => {
     await expect(copyFileLink(FILE, 'Launch naming')).resolves.toBe(true)
     expect(copied).toEqual([`${window.location.origin}/topic/launch-naming-${FILE_D}`])
+  })
+
+  it('a file inside a private team is copied with no title, so the link says nothing of it (PRI-4, SPEC §7.7)', async () => {
+    rememberPrivateTeams(['leadership'])
+    await copyFileLink(FILE, 'Budget 2027', 'leadership')
+    await copyFileLink(FILE, 'Launch naming', 'product')
+    rememberPrivateTeams([])
+    expect(copied).toEqual([`${window.location.origin}/topic/${FILE_D}`, `${window.location.origin}/topic/launch-naming-${FILE_D}`])
   })
 
   it('pressed before the manifests are read, waits for them and copies the short link, not /o/', async () => {

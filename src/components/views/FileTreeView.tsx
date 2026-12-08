@@ -314,7 +314,7 @@ export function TreeRow({
             onRename={renames ? () => onControl?.('rename', file) : undefined}
             onMove={moves ? () => onControl?.('move', file) : undefined}
             // Through the page's controls, which say so in a toast; on its own (a story, a test), straight to the clipboard.
-            onCopyLink={copies ? () => (onControl ? onControl('copy-link', file) : void copyFileLink(followKey!, file.slots.title?.value)) : undefined}
+            onCopyLink={copies ? () => (onControl ? onControl('copy-link', file) : void copyFileLink(followKey!, file.slots.title?.value, file.scopedTo)) : undefined}
             openWorkAction={openWorkAction}
             // The key acts on the open page only (a topic's or a file's), so only that page's row names it.
             openWorkShortcut={selected && openWorkAction ? shortcutLabel(OPEN_WORK_KEY) : undefined}

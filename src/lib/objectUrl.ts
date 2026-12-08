@@ -177,8 +177,28 @@ function routeWordsWithin(ms: number): Promise<void> {
  * The slug is decorative: a caller without the title writes the bare uuid and
  * `FilePage` canonicalises once it knows what the file is called.
  */
-export function filePath(address: string, title?: string): string | null {
-  return filePathOf(address, routeWords, title)
+export function filePath(address: string, title?: string, options: { inside?: boolean } = {}): string | null {
+  return filePathOf(address, routeWords, title, options)
+}
+
+/*
+  The private teams this tab has read (PRI-4): a link to anything stored inside one carries no title, so a link pasted
+  where others read it says nothing of what is inside (SPEC §7.7, interop's `inside`). Fed by `useTeams` as it reads
+  them, so the pure link builders here can ask without a read of their own; one not read yet is not private to them,
+  and `FilePage` asks again once the teams are in.
+
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
+*/
+let privateTeams: ReadonlySet<string> = new Set()
+
+/** What `useTeams` read: the ids of the private teams among them. */
+export function rememberPrivateTeams(ids: Iterable<string>): void {
+  privateTeams = new Set(ids)
+}
+
+/** Whether a thing whose `h` is `team` is inside a private team, so its links carry no title. */
+export function isInsidePrivateTeam(team: string | undefined): boolean {
+  return !!team && privateTeams.has(team)
 }
 
 /** {@link filePath} at one comment's thread (FOL-36), or null when the file has no link. */
@@ -242,10 +262,12 @@ const COPY_WAITS_FOR_WORDS_MS = 2000
  * Before the manifests are read it waits for them (at most {@link COPY_WAITS_FOR_WORDS_MS}), so the link copied is
  * the short one rather than `/o/`. With the words already read — nearly always — nothing is awaited before the
  * write, which keeps the click's user activation for the browsers that ask for it.
+ *
+ * `team` is the file's `h`: inside a private team the link carries no title (PRI-4, SPEC §7.7).
  */
-export function copyFileLink(address: string, title: string | undefined): Promise<boolean> {
+export function copyFileLink(address: string, title: string | undefined, team?: string): Promise<boolean> {
   const write = (): Promise<boolean> => {
-    const link = shareableFileUrl(address, title, window.location.origin)
+    const link = shareableFileUrl(address, isInsidePrivateTeam(team) ? undefined : title, window.location.origin)
     if (!link || !navigator.clipboard) return Promise.resolve(false)
     return navigator.clipboard.writeText(link).then(
       () => true,

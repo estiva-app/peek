@@ -206,6 +206,53 @@ describe('a team’s page header (TP-02, TP-04)', () => {
     expect(api.followTeam).toHaveBeenLastCalledWith('eng', false)
   })
 
+  it('outside a private team, Members lists who is in it and says to ask one of them, with no Join and no Add (PRI-4)', async () => {
+    mount(team({ isMember: false, private: true }))
+    const dialog = await openMembers()
+    expect(within(dialog).getByText('Ask a member to add you.')).toBeTruthy()
+    expect(within(dialog).getByText('Katerina')).toBeTruthy()
+    expect(within(dialog).queryByText('Add members')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Join' })).toBeNull()
+  })
+
+  it('a workspace admin outside a team with no owner adds its owner, and is not added themselves (PRI-4)', async () => {
+    // Interop names the workspace's admins among a team's admins exactly when it has no owner.
+    mount(team({ isMember: false, private: true, admins: [ME] }))
+    const dialog = await openMembers()
+    expect(within(dialog).getByText('No owner yet. As an admin, you can add one.')).toBeTruthy()
+    await userEvent.click(within(dialog).getByText('Add members'))
+    await userEvent.type(within(screen.getByRole('dialog')).getByPlaceholderText('Search people...'), 'Zoe')
+    await userEvent.click(screen.getAllByRole('option').find((option) => option.textContent?.endsWith('Zoe'))!)
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Invite' }))
+    expect(api.addToTeam).toHaveBeenCalledWith('eng', STRANGER, 'owner')
+    expect(api.addToTeam).not.toHaveBeenCalledWith('eng', ME, expect.anything())
+  })
+
+  it('a member of a team is not offered the admin’s Add an owner, and adds plainly (PRI-4)', async () => {
+    mount(team({ admins: [ME] }))
+    expect(within(await openMembers()).queryByText('No owner yet. As an admin, you can add one.')).toBeNull()
+  })
+
+  it('the Teams column’s Members row, ?members, opens Members on the team’s page (PRI-4)', () => {
+    render(
+      <MemoryRouter initialEntries={['/app/teams/eng?members']}>
+        <TeamPage team={team({ isMember: false, private: true })} folder={FOLDER} folders={[FOLDER]} reloadFolders={async () => {}} />
+      </MemoryRouter>,
+    )
+    expect(within(screen.getByRole('dialog')).getByText('Ask a member to add you.')).toBeTruthy()
+  })
+
+  it('outside a private team that shares nothing, the page says so and nothing else (PRI-4)', () => {
+    mount(team({ isMember: false, private: true, listed: [] }))
+    expect(screen.getByText('Nothing shared yet.')).toBeTruthy()
+    expect(screen.queryByText('No topics yet.')).toBeNull()
+  })
+
+  it('an open team that holds nothing still says No topics yet, to anyone (PRI-4)', () => {
+    mount(team({ isMember: false, listed: [] }))
+    expect(screen.queryByText('Nothing shared yet.')).toBeNull()
+  })
+
   it('a private team offers no Join: only being added puts someone in it', () => {
     mount(team({ isMember: false, private: true }))
     expect(screen.queryByRole('button', { name: 'Join' })).toBeNull()

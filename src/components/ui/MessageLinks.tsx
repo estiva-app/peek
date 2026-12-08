@@ -6,7 +6,7 @@ import { DELETED_FIELD } from '@/lib/fileControls'
 import { linkedKindOf, linkStateOf, messageWordsOf } from '@/lib/linked'
 import { findMessageByEventId } from '@/lib/conversationRegistry'
 import { showInConversation, showInConversationWhenDrawn } from '@estiva-app/ui'
-import { filePath } from '@/lib/objectUrl'
+import { filePath, isInsidePrivateTeam } from '@/lib/objectUrl'
 import { writtenLinkOf } from '@/lib/referenceLink'
 import { openConversation } from '@/lib/threadOpener'
 import { referenceTypeWord } from '@/lib/textParsing'
@@ -86,7 +86,7 @@ function useConversationOf(file: ForeignObject | null | undefined | 'loading'): 
   const count = counted ? counts[counted.ref] : undefined
   if (!counted?.address || count === undefined) return undefined
   const title = counted.slots.title && !counted.slots.title.isPubkey ? counted.slots.title.value : undefined
-  const href = filePath(counted.address, title)
+  const href = filePath(counted.address, title, { inside: isInsidePrivateTeam(counted.scopedTo) })
   return href ? { count, href, unread: unread[counted.ref] === true } : undefined
 }
 

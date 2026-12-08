@@ -111,7 +111,7 @@ export function useFilePane(
   */
   const copyLink = file?.address
     ? () =>
-        void copyFileLink(file.address!, file.slots.title?.value).then((copied) => {
+        void copyFileLink(file.address!, file.slots.title?.value, file.scopedTo).then((copied) => {
           if (copied) showToast({ label: 'Link copied', type: 'success' })
         })
     : undefined

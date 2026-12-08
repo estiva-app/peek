@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ForeignObject } from '@estiva-app/interop'
 import { addrToNaddr, encodeNevent } from '@estiva-app/protocol'
-import { shareableMessageUrl, topicPath } from './objectUrl'
+import { rememberPrivateTeams, shareableMessageUrl, topicPath } from './objectUrl'
 import { writtenLinkOf, referenceLink } from './referenceLink'
 
 const RELAY_KEY = 'ab'.repeat(32)
@@ -50,6 +50,17 @@ describe('referenceLink', () => {
       href: shareableMessageUrl(MESSAGE_ID, 'https://peek.test')!.replace('https://peek.test', ''),
       eventId: MESSAGE_ID.toLowerCase(),
     })
+  })
+
+  it('a link drawn in a message to a file inside a private team carries no title (PRI-4, SPEC §7.7)', () => {
+    const d = '5b6d0f2e-4c1a-4e7b-9a3c-2f8e1d0c9b7a'
+    rememberPrivateTeams(['leadership'])
+    const link = referenceLink(
+      'nostr:naddr1file',
+      object({ kind: 30840, address: `30840:${RELAY_KEY}:${d}`, scopedTo: 'leadership', slots: { title: { value: 'Budget 2027' } } }),
+    )
+    rememberPrivateTeams([])
+    expect(link?.href).toBe(`/topic/${d}`)
   })
 
   /* FOL-37: a bare file's link is the short form the page canonicalises to and "Copy link" hands out. */

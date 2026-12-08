@@ -904,10 +904,10 @@ export function useForeignObjects() {
 
   /** Create a Folder. Refuses rather than pretending when signed out. */
   const createFolder = useCallback(
-    async (name: string) => {
+    async (name: string, visibility?: 'open' | 'private') => {
       const v = viewer()
       if (!v) return { ok: false as const, reason: 'Sign in to create a team.' }
-      return createFolderAsViewer(name, v.relayUrl, v.token)
+      return createFolderAsViewer(name, v.relayUrl, v.token, visibility)
     },
     [viewer],
   )

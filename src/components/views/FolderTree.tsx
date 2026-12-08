@@ -282,10 +282,11 @@ function NewFolderDialog({ reload, onClose }: { reload: () => Promise<unknown>; 
   return (
     <CreateFolderDialog
       onClose={onClose}
-      onCreate={async (name) => {
-        const result = await createFolder(name)
+      onCreate={async (name, visibility) => {
+        const result = await createFolder(name, visibility)
         if (!result.ok) {
-          showToast({ label: result.reason, type: 'error', failure: 'not-created' })
+          // The dialog stays, with what was typed and chosen (PRI-4's story "fails").
+          showToast({ label: `Couldn't create ${name}. Try again.`, type: 'error', failure: 'not-created' })
           return false
         }
         /*
