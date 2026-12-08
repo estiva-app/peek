@@ -14,6 +14,11 @@ import { useToggleOpenWork } from '@/components/views/useToggleOpenWork'
 import { currentFolderOf, moveTargetsIn, type MoveTarget } from '@/lib/moveTargets'
 import { listsFile } from '@/lib/listing'
 import { useToast } from '@/lib/toast'
+import { refusalCause, refusalSentence } from '@estiva-app/conversation'
+
+/** A reason as said: going too fast or a busy server in their few words (Miky, 8 Dec), anything else as it came. */
+const waitWords = (reason: string | undefined): string =>
+  refusalCause(reason) === 'too-fast' || refusalCause(reason) === 'busy' ? refusalSentence(reason) : (reason ?? '')
 
 
 /**
@@ -357,7 +362,7 @@ export function useFileControls({
           archived: target.archived,
           muted: membershipNow.current.termsOf(target.place.address).muted,
         }).then(async (result) => {
-          if (!result.ok) return showToast({ label: `“${title}” could not be left. ${result.reason}`, type: 'error', failure: 'not-left' })
+          if (!result.ok) return showToast({ label: `“${title}” could not be left. ${waitWords(result.reason)}`, type: 'error', failure: 'not-left' })
           await membershipNow.current.refresh()
           membershipCallback.current?.(file)
           // The topic's page, open beside the column, reads its switch again: Not following, as the relay holds it.
@@ -371,7 +376,7 @@ export function useFileControls({
             actionLabel: 'Undo',
             onAction: () =>
               void joinPlace({ place: target.place, folder: target.folder, archived: target.archived, muted: false }).then(async (back) => {
-                if (!back.ok) return showToast({ label: `“${title}” could not be joined again. ${back.reason}`, type: 'error', failure: 'not-joined' })
+                if (!back.ok) return showToast({ label: `“${title}” could not be joined again. ${waitWords(back.reason)}`, type: 'error', failure: 'not-joined' })
                 await membershipNow.current.refresh()
                 membershipCallback.current?.(file)
                 placeLevelChanged(target.place.address)

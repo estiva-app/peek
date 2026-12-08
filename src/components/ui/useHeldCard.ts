@@ -177,7 +177,7 @@ export function useHeldCard(
     if (!waiting) return
     const timer = setTimeout(() => {
       setWaiting(null)
-      setError('Not sent: Peek could not reach the relay. Try again.')
+      setError('Not sent: Peek could not reach the server. Try again.')
     }, HELD_PICK_MS)
     return () => clearTimeout(timer)
   }, [waiting])

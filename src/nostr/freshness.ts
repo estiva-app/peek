@@ -41,6 +41,7 @@ import { SignRefused, SignerTokenExpired } from '@estiva-app/identity'
 import { SHELL_COPY, type ShellReason } from '@estiva-app/identity'
 import type { RelayState } from '@estiva-app/protocol'
 import type { RelayFailureKind } from './relayRead'
+import { WAITING_LINE } from '@estiva-app/conversation'
 
 /** How long a failing credential must persist before the session is called over. */
 export const CREDENTIAL_GRACE_MS = 20_000
@@ -473,10 +474,12 @@ export function describeFreshness(state: Freshness, now: number): string {
       // "Isn't answering" is a third (5cd7579f): Peek is connected, and the relay took the read and said nothing.
       return `${
         state.failure === 'refused'
-          ? 'The relay refused the last read.'
+          ? 'The server refused the last read.'
           : state.failure === 'silent'
-            ? "The relay isn't answering."
-            : 'Not connected to the relay.'
+            ? "The server isn't answering."
+            : state.failure === 'rate_limited' || state.failure === 'busy'
+            ? WAITING_LINE
+            : 'Not connected to the server.'
       } Showing saved data, ${describeAge(state.lastSyncAt, now)}.`
     case 'session_ended':
       return SHELL_COPY[state.reason]

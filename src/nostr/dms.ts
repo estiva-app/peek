@@ -240,7 +240,7 @@ export async function publishDmChannel(partner: string, seam: RelaySeam): Promis
     channelUuid = retry.channelUuid
   }
 
-  if (!channelUuid) return { ok: false, reason: 'the relay accepted the DM open but named no channel' }
+  if (!channelUuid) return { ok: false, reason: 'the server accepted the DM open but named no channel' }
   return { ok: true, channelUuid }
 }
 
@@ -251,7 +251,7 @@ async function publish(
 ): Promise<{ ok: boolean; channelUuid?: string; duplicate?: boolean; reason?: string }> {
   const signed = await signViaEstivaId(unsigned, seam.accessToken, seam.pubkey)
   const result = await publishSigned(seam.relayUrl, signed, seam.accessToken, seam.pubkey)
-  if (!result.ok) return { ok: false, reason: result.reason ?? 'the relay refused the DM open' }
+  if (!result.ok) return { ok: false, reason: result.reason ?? 'the server refused the DM open' }
   const channelId = commandPayload(result)?.channel_id
   return {
     ok: true,

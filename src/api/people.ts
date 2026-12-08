@@ -36,7 +36,7 @@ function readWorkspace(relayUrl: string, token: StoredToken): Promise<SignedEven
   if (workspaceCache && Date.now() - workspaceCache.at < 60_000) return Promise.resolve(workspaceCache.events)
   workspaceInFlight ??= queryRelay(relayUrl, workspaceFilters(), token.accessToken, token.pubkey)
     .then((result) => {
-      if (!result.ok) throw new Error(result.reason ?? 'the relay did not answer')
+      if (!result.ok) throw new Error(result.reason ?? 'the server did not answer')
       workspaceCache = { at: Date.now(), events: result.events }
       return result.events
     })

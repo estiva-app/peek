@@ -74,7 +74,7 @@ describe('a read the relay never answers', () => {
     expect(dot()).toBeNull()
 
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(dot()).toBe("The relay isn't answering. Showing saved data, not yet synced.")
+    expect(dot()).toBe("The server isn't answering. Showing saved data, not yet synced.")
     expect(relayFailureKind(await settledNow(failed))).toBe('silent')
   })
 
@@ -92,7 +92,7 @@ describe('a read the relay never answers', () => {
     silentHttp()
     void queryRelay('https://relay', [{ kinds: [9] }], 'token', ME).catch(() => {})
     await vi.advanceTimersByTimeAsync(READ_ANSWER_TIMEOUT_MS + 10 * 60_000)
-    expect(dot()).toMatch(/^The relay isn't answering\./)
+    expect(dot()).toMatch(/^The server isn't answering\./)
   })
 
   it('says when the relay last answered', async () => {
@@ -104,7 +104,7 @@ describe('a read the relay never answers', () => {
     await vi.advanceTimersByTimeAsync(2 * 60_000)
     void queryRelay('https://relay', [{ kinds: [9] }], 'token', ME).catch(() => {})
     await vi.advanceTimersByTimeAsync(READ_ANSWER_TIMEOUT_MS)
-    expect(dot()).toBe("The relay isn't answering. Showing saved data, synced 2 minutes ago.")
+    expect(dot()).toBe("The server isn't answering. Showing saved data, synced 2 minutes ago.")
   })
 })
 
@@ -115,7 +115,7 @@ describe('a refusal before the silence', () => {
     silentHttp()
     void queryRelay('https://relay', [{ kinds: [9] }], 'token', ME).catch(() => {})
     await vi.advanceTimersByTimeAsync(READ_ANSWER_TIMEOUT_MS)
-    expect(dot()).toBe("The relay isn't answering. Showing saved data, not yet synced.")
+    expect(dot()).toBe("The server isn't answering. Showing saved data, not yet synced.")
   })
 })
 
