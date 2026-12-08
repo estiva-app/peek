@@ -79,3 +79,17 @@ describe('relaySigningKeyAsViewer', () => {
     expect(await relaySigningKeyAsViewer('https://relay.test', token)).toBeNull()
   })
 })
+
+describe('opening a file while the server cannot answer (Ship issue 37b768b1)', () => {
+  const FILE = `30851:${'b'.repeat(64)}:0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b`
+
+  it('a busy server is said as busy, so the page waits, not "could not be read"', async () => {
+    queryRelay.mockResolvedValue({ ok: false, reason: 'the relay is busy, try again in a moment' })
+    await expect(resolveObjectAsViewer(FILE, 'https://relay.test', token)).rejects.toMatchObject({ name: 'RelayReadError', kind: 'busy' })
+  })
+
+  it('a read refused for membership still finds nothing', async () => {
+    queryRelay.mockResolvedValue({ ok: false, reason: 'relay_membership_required' })
+    await expect(resolveObjectAsViewer(FILE, 'https://relay.test', token)).resolves.toBeNull()
+  })
+})

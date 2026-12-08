@@ -533,7 +533,9 @@ export async function resolveObjectAsViewer(
     // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/opening-a-file-reads-its-current-text-not-its-history.md
     return await resolveForeignObject(reference, query, cachedPeople(query), 0, manifests, options)
   } catch (error) {
-    if (error instanceof RelayReadError && lane !== 'ahead') return null
+    // A busy server or the limit is not "nothing there": it goes on, so a file opened then says to wait, not that it
+    // could not be read, and draws by itself once a read answers (Miky, 8 Dec; Ship issue 37b768b1).
+    if (error instanceof RelayReadError && lane !== 'ahead' && error.kind !== 'busy' && error.kind !== 'rate_limited') return null
     throw error
   }
 }
