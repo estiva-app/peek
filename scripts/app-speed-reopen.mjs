@@ -155,6 +155,9 @@ export function shipReopenSummary(report) {
     lists: report.lists?.length ?? null,
     refusedShip: report.refusals?.length ?? 0,
     refusedPeek: report.peekRefusals?.length ?? null,
+    // --lived-in: the copy the reopen started from, counted just before it.
+    copyEvents: report.copy?.[0]?.events ?? null,
+    copyMb: report.copy?.[0]?.mb ?? null,
   }
 }
 
@@ -165,16 +168,17 @@ const mb1 = (x) => (x == null ? '–' : `${x.toFixed(1)} MB`)
 export function shipReopenTable(result) {
   const legs = Object.keys(result.rows).filter((l) => l.startsWith('ship-') && l.endsWith('-reopen'))
   const withPeek = legs.some((l) => result.rows[l].some((r) => r.peekRefusals))
+  const livedIn = legs.some((l) => result.rows[l].some((r) => r.copy))
   const lines = [
-    `| Screen | Runs | Drawn | Whole screen | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: Ship${withPeek ? ' / Peek' : ''} |`,
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    `| Screen | Runs | Drawn | Whole screen | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: Ship${withPeek ? ' / Peek' : ''} |${livedIn ? ' Reopened from a copy of |' : ''}`,
+    `| --- | --- | --- | --- | --- | --- | --- | --- | --- |${livedIn ? ' --- |' : ''}`,
   ]
   for (const leg of legs) {
     const runs = result.rows[leg]
     const ss = runs.map(shipReopenSummary).filter(Boolean)
     const never = ss.filter((s) => s.drawn === null).length
     const refused = `${ss.reduce((n, s) => n + s.refusedShip, 0)}${withPeek ? ` / ${ss.reduce((n, s) => n + (s.refusedPeek ?? 0), 0)}` : ''}`
-    lines.push(`| ${leg.replace(/^ship-|-reopen$/g, '')} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.whole)))} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |`)
+    lines.push(`| ${leg.replace(/^ship-|-reopen$/g, '')} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.whole)))} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |${livedIn ? ` ${mid(ss.map((s) => s.copyEvents))?.toLocaleString('en') ?? '–'} events, ${mb1(mid(ss.map((s) => s.copyMb)))} |` : ''}`)
   }
   // One visit to every screen measured: the same run of each leg, its sets joined, the largest run.
   const runCount = Math.max(0, ...legs.map((l) => result.rows[l].length))
