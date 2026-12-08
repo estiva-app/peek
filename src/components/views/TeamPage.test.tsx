@@ -263,6 +263,14 @@ describe('a team’s page header (TP-02, TP-04)', () => {
     expect(screen.queryByText('No topics yet.')).toBeNull()
   })
 
+  it('a private team wears its lock in its page header, and an open one its people icon (PRI-4)', () => {
+    const { unmount } = mount(team({ isMember: false, private: true }))
+    expect(screen.getByLabelText('Private team')).toBeTruthy()
+    unmount()
+    mount(team({ isMember: true }))
+    expect(screen.queryByLabelText('Private team')).toBeNull()
+  })
+
   it('an open team that holds nothing still says No topics yet, to anyone (PRI-4)', () => {
     mount(team({ isMember: false, listed: [] }))
     expect(screen.queryByText('Nothing shared yet.')).toBeNull()

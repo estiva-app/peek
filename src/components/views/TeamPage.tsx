@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { IconBellOff, IconDotsVertical, IconHash, IconUsers } from '@tabler/icons-react'
+import { IconBellOff, IconDotsVertical, IconHash } from '@tabler/icons-react'
 import {
   EmptyState,
   IconButton,
@@ -39,7 +39,7 @@ import {
 } from '@/api'
 import { PageDot } from '@/components/PageListDot'
 import { Button } from '@/components/ui/Button'
-import { chatLabel, teamChatPath } from '@/components/views/TeamsColumn'
+import { chatLabel, TeamIcon, teamChatPath } from '@/components/views/TeamsColumn'
 import { useFolderActions } from '@/components/views/useFolderActions'
 import { useNotFollowing } from '@/components/views/useNotFollowing'
 import { FolderActionDialog } from '@/components/views/FolderActionDialog'
@@ -254,7 +254,7 @@ export function TeamPage({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader
-        leading={<IconUsers {...ICON} aria-hidden />}
+        leading={<TeamIcon team={team} />}
         title={team.name}
         after={<PageDot dot={pageDot} />}
         members={<MembersPill members={team.members.slice(0, 3).map((member) => faceOf(member.pubkey))} count={team.members.length} onClick={() => setMembers('list')} />}
