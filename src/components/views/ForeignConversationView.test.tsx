@@ -97,6 +97,15 @@ describe('ForeignConversationView', () => {
     }
   })
 
+  it('says "Wait a moment…" while a busy server or a spent minute holds the read back, never that it could not be read', () => {
+    for (const state of [{ failed: 'busy' } as const, { failed: 'rate_limited' } as const]) {
+      const { unmount } = render(<ForeignConversationView state={state} />)
+      expect(screen.getByText('Wait a moment…')).toBeInTheDocument()
+      expect(screen.queryByText('This conversation could not be read.')).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+
   it('says nothing was said only when the read actually succeeded', () => {
     render(<ForeignConversationView state={object({ comments: [] })} />)
     expect(screen.getByText('Nothing said about this yet.')).toBeInTheDocument()
