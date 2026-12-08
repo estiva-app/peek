@@ -561,7 +561,7 @@ export function TeamsColumnView({
           {othersShown.map((team) => (
             // A private team you are not in, as most are: its lock, and its Members under it (PRI-4).
             <NavItem key={team.id} href={`/app/teams/${team.id}`} label={team.name} icon={teamIcon(team)} active={openTeam === team.id && !chatOpen}>
-              {team.private && !team.isMember && membersRow(team)}
+              {team.private && !team.isMember && !unreadOnly && membersRow(team)}
             </NavItem>
           ))}
         </CollapsibleSection>
