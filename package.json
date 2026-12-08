@@ -27,7 +27,7 @@
     "@estiva-app/launcher": "^0.5.1",
     "@estiva-app/platform": "^0.21.0",
     "@estiva-app/protocol": "^0.75.0",
-    "@estiva-app/ui": "^0.136.0",
+    "@estiva-app/ui": "^0.136.1",
     "@tabler/icons-react": "^3.55.0",
     "@tiptap/extension-code-block-lowlight": "^3.22.1",
     "@tiptap/extension-link": "^3.22.1",
