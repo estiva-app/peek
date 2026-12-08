@@ -194,6 +194,14 @@ describe('the Teams column (step 3)', () => {
     expect(screen.getByRole('link', { name: 'Legal', hidden: true }).getAttribute('href')).toBe('/app/teams/legal')
   })
 
+  it('a private team you are not in and do not follow wears its lock in the other teams, with its Members under it (PRI-4)', async () => {
+    const leadership = team('lead', 'Leadership', { private: true, isMember: false })
+    mount({ teams: [ENGINEERING, leadership] })
+    await userEvent.click(screen.getByRole('button', { name: /^Other teams/ }))
+    expect(screen.getByRole('link', { name: /Leadership/ }).querySelector('[aria-label="Private team"]')).not.toBeNull()
+    expect(screen.getByRole('link', { name: /^Members · /, hidden: true }).getAttribute('href')).toBe('/app/teams/lead?members')
+  })
+
   it('the chat row carries the dot when its chat is unread, and only then', () => {
     mount({ chatUnread: { eng: true, design: false } })
     expect(row('engineering').closest('li, div')!.querySelector('[data-unread], [data-unread-dot]')).not.toBeNull()

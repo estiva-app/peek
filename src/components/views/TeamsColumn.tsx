@@ -39,6 +39,22 @@ export const chatLabel = (team: Team) => (team.company ? 'general' : team.name.t
 
 const ICON = { size: 16, stroke: 1.5 } as const
 
+/*
+  The team icon on every open team (Katerina, 16 November), and a lock on a private one that says what it means, in the
+  same words in every app (Katerina asked, 7 December): on the team only, never its topics, whether you are in it or not.
+
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
+*/
+function teamIcon(team: Team) {
+  return team.private ? (
+    <WithTooltip inline label="Private: only members see inside">
+      <IconLock {...ICON} aria-label="Private team" />
+    </WithTooltip>
+  ) : (
+    <IconUsers {...ICON} aria-hidden />
+  )
+}
+
 /**
  * Peek's Teams, as the navigation prototype draws it (Katerina, 16 November; the decisions' step 3): the kit's tree as
  * Ship's and Leaf's sidebars use it. Every item is a row that opens its page; its icon turns into the arrow that alone
@@ -452,21 +468,7 @@ export function TeamsColumnView({
         key={team.id}
         href={`/app/teams/${team.id}`}
         label={team.name}
-        /*
-          The team icon on every open team (Katerina, 16 November), and a lock on a private one that says what it means,
-          in the same words in every app (Katerina asked, 7 December). The lock is on the team only, never its topics.
-
-          why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
-        */
-        icon={
-          team.private ? (
-            <WithTooltip inline label="Private: only members see inside">
-              <IconLock {...ICON} aria-label="Private team" />
-            </WithTooltip>
-          ) : (
-            <IconUsers {...ICON} aria-hidden />
-          )
-        }
+        icon={teamIcon(team)}
         active={teamPageOpen(team)}
         defaultOpen
         {...(inside ? { openFor: inside } : {})}
@@ -516,20 +518,23 @@ export function TeamsColumnView({
           opens the team's Members where you are, which says "Ask a member to add you"; and when it shares nothing, says
           so (PRI-4's stories "its members" and "nothing shared yet").
         */}
-        {team.private && !team.isMember && !unreadOnly && (
-          <NavItem
-            href={`/app/teams/${team.id}?members`}
-            label={`Members · ${team.members.length}`}
-            icon={<IconUsers {...ICON} aria-hidden />}
-            {...(onOpenMembers ? { onPlainClick: () => onOpenMembers(team) } : {})}
-          />
-        )}
+        {team.private && !team.isMember && !unreadOnly && membersRow(team)}
         {team.private && !team.isMember && !unreadOnly && topicsShown.length === 0 && initiativesShown.length === 0 && !filesShown && (
           <EmptyState scope="rows" message="Nothing shared yet." />
         )}
       </NavItem>
     )
   }
+
+  /** A private team's Members row, for someone outside it: where you are, or its page in a new tab (PRI-4). */
+  const membersRow = (team: Team) => (
+    <NavItem
+      href={`/app/teams/${team.id}?members`}
+      label={`Members · ${team.members.length}`}
+      icon={<IconUsers {...ICON} aria-hidden />}
+      {...(onOpenMembers ? { onPlainClick: () => onOpenMembers(team) } : {})}
+    />
+  )
 
   const yoursShown = yours.map(section).filter(Boolean)
   // Under Unread, a team you are not in shows only while it is open (today's).
@@ -554,7 +559,10 @@ export function TeamsColumnView({
           contentClassName="gap-0.5"
         >
           {othersShown.map((team) => (
-            <NavItem key={team.id} href={`/app/teams/${team.id}`} label={team.name} icon={<IconUsers {...ICON} aria-hidden />} active={openTeam === team.id && !chatOpen} />
+            // A private team you are not in, as most are: its lock, and its Members under it (PRI-4).
+            <NavItem key={team.id} href={`/app/teams/${team.id}`} label={team.name} icon={teamIcon(team)} active={openTeam === team.id && !chatOpen}>
+              {team.private && !team.isMember && membersRow(team)}
+            </NavItem>
           ))}
         </CollapsibleSection>
       )}
