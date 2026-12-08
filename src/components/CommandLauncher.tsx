@@ -230,18 +230,7 @@ export function CommandLauncher(props: CommandLauncherProps) {
     useFileSearch,
     useMessageSearch: usePeekMessageSearch,
     plain: asWords,
-    manifests: {
-      creatableUnder,
-      applyAction,
-      // A read the server is too busy for finds nothing here, as any failed read always has: the launcher only shows
-      // what it found. A file opened from it says to wait (`resolveObjectAsViewer`).
-      resolveObject: (...args: Parameters<typeof resolveObject>) =>
-        resolveObject(...args).catch((error: unknown) => {
-          if (error instanceof Error && error.name === 'RelayReadError') return null
-          throw error
-        }),
-      objectLabel,
-    },
+    manifests: { creatableUnder, applyAction, resolveObject, objectLabel },
     // Read here, not in the package, so the on-device rule and its tests stay with Peek's own module (`lib/promptApi`).
     model: { canPrefill, downloadModel, hasPromptApi, prefillAvailability, promptForObject, promptForText },
     composer,
