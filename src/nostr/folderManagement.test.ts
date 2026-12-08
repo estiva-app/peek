@@ -180,8 +180,8 @@ describe('moving a file', () => {
   it.each([
     ['the sign-in ended', () => signViaEstivaId.mockRejectedValueOnce(new SignerTokenExpired()), 'your sign-in has ended. Sign in again.'],
     ['Estiva ID would not sign', () => signViaEstivaId.mockRejectedValueOnce(new SignRefused(403, 'Estiva ID refused to sign kind:1852 — inactive')), 'Estiva ID would not sign it.'],
-    ['the relay could not be reached', () => publishSigned.mockRejectedValueOnce(new TypeError('Failed to fetch')), 'the relay could not be reached. Try again.'],
-    ['the relay is busy', () => publishSigned.mockResolvedValueOnce({ ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: 503 }), 'the relay is busy. Try again in a moment.'],
+    ['the relay could not be reached', () => publishSigned.mockRejectedValueOnce(new TypeError('Failed to fetch')), 'the server could not be reached. Try again.'],
+    ['the relay is busy', () => publishSigned.mockResolvedValueOnce({ ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: 503 }), 'server busy, try again in a moment.'],
   ])('a move that fails on the way says so when %s', async (_case, fail, why) => {
     fail()
 

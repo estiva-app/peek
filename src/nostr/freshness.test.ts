@@ -451,7 +451,7 @@ describe('a recorded read failure explains the polling state (PEE-10)', () => {
       }),
     )
     expect(state).toMatchObject({ kind: 'polling', failure: 'refused' })
-    expect(describeFreshness(state, NOW)).toMatch(/relay refused the last read/i)
+    expect(describeFreshness(state, NOW)).toMatch(/server refused the last read/i)
   })
 
   it('ignores a failure old enough to say nothing about now', () => {
@@ -464,7 +464,7 @@ describe('a recorded read failure explains the polling state (PEE-10)', () => {
       }),
     )
     expect(state).not.toHaveProperty('failure')
-    expect(describeFreshness(state, NOW)).toMatch(/not connected to the relay/i)
+    expect(describeFreshness(state, NOW)).toMatch(/not connected to the server/i)
   })
 
   it('prefers the browser’s word when offline', () => {

@@ -285,7 +285,7 @@ export function conversationActions({
       console.warn('[nostr] building a message failed:', error)
       return { ok: false, reason: builtFailure(error) }
     }
-    const refusal = container.kind === 'channel' ? 'The relay refused the message.' : 'The relay refused the comment.'
+    const refusal = container.kind === 'channel' ? 'The server refused the message.' : 'The server refused the comment.'
     const result = await publishOwn(v, built.event, id, refusal)
     /*
       Sent before the conversation's first read — the composer is there while
@@ -427,7 +427,7 @@ export function conversationActions({
       const at = Date.now()
       const compose = (v: Viewer, waitMs?: number) =>
         composeEdit({ container, targetEventId, parentId: parentIn(key, v, targetEventId), body, files, embeds }, v.relayUrl, v.token, { at, waitMs })
-      return change(targetEventId, (v) => compose(v), 'The relay refused the edit.', (v) => compose(v, 0))
+      return change(targetEventId, (v) => compose(v), 'The server refused the edit.', (v) => compose(v, 0))
     },
     /*
       Taking back what is still being sent waits for it, and deletes what was sent: a reaction drawn before the
@@ -438,7 +438,7 @@ export function conversationActions({
       const sent = flight ? await flight : undefined
       if (sent && !sent.ok) return EARLIER_NOT_SENT
       const target = sent?.ok ? sent.id : targetEventId
-      return change(target, (v) => composeDeletion(target, v.token.pubkey), 'The relay refused the deletion.')
+      return change(target, (v) => composeDeletion(target, v.token.pubkey), 'The server refused the deletion.')
     },
     /*
       The reaction names whose message it is on (ACT-6), from the message as it is held — never sent without that
@@ -454,7 +454,7 @@ export function conversationActions({
         if (!target?.author) throw new Error(REACTION_TARGET_NOT_HELD)
         return composeReaction({ target, emoji }, v.relayUrl, v.token, { at, readKey })
       }
-      return change(targetEventId, (v) => compose(v, true), 'The relay refused the reaction.', (v) => compose(v, false))
+      return change(targetEventId, (v) => compose(v, true), 'The server refused the reaction.', (v) => compose(v, false))
     },
     resolve: (targetEventId, action, message, supportingEventId) =>
       container

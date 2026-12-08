@@ -894,7 +894,7 @@ export async function commentAsViewer(
 ): Promise<WriteResult> {
   const built = await composeCommentAsViewer(args, relayUrl, token)
   if (!built.ok) return built
-  const refusal = args.container.kind === 'channel' ? 'The relay refused the message.' : 'The relay refused the comment.'
+  const refusal = args.container.kind === 'channel' ? 'The server refused the message.' : 'The server refused the comment.'
   return publish(built.event, relayUrl, token, refusal)
 }
 
@@ -922,7 +922,7 @@ export async function editCommentAsViewer(
   relayUrl: string,
   token: StoredToken,
 ): Promise<WriteResult> {
-  return publish(await composeEdit(args, relayUrl, token), relayUrl, token, 'The relay refused the edit.')
+  return publish(await composeEdit(args, relayUrl, token), relayUrl, token, 'The server refused the edit.')
 }
 
 export interface EditArgs {
@@ -1027,7 +1027,7 @@ export async function composeReaction(
  * relay would have let through.
  */
 export async function deleteEventAsViewer(targetEventId: string, relayUrl: string, token: StoredToken): Promise<WriteResult> {
-  return publish(composeDeletion(targetEventId, token.pubkey), relayUrl, token, 'The relay refused the deletion.')
+  return publish(composeDeletion(targetEventId, token.pubkey), relayUrl, token, 'The server refused the deletion.')
 }
 
 /** React to a comment — `kind:7`. Taking it back is {@link deleteEventAsViewer} on the reaction. */
@@ -1036,7 +1036,7 @@ export async function reactAsViewer(
   relayUrl: string,
   token: StoredToken,
 ): Promise<WriteResult> {
-  return publish(await composeReaction(args, relayUrl, token), relayUrl, token, 'The relay refused the reaction.')
+  return publish(await composeReaction(args, relayUrl, token), relayUrl, token, 'The server refused the reaction.')
 }
 
 /** Resolve or reopen a comment — `kind:9101` at the message (PEEK-128, DMS-11). */
@@ -1062,7 +1062,7 @@ export async function resolveAsViewer(
     ...(args.message ? { rationale: args.message } : {}),
     ...(args.supportingEventId ? { supportingEventId: args.supportingEventId } : {}),
   })
-  return publish(unsigned, relayUrl, token, 'The relay refused the resolution.')
+  return publish(unsigned, relayUrl, token, 'The server refused the resolution.')
 }
 
 export type { FileComment, FileThreads }

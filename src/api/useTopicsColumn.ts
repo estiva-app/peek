@@ -188,7 +188,7 @@ async function readPast(viewer: Viewer, topics: readonly string[]) {
   for (const topic of ask) pastReading.add(`${pubkey}:${topic}`)
   try {
     const changes = await fetchChangesNaming({ relayUrl: viewer.relayUrl, accessToken: viewer.token.accessToken, pubkey }, ask)
-    if (!changes) throw new Error('the relay did not answer')
+    if (!changes) throw new Error('the server did not answer')
     if (held.pubkey !== pubkey) return
     const past = new Map(held.past)
     for (const topic of ask) past.set(topic, changes.filter((change) => change.tags.some((t) => t[0] === 'a' && t[1] === topic)))

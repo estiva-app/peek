@@ -25,7 +25,7 @@ describe('notSentNote — a send refused after the person left that conversation
       'Not sent in Design review: something went wrong, try again. Your text and files are back in its box.',
     )
     expect(notSentNote('Design review', 'rate-limited: slow down', { text: true, files: false, filesLost: true })).toBe(
-      'Not sent in Design review: too many at once, try again in a moment. Your text is back in its box. Its files could not be put back.',
+      'Not sent in Design review: wait a moment, then try again. Your text is back in its box. Its files could not be put back.',
     )
   })
 

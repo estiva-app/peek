@@ -133,7 +133,7 @@ import {
   TEXT_FIELD,
 } from '@estiva-app/interop'
 import { DOCUMENT_KIND, ISSUE_KIND, PROJECT_KIND, searchedKinds, TOPIC_KIND } from './projectFields'
-import type { ReferenceCandidate } from '@estiva-app/conversation'
+import { refusalReason, type ReferenceCandidate } from '@estiva-app/conversation'
 
 export interface ActResult {
   ok: boolean
@@ -1305,7 +1305,7 @@ export async function moveFileAsViewer(
     'failed' in published
       ? ownFailureWords(published.failed)
       : published.reason === RELAY_BUSY_MESSAGE
-        ? 'the relay is busy. Try again in a moment.'
+        ? refusalReason(RELAY_BUSY_MESSAGE) + '.'
         : refusal.why === 'team-archived'
           ? 'one of the teams is archived.'
           : refusal.why === 'not-a-member'
@@ -1347,7 +1347,7 @@ function ownFailureWords(error: unknown): string {
   if (error instanceof SignerTokenExpired) return 'your sign-in has ended. Sign in again.'
   if (error instanceof SignRefused) return 'Estiva ID would not sign it.'
   if (error instanceof SignerNoAnswer) return 'Estiva ID did not answer. Try again.'
-  return 'the relay could not be reached. Try again.'
+  return 'the server could not be reached. Try again.'
 }
 
 /**

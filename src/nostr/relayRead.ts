@@ -294,12 +294,12 @@ export function describeRelayFailure(kind: RelayFailureKind): string {
     case 'not_a_member':
       return 'You are not a member of this team, so its contents are not visible to you.'
     case 'refused':
-      return 'The relay refused this read. Showing what was already saved.'
+      return 'The server refused this read. Showing what was already saved.'
     case 'rate_limited':
-      return 'The relay is busy right now. Showing what was already saved, and asking again shortly.'
+      return 'Wait a moment… Showing what was already saved.'
     case 'unreachable':
-      return 'Could not reach the relay. Showing what was already saved.'
+      return 'Could not reach the server. Showing what was already saved.'
     case 'silent':
-      return "The relay isn't answering. Showing what was already saved."
+      return "The server isn't answering. Showing what was already saved."
   }
 }
