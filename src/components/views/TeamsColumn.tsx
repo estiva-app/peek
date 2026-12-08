@@ -3,6 +3,7 @@ import { IconFolder, IconHash, IconLock, IconPlus, IconUsers } from '@tabler/ico
 import { CollapsibleSection, EmptyState, KindIcon, NavItem, NavTree, shortcutLabel, SkeletonList, SkeletonRow, UnreadDot, WithTooltip, type UnreadDotTone } from '@estiva-app/ui'
 import { KIND_BARE_FILE, type ForeignObject } from '@estiva-app/interop'
 import {
+  listHolding,
   teamPlaces,
   useConversationBadges,
   useLeavesTopic,
@@ -127,7 +128,9 @@ export function TeamsColumn({
   const mark = async (team: Team, topic: ForeignObject, space: boolean) => {
     if (!topic.address) return
     const title = topic.slots.title?.value ?? 'This topic'
-    const result = await markSpace(team.id, topic.address, space)
+    // A topic everyone reads is on the front's list, and is marked there (PRI-6).
+    const list = listHolding(team, topic)
+    const result = await markSpace(list, topic.address, space)
     if (!result.ok) return showToast({ label: result.reason, type: 'error', failure: 'not-saved' })
     showToast({
       label: space
@@ -135,7 +138,7 @@ export function TeamsColumn({
         : `${title} is an initiative now: it shows under Initiatives for everyone in it.`,
       type: 'success',
       actionLabel: 'Undo',
-      onAction: () => void markSpace(team.id, topic.address!, !space).then((undone) => !undone.ok && showToast({ label: undone.reason, type: 'error', failure: 'not-saved' })),
+      onAction: () => void markSpace(list, topic.address!, !space).then((undone) => !undone.ok && showToast({ label: undone.reason, type: 'error', failure: 'not-saved' })),
     })
   }
 
@@ -323,6 +326,16 @@ function TeamInitiativesFold({
 }
 
 /** The rows in a team's Files fold: each file with its kind's icon; a project folds its issues, open for the open one. */
+/**
+ * Who sees a file in a private team, as its row and its message box say it (PRI-6): "Everyone" when it is stored on the
+ * team's front, "<team> only" when inside. Absent on an open team, where everyone does.
+ */
+export function readsOf(team: Pick<Team, 'name' | 'private' | 'front' | 'isMember'>, file: Pick<ForeignObject, 'scopedTo'>): string | undefined {
+  // Someone outside sees only what everyone reads: nothing to tell apart.
+  if (!team.private || !team.front || !team.isMember) return undefined
+  return file.scopedTo === team.front ? 'Everyone' : `${team.name} only`
+}
+
 function TeamFileRows({
   team,
   selectedRef,
@@ -347,7 +360,7 @@ function TeamFileRows({
   return (
     <>
       {shown.map((file) => (
-        <TreeRow key={file.ref} file={file} selectedRef={selectedRef} {...(parent ? { expand: [parent.ref] } : {})} onControl={onControl} />
+        <TreeRow key={file.ref} file={file} selectedRef={selectedRef} {...(parent ? { expand: [parent.ref] } : {})} onControl={onControl} reads={readsOf(team, file)} />
       ))}
     </>
   )
@@ -454,6 +467,7 @@ export function TeamsColumnView({
         place={place}
         notFollowing={notFollowingOf?.(team, topic) ?? false}
         leaves={leavesOf?.(topic) ?? false}
+        reads={readsOf(team, topic)}
         // A member turns one into the other (T-31): Make it an initiative on a topic, Make it a topic on an initiative.
         space={
           team.isMember && onMarkSpace

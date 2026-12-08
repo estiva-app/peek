@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { IconListSearch, IconPlus } from '@tabler/icons-react'
 import { EmptyState, ListColumn, NavItem, NavTree, SkeletonList, Toolbar, ToolbarButton, type UnreadDotTone } from '@estiva-app/ui'
 import type { ForeignObject } from '@estiva-app/interop'
-import { initiativesOf, ListedFillsProvider, listingOf, useConversationBadges, useFolders, useListedNews, usePeekActions, useTeams, useTopicsColumn, type RowNewsItem, type TopicsColumnState } from '@/api'
+import { initiativesOf, ListedFillsProvider, listHolding, listingOf, useConversationBadges, useFolders, useListedNews, usePeekActions, useTeams, useTopicsColumn, type RowNewsItem, type TopicsColumnState } from '@/api'
 import { useToast } from '@/lib/toast'
 import { TreeRow } from '@/components/views/FileTreeView'
 
@@ -66,7 +66,7 @@ export function TopicsColumn({ selectedRef, exploring = false, onControl }: {
     return {
       action: listing.space ? 'unmark' : 'mark',
       onToggle: () =>
-        void markSpace(listing.team.id, topic.address!, !listing.space).then((result) => {
+        void markSpace(listHolding(listing.team, topic), topic.address!, !listing.space).then((result) => {
           if (!result.ok) showToast({ label: result.reason, type: 'error', failure: 'not-saved' })
         }),
     }

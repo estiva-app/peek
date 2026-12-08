@@ -37,8 +37,13 @@ export interface Team {
   isMember: boolean
   /** The viewer follows it, privately (§11.8). Never true of a team they are in: being in it says more. */
   isFollowing: boolean
-  /** What its list holds, in its order, each with whether it is one of its spaces. */
-  listed: readonly ListedEntry[]
+  /**
+   * What its list holds, in its order, each with whether it is one of its spaces. A private team's member gets its own
+   * list, then its front's, each entry there marked `front` (SPEC §3.1 "list"); someone outside, only the front's.
+   */
+  listed: readonly (ListedEntry & { front?: true })[]
+  /** A private team's front: where what the whole company reads is stored (SPEC §3). */
+  front?: string
   /** Its chat's address: the team's own `39000`, as a level on the chat names it. */
   chatAddress: string
   /**
@@ -135,6 +140,14 @@ function load(key: string, ids: readonly string[], chats: readonly string[], aga
   return run
 }
 
+/** A team's own entries, then its front's not already among them, each marked `front`. */
+function bothListed(own: readonly SignedEvent[], front: readonly SignedEvent[]): (ListedEntry & { front?: true })[] {
+  const mine = listedOf(own)
+  const key = (entry: ListedEntry) => ('address' in entry ? entry.address : entry.id)
+  const held = new Set(mine.map(key))
+  return [...mine, ...listedOf(front).flatMap((entry) => (held.has(key(entry)) ? [] : [{ ...entry, front: true as const }]))]
+}
+
 /** The Folders that are teams: every top-level Folder with state, the archived ones too (the page keeps their notice). */
 export function teamFolders(folders: readonly FolderSummary[]): FolderSummary[] {
   const ids = new Set(topLevelFolders(folders.map((folder) => ({ ...folder, archived: undefined }))).map((folder) => folder.id))
@@ -168,7 +181,8 @@ export function teamOf(folder: FolderSummary, read: TeamsRead, viewer: string): 
     members,
     isMember,
     isFollowing: !isMember && list?.teams[folder.id] !== undefined,
-    listed: listedOf(listing),
+    listed: bothListed(listing, folder.front ? (read.listings[folder.front] ?? []) : []),
+    ...(folder.front ? { front: folder.front } : {}),
     chatAddress,
     chat,
     facts: { roster, listing, ...(list ? { teams: list } : {}) },
@@ -187,7 +201,8 @@ export function useTeams({ read = true }: {
   const { folders } = useFolders({ read })
   const viewer = heldToken()?.pubkey
   const folderList = useMemo(() => (folders ? teamFolders(folders) : null), [folders])
-  const ids = useMemo(() => (folderList ?? []).map((folder) => folder.id).sort(), [folderList])
+  // A private team's front is read beside it, in the same request: its list is what the whole company reads (PRI-6).
+  const ids = useMemo(() => (folderList ?? []).flatMap((folder) => (folder.front ? [folder.id, folder.front] : [folder.id])).sort(), [folderList])
   const chats = useMemo(() => (folderList ?? []).map(chatAddressOf).sort(), [folderList])
   const key = viewer && folderList ? `${viewer}|${ids.join(',')}` : ''
   const state = useSyncExternalStore(subscribe, snapshot, snapshot)
@@ -225,6 +240,27 @@ export function useTeams({ read = true }: {
   }, [folderList, viewer, state, key])
 
   return { teams, failed: state.key === key && state.failed, reload }
+}
+
+/**
+ * Who reads what is written under this `h`, for a member of a private team (PRI-6), from what this tab holds:
+ * `reads` is what the message box says ("Everyone" or "<team> only"), and `inside` names the team and its members
+ * when only they read it, so a mention of anyone else is warned of. `undefined` on an open team, or for someone outside.
+ */
+export function useRoomOf(h: string | undefined): { reads: string; inside?: { name: string; members: ReadonlySet<string> } } | undefined {
+  const { teams } = useTeams({ read: false })
+  return useMemo(() => {
+    if (!h || !teams) return undefined
+    const team = teams.find((candidate) => candidate.private && candidate.isMember && (candidate.id === h || candidate.front === h))
+    if (!team?.front) return undefined
+    if (team.front === h) return { reads: 'Everyone' }
+    return { reads: `${team.name} only`, inside: { name: team.name, members: new Set(team.members.map((member) => member.pubkey)) } }
+  }, [h, teams])
+}
+
+/** The list that holds a file of this team: its front's for one stored there (SPEC §3.1), else the team's own. */
+export function listHolding(team: Pick<Team, 'id' | 'front'>, file: { scopedTo?: string }): string {
+  return team.front && file.scopedTo === team.front ? team.front : team.id
 }
 
 /** The team whose list names this file, and whether as one of its spaces; `undefined` when none does, or none is held. */

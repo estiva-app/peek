@@ -40,6 +40,7 @@ import {
   type WriteResult,
   TOPIC_NOT_CREATED,
   topicTextBack,
+  useRoomOf,
 } from '@/api'
 import { groupReactions, offersEditAndDelete, REACTION_HORIZON, type ReactionEvent } from '@estiva-app/conversation'
 import type { People } from '@estiva-app/interop'
@@ -219,6 +220,8 @@ export function useFileConversationView({
   })
   const people = useWorkspaceDirectory()
   const { showToast } = useToast()
+  // In a private team, the box says who reads what is written here, and warns of a mention nobody there can read (PRI-6).
+  const room = useRoomOf(container?.kind === 'file' ? container.h : undefined)
   /*
     You are a member of what you comment in (SPEC §11.8): a root or a reply of
     yours makes you one, on the relay's own events, so nothing is written for
@@ -747,6 +750,8 @@ export function useFileConversationView({
       <ConversationBox
         onSend={handleSend}
         contextLabel={title}
+        reads={room?.reads}
+        inside={room?.inside}
         draftKey={draftKey ?? (container?.kind === 'file' ? draftKeys.object(container.address) : undefined)}
         here={container?.kind === 'file' ? container.address : undefined}
       />

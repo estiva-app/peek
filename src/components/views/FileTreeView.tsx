@@ -1,5 +1,5 @@
 import { useContext, useState, type ReactNode } from 'react'
-import { EmptyState, KindIcon, NavItem, WithTooltip, shortcutLabel, SkeletonList, SkeletonRow, useRememberedOpen, type UnreadDotTone } from '@estiva-app/ui'
+import { Chip, EmptyState, KindIcon, NavItem, WithTooltip, shortcutLabel, SkeletonList, SkeletonRow, useRememberedOpen, type UnreadDotTone } from '@estiva-app/ui'
 import { IconBellOff, IconHash } from '@tabler/icons-react'
 import { KIND_BARE_FILE } from '@estiva-app/interop'
 import type { FolderContents, ForeignObject } from '@estiva-app/interop'
@@ -125,7 +125,10 @@ export function TreeRow({
   tones,
   place,
   notFollowing = false,
+  reads,
 }: {
+  /** Who sees it, on a private team's row: "Everyone" or "<team> only". Absent on an open team. */
+  reads?: string
   file: ForeignObject
   listed?: ForeignObject[]
   unread?: Record<string, boolean>
@@ -295,6 +298,13 @@ export function TreeRow({
         the chip's words were too long and covered the name; "the tooltip … should appear when hovering over the bell").
         A screen reader still hears "Not following".
       */
+      {...(reads && !notFollowing
+        ? {
+            // Who sees it, in a private team (PRI-6, the prototype Miky approved on 7 December): "Everyone" or "<team> only".
+            hint: <Chip size="small" label={reads} />,
+            tooltip: reads,
+          }
+        : {})}
       {...(notFollowing
         ? {
             hint: (

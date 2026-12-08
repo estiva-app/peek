@@ -47,6 +47,24 @@ describe('teamOf', () => {
     ])
   })
 
+  it('a private team’s member gets its own list and then its front’s, the front’s marked; someone outside only the front’s (PRI-6)', () => {
+    const FRONT = '44444444-4444-4444-8444-444444444444'
+    const ASK = `30840:${MIKY}:ask`
+    const privateTeam: FolderSummary = { ...folder, private: true, front: FRONT }
+    const frontListing = signed({ kind: 30890, created_at: 1_700_000_300, tags: [['d', FRONT], ['a', ASK, '', 'space']] }, RELAY)
+    const member = { ...read([MIKY]), listings: { [TEAM]: [listing], [FRONT]: [frontListing] } }
+    const asMember = teamOf(privateTeam, member, MIKY)
+    expect(asMember.front).toBe(FRONT)
+    expect(asMember.listed).toEqual([
+      { address: SPACE, space: true },
+      { address: TOPIC, space: false },
+      { address: ASK, space: true, front: true },
+    ])
+    // Someone outside reads no listing of the team itself.
+    const outside = { ...read([MIKY]), listings: { [TEAM]: [], [FRONT]: [frontListing] } }
+    expect(teamOf(privateTeam, outside, KATERINA).listed).toEqual([{ address: ASK, space: true, front: true }])
+  })
+
   it('a space its list names by id alone is still its space: not moved by a non-member', () => {
     const byId = signed({ kind: 30890, created_at: 1_700_000_200, tags: [['d', TEAM], ['o', 'roadmap', '', 'space']] }, RELAY)
     const team = (who: string) => teamOf(folder, { ...read([MIKY]), listings: { [TEAM]: [byId] } }, who)

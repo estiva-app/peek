@@ -20,11 +20,16 @@ export function SummaryCount({ text }: { text: string }) {
  * short-summary prototype's `PeekStartTopic` (Miky, 15 Oct). Empty is fine: the
  * topic is started without one.
  */
-export function SummaryField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function SummaryField({ value, onChange, helper = true }: {
+  value: string
+  onChange: (value: string) => void
+  /** Its helper line; a private team's dialog drops it (Journal Decision, 7 December: no explaining lines). */
+  helper?: boolean
+}) {
   const long = summaryLength(value) > SUMMARY_LIMIT
   return (
     // @estiva-escape(no-field-outside-a-form): one field of Start a topic's Form, drawn only inside it
-    <Field label="Summary" helper={long ? undefined : 'One or two sentences. It shows under the title, in lists and on cards.'}>
+    <Field label="Summary" helper={long || !helper ? undefined : 'One or two sentences. It shows under the title, in lists and on cards.'}>
       <Textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}

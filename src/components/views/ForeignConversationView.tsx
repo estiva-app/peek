@@ -33,6 +33,7 @@ const COMMENTS = 'flex flex-col gap-1 p-4'
  */
 export function ForeignConversationView({
   state,
+  unreadableTopic = false,
   people,
   onOpenThread,
   openThreadId,
@@ -41,6 +42,8 @@ export function ForeignConversationView({
   deletedRoots,
 }: {
   state: ForeignConversationState
+  /** The address is a topic's: one that does not resolve says "You can't open this topic." rather than a failure. */
+  unreadableTopic?: boolean
   /** Names and avatars for comment authors. Absent renders shortened keys. */
   people?: People
   /**
@@ -71,7 +74,20 @@ export function ForeignConversationView({
    */
   deletedRoots?: readonly { id: string; createdAt: number; unseen?: true }[]
 }) {
-  useReportFailure(state === 'unresolved' || (typeof state === 'object' && 'failed' in state) ? 'not-loaded' : undefined)
+  /*
+    A topic the relay answers nothing for is one you may not read (inside a private team you are not in) or one that is
+    gone: no access, in the kit's words for a link you cannot open, and not a failure to report (PRI-6). The relay never
+    says which, so neither does this.
+  */
+  const noAccess = state === 'unresolved' && !!unreadableTopic
+  useReportFailure(!noAccess && (state === 'unresolved' || (typeof state === 'object' && 'failed' in state)) ? 'not-loaded' : undefined)
+  if (noAccess) {
+    return (
+      <div className={COMMENTS}>
+        <EmptyState scope="section" message="You can't open this topic." />
+      </div>
+    )
+  }
   if (state === 'loading') {
     return (
       <div className="p-4" data-loading="foreign-conversation">

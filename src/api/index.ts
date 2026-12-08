@@ -116,7 +116,7 @@ export {
   useUrgentReplyThreads,
   type ReplyStream,
 } from './useNewReplyThreads'
-export { chatMessagesOf, entryNames, listingOf, mayChangeTopicIn, mayMove, spaceTeamOf, teamFactsOf, teamFolders, teamOf, teamPlaces, useLeavesTopic, useMayMove, useTeamChatActive, useTeamChatNews, useTeamChatUnread, useTeamFiles, useTeams, useTeamTopics, type ListedEntry, type Team } from './useTeams'
+export { chatMessagesOf, entryNames, listHolding, listingOf, mayChangeTopicIn, mayMove, spaceTeamOf, teamFactsOf, teamFolders, teamOf, teamPlaces, useLeavesTopic, useMayMove, useRoomOf, useTeamChatActive, useTeamChatNews, useTeamChatUnread, useTeamFiles, useTeams, useTeamTopics, type ListedEntry, type Team } from './useTeams'
 export { useMentionConversation, type MentionConversation } from './useMentionConversation'
 export { placeLevelChanged, topicFollowTarget, usePlaceFollow, type FollowTarget, type PlaceFollow } from './usePlaceFollow'
 export { useListedConversations, type ListedSource, type ListedState } from './useListedConversations'

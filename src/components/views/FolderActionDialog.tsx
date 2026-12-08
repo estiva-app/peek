@@ -94,16 +94,18 @@ export function FolderActionDialog({
       <StartTopicDialog
         folderName={name}
         defaultFolder={folder.id}
+        team={folder}
         onClose={onClose}
-        onCreate={async (title, _chosen, summary) => {
+        onCreate={async (title, _chosen, summary, front) => {
           /*
             Started from its team, it is one of the team's topics (#): today's space mark, carried by the add that lists
             it, as the + on its row and the column's New topic do (Katerina, 16 November, T-12, Q-16). One write: as a
             second one it lost to the add, and the topic came out an initiative (17 November).
           */
-          const result = await createTopic({ folder: folder.id, title, summary, hasState: folder.hasState, folderName: name, space: true })
+          // Everyone: stored and listed on the private team's front, which the relay made with state (SPEC §3).
+          const result = await createTopic({ folder: front ?? folder.id, title, summary, hasState: front ? true : folder.hasState, folderName: name, space: true })
           if (!result.ok) {
-            showToast({ label: result.reason, type: 'error', failure: 'not-created' })
+            showToast({ label: folder.private ? `Couldn't start ${title}. Try again.` : result.reason, type: 'error', failure: 'not-created' })
             return false
           }
           // Its row in Teams once it is written: shown and marked, as the open page's (T-12).

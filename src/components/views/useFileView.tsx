@@ -250,6 +250,7 @@ export function useFileView({
           children: (
             <ForeignConversationView
               state={conversation}
+              unreadableTopic={Number(address?.split(':')[0]) === KIND_BARE_FILE}
               people={people}
               onOpenThread={onOpenThread}
               openThreadId={openThreadId}

@@ -44,19 +44,21 @@ export function HeaderStartTopic({ column, defaultFolder, onClose }: {
       folders={topLevel}
       defaultFolder={defaultFolder}
       onClose={onClose}
-      onCreate={async (title, chosen, summary) => {
-        const folder = chosen ?? defaultFolder
-        if (!folder) return false
+      onCreate={async (title, chosen, summary, front) => {
+        const team = chosen ?? defaultFolder
+        if (!team) return false
         // `hasState` from the listing `listFolders` answered, never guessed: a `kind:1852` against a Folder with no state empties it.
-        const listed = folders?.find((candidate) => candidate.id === folder)
+        const listed = folders?.find((candidate) => candidate.id === team)
+        // Everyone in a private team: stored and listed on its front, which the relay made with state (SPEC §3).
+        const folder = front ?? team
         /*
           Started from Teams, it is one of the team's topics (#): today's space mark, carried by the add that lists it,
           so it sits under its team rather than in Initiatives (Katerina, 16 November: a team's topics are its lasting
           rooms). One write: as a second one it lost to the add, and the topic came out an initiative (17 November).
         */
-        const result = await createTopic({ folder, title, summary, hasState: listed?.hasState ?? false, folderName: listed?.name, ...(column === 'folders' ? { space: true } : {}) })
+        const result = await createTopic({ folder, title, summary, hasState: front ? true : (listed?.hasState ?? false), folderName: listed?.name, ...(column === 'folders' ? { space: true } : {}) })
         if (!result.ok) {
-          showToast({ label: result.reason, type: 'error', failure: 'not-created' })
+          showToast({ label: listed?.private ? `Couldn't start ${title}. Try again.` : result.reason, type: 'error', failure: 'not-created' })
           return false
         }
         // Its row in the column beside, once it is written: shown and marked, as the open page's (T-12).
