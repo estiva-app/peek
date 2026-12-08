@@ -1,6 +1,7 @@
 import type { ForeignObject, People } from '@estiva-app/interop'
 import type { ForeignConversationState } from '@/api'
 import { EmptyState, SkeletonList } from '@estiva-app/ui'
+import { WAITING_LINE } from '@estiva-app/conversation'
 import { CommentRow, type DrawableComment } from '@/components/views/CommentRow'
 import { useReportFailure } from '@/lib/failureReports'
 
@@ -99,9 +100,11 @@ export function ForeignConversationView({
     2026-09-11). It sits in the comments' own box, so their inset places it.
   */
   if (state === 'unresolved' || 'failed' in state) {
+    // A busy server or a spent minute is read again on the refresh timer, so the conversation still comes (37b768b1).
+    const comes = state !== 'unresolved' && (state.failed === 'busy' || state.failed === 'rate_limited')
     return (
       <div className={COMMENTS}>
-        <EmptyState scope="section" message="This conversation could not be read." />
+        <EmptyState scope="section" message={comes ? WAITING_LINE : 'This conversation could not be read.'} />
       </div>
     )
   }
