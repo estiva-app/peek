@@ -325,7 +325,6 @@ function TeamInitiativesFold({
   )
 }
 
-/** The rows in a team's Files fold: each file with its kind's icon; a project folds its issues, open for the open one. */
 /**
  * Who sees a file in a private team, as its row and its message box say it (PRI-6): "Everyone" when it is stored on the
  * team's front, "<team> only" when inside. Absent on an open team, where everyone does.
@@ -336,6 +335,7 @@ export function readsOf(team: Pick<Team, 'name' | 'private' | 'front' | 'isMembe
   return file.scopedTo === team.front ? 'Everyone' : `${team.name} only`
 }
 
+/** The rows in a team's Files fold: each file with its kind's icon; a project folds its issues, open for the open one. */
 function TeamFileRows({
   team,
   selectedRef,

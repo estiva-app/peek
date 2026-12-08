@@ -4,7 +4,7 @@ import type { FolderRef, FolderSummary, ForeignObject } from '@estiva-app/intero
 import type { Failure } from '@estiva-app/platform'
 import type { RenameOutcome } from '@/api'
 import { ArchiveDialog, MoveDialog, type MoveChoice, type MovePlace } from '@estiva-app/ui'
-import { fileArchiveChanged, folderLoad, placeLevelChanged, reloadFoldersOnScreen, topicFollowTarget, useForeignObjects, useMembership, usePeekActions, useReloadHeldObject, isRestorableDelete, useTeams, entryNames } from '@/api'
+import { fileArchiveChanged, folderLoad, placeLevelChanged, reloadFoldersOnScreen, topicFollowTarget, useForeignObjects, useMembership, usePeekActions, useReloadHeldObject, isRestorableDelete, useTeams, entryNames, mayChangeTopicIn } from '@/api'
 import { ConfirmDelete } from '@/components/ConfirmDelete'
 import { FileDetailsDialog } from '@/components/FileDetailsDialog'
 import { ARCHIVE_WORDS, archiveImpactWords, kindNoun } from '@/lib/archiveWords'
@@ -699,9 +699,9 @@ export function useFileControls({
     ) : (
       <FileDetailsDialog
         file={dialog.file}
-        onRename={fileControlsOf(dialog.file).rename ? (title) => rename(dialog.file, title) : undefined}
+        onRename={fileControlsOf(dialog.file).rename && mayChangeTopicIn(teams, dialog.file.folder) ? (title) => rename(dialog.file, title) : undefined}
         summary={fileControlsOf(dialog.file).summarize?.current}
-        onSummarize={fileControlsOf(dialog.file).summarize ? (summary) => summarize(dialog.file, summary) : undefined}
+        onSummarize={fileControlsOf(dialog.file).summarize && mayChangeTopicIn(teams, dialog.file.folder) ? (summary) => summarize(dialog.file, summary) : undefined}
         initialEditing={dialog.editing}
         onClose={() => setDialog(null)}
       />

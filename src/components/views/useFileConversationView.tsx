@@ -650,6 +650,7 @@ export function useFileConversationView({
     openRoot && openView ? (
       <ThreadPanel
         conversation={openView.data}
+        inside={room?.inside}
         replies={threadReplies ?? openView.replies}
         resolutionEvents={openView.resolutionEvents}
         isResolved={openView.data.isResolved ?? false}

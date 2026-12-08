@@ -498,7 +498,6 @@ export function ClosedBox({ reason }: { reason: string }) {
   return <CommentBox label="Message" placeholder={null} people={NO_PEOPLE} send={SENDS_NOTHING} closed={{ reason }} />
 }
 
-/** What the empty box says. */
 /**
  * The people mentioned in the box who are not in `inside`'s team, by name, as the box is typed in (PRI-6; the
  * Accepted Journal Decision "@ offers anyone, the box warns"). Nothing is refused: the message still sends.
@@ -506,11 +505,15 @@ export function ClosedBox({ reason }: { reason: string }) {
 function useMentionedOutside(inside: { members: ReadonlySet<string> } | undefined) {
   const [names, setNames] = useState<readonly string[]>([])
   const off = useRef<(() => void) | null>(null)
+  const reread = useRef<(() => void) | null>(null)
   const members = useRef(inside?.members)
   members.current = inside?.members
+  // The team's members can arrive after a mention was typed: read the box again then, not on the next keystroke.
+  useEffect(() => reread.current?.(), [inside?.members])
   const watch = useCallback((editor: Editor | null) => {
     off.current?.()
     off.current = null
+    reread.current = null
     if (!editor) return
     const read = () => {
       const team = members.current
@@ -525,6 +528,7 @@ function useMentionedOutside(inside: { members: ReadonlySet<string> } | undefine
       setNames((was) => (was.join('\n') === found.join('\n') ? was : found))
     }
     read()
+    reread.current = read
     editor.on('update', read)
     off.current = () => editor.off('update', read)
   }, [])
@@ -539,6 +543,7 @@ export function outsideLine(names: readonly string[], team: string): string {
   return `${list} aren't in ${team} and won't see this.`
 }
 
+/** What the empty box says. */
 function Placeholder({ kind }: { kind: BoxKind }) {
   if (kind === 'reply') return <span>Reply...</span>
   return (

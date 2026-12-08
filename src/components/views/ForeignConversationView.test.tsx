@@ -99,7 +99,7 @@ describe('ForeignConversationView', () => {
 
   it('a topic that does not resolve (inside a private team you are not in) says you cannot open it, not that the read failed (PRI-6)', () => {
     render(<ForeignConversationView state="unresolved" unreadableTopic />)
-    expect(screen.getByText("You can't open this topic.")).toBeInTheDocument()
+    expect(screen.getByText("You can't open this topic")).toBeInTheDocument()
     expect(screen.queryByText('This conversation could not be read.')).not.toBeInTheDocument()
   })
 

@@ -255,7 +255,7 @@ export function useFilePane(
         by={people?.[deleted.by]?.displayName ?? file.people?.[deleted.by]?.displayName ?? '—'}
         when={formatDateLabel(deleted.at * 1000)}
         onRestore={
-          restore && file.naddr
+          restore && file.naddr && changes
             ? () =>
                 restoreFile({ naddr: file.naddr!, actionId: restore.id }).then((result) => {
                   if (!result.ok) showToast({ label: result.reason, type: 'error', failure: 'not-restored' })

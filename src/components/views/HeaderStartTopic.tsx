@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconEdit } from '@tabler/icons-react'
 import { ToolbarButton } from '@estiva-app/ui'
-import { showStartedTopicWhenWritten, topLevelFolders, useFolders, useForeignObjects } from '@/api'
+import { mayChangeTopicIn, showStartedTopicWhenWritten, topLevelFolders, useFolders, useForeignObjects, useTeams } from '@/api'
 import { StartTopicDialog } from '@/components/StartTopicDialog'
 import type { ListColumnName } from '@/lib/openedFrom'
 import { filePath } from '@/lib/objectUrl'
@@ -34,7 +34,9 @@ export function HeaderStartTopic({ column, defaultFolder, onClose }: {
   const { showToast } = useToast()
   const { createTopic } = useForeignObjects()
   const { folders } = useFolders()
-  const topLevel = useMemo(() => (folders ? topLevelFolders(folders) : null), [folders])
+  const { teams } = useTeams({ read: false })
+  // Not a private team the viewer is outside of: only its members start a topic there, in either room (PRI-6).
+  const topLevel = useMemo(() => (folders ? topLevelFolders(folders).filter((folder) => mayChangeTopicIn(teams, folder.id)) : null), [folders, teams])
   // The dialog picks its first Folder when it mounts, so it waits for the list rather than open on none.
   if (!topLevel) return null
   return (

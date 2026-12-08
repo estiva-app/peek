@@ -49,9 +49,12 @@ export function StartTopicDialog({
   initialSummary = '',
   noun = 'topic',
   team,
+  initialReads = 'team',
   onCreate,
   onClose,
 }: {
+  /** Who can see it, chosen first: a topic started again after a refusal keeps the choice it was started with. */
+  initialReads?: 'team' | 'everyone'
   /** The team it goes in, when the caller already knows it: a private one asks who can see the topic. Ignored if `folders` is passed. */
   team?: FolderSummary
   /** What it starts, by its word: a team's topic, or an initiative (today's topic in the new word, Katerina, 16 November). The data is the same. */
@@ -106,7 +109,7 @@ export function StartTopicDialog({
   const privateTeam = parent ? undefined : choosing ? chosen : team
   const front = privateTeam?.private ? privateTeam.front : undefined
   const teamWord = privateTeam?.name ?? where
-  const [reads, setReads] = useState<'team' | 'everyone'>('team')
+  const [reads, setReads] = useState<'team' | 'everyone'>(initialReads)
 
   return (
     // The kit's FormDialog (C10): Enter in the title and the footer's Start send it the same way, and it closes once that went through.

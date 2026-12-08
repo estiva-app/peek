@@ -1,6 +1,6 @@
 import type { ForeignObject, People } from '@estiva-app/interop'
 import type { ForeignConversationState } from '@/api'
-import { EmptyState, SkeletonList } from '@estiva-app/ui'
+import { EmptyState, NoAccessNotice, SkeletonList } from '@estiva-app/ui'
 import { WAITING_LINE } from '@estiva-app/conversation'
 import { CommentRow, type DrawableComment } from '@/components/views/CommentRow'
 import { useReportFailure } from '@/lib/failureReports'
@@ -81,13 +81,9 @@ export function ForeignConversationView({
   */
   const noAccess = state === 'unresolved' && !!unreadableTopic
   useReportFailure(!noAccess && (state === 'unresolved' || (typeof state === 'object' && 'failed' in state)) ? 'not-loaded' : undefined)
-  if (noAccess) {
-    return (
-      <div className={COMMENTS}>
-        <EmptyState scope="section" message="You can't open this topic." />
-      </div>
-    )
-  }
+  // The kit's notice, as Ship and Leaf open a link to a file you can't read (no title: the link tells nothing).
+  if (noAccess) return <NoAccessNotice what="topic" />
+
   if (state === 'loading') {
     return (
       <div className="p-4" data-loading="foreign-conversation">
