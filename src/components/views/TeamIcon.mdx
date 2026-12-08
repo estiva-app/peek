@@ -1,0 +1,34 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Folders/TeamIcon" />
+
+# TeamIcon
+
+A team's icon: the people on an open team, a lock on a private one.
+
+**Seen in** — No story of its own: the Teams column's stories draw it on every team row.
+
+## When
+
+- Wherever a team itself is named with an icon: its row in the Teams column (yours and Other teams) and its page header.
+
+## When not
+
+- For a topic, a chat or a file inside a team. The lock is on the team only, never on what is inside it.
+
+No alternative: those keep their own plain icons, and an icon is not a part.
+
+## How
+
+```tsx
+import { TeamIcon } from '@/components/views/TeamsColumn'
+
+<NavItem icon={<TeamIcon team={team} />} … />
+```
+
+- `team` is a `Team` from `useTeams`; only `team.private` is read.
+
+## What it owns
+
+- **The lock's words:** its tooltip "Private: only members see inside" and its name "Private team", the same in every app.
+- **The look is the kit's.** The icons are Tabler's at the column's size, and the tooltip is the kit's WithTooltip.

@@ -46,6 +46,7 @@ const ICON = { size: 16, stroke: 1.5 } as const
 
   why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
 */
+/** A team's icon: the people on an open team, a lock with what it means on a private one. */
 export function TeamIcon({ team }: { team: Team }) {
   return team.private ? (
     <WithTooltip inline label="Private: only members see inside">
