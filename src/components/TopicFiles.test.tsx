@@ -66,10 +66,19 @@ const DOC = entry('doc', 30842, 'Doc')
 /** Each file's wrapper, in the order drawn. */
 const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-topic-file]')].filter((el) => !el.closest('[hidden]'))
 
+/** The row the kit's SortableRows draws around a file: what is dragged, and what is measured. */
+const slot = (file: HTMLElement) => file.parentElement!
+
+/** The browser's DataTransfer, as much as a drag touches: what is set on it is in its types. */
+function transfer() {
+  const types: string[] = []
+  return { types, setData: (type: string) => void types.push(type), setDragImage: () => {}, effectAllowed: '', dropEffect: '' }
+}
+
 /** Drag `from` over the top or bottom half of `over`, then drop it there. */
 function dragOnto(from: HTMLElement, over: HTMLElement, half: 'top' | 'bottom') {
-  over.getBoundingClientRect = () => ({ top: 100, height: 40, bottom: 140, left: 0, right: 0, width: 0, x: 0, y: 100, toJSON: () => ({}) })
-  const dataTransfer = { setData: () => {}, setDragImage: () => {}, effectAllowed: '', dropEffect: '' }
+  slot(over).getBoundingClientRect = () => ({ top: 100, height: 40, bottom: 140, left: 0, right: 0, width: 0, x: 0, y: 100, toJSON: () => ({}) })
+  const dataTransfer = transfer()
   fireEvent.dragStart(from, { dataTransfer })
   // jsdom has no DragEvent, so the pointer's height is set on the event by hand.
   const dragOver = createEvent.dragOver(over, { dataTransfer })
@@ -120,11 +129,11 @@ describe('TopicFiles', () => {
     render(<TopicFiles />)
     const [plan, bug, doc] = drawn()
     // Plan 0–40, Bug 52–92, Doc 104–144: the pointer at 46 is in the gap under Plan.
-    plan.getBoundingClientRect = () => ({ top: 0, height: 40, bottom: 40, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) })
-    bug.getBoundingClientRect = () => ({ top: 52, height: 40, bottom: 92, left: 0, right: 0, width: 0, x: 0, y: 52, toJSON: () => ({}) })
-    doc.getBoundingClientRect = () => ({ top: 104, height: 40, bottom: 144, left: 0, right: 0, width: 0, x: 0, y: 104, toJSON: () => ({}) })
-    const list = plan.parentElement!
-    const dataTransfer = { setData: () => {}, setDragImage: () => {}, effectAllowed: '', dropEffect: '' }
+    slot(plan).getBoundingClientRect = () => ({ top: 0, height: 40, bottom: 40, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) })
+    slot(bug).getBoundingClientRect = () => ({ top: 52, height: 40, bottom: 92, left: 0, right: 0, width: 0, x: 0, y: 52, toJSON: () => ({}) })
+    slot(doc).getBoundingClientRect = () => ({ top: 104, height: 40, bottom: 144, left: 0, right: 0, width: 0, x: 0, y: 104, toJSON: () => ({}) })
+    const list = slot(plan).parentElement!
+    const dataTransfer = transfer()
     fireEvent.dragStart(doc, { dataTransfer })
     const dragOver = createEvent.dragOver(list, { dataTransfer })
     Object.defineProperty(dragOver, 'clientY', { value: 46 })
@@ -206,7 +215,7 @@ describe('TopicFiles', () => {
       expect(drawn()).toHaveLength(3)
       expect(screen.queryByRole('button', { name: 'Add file' })).toBeNull()
       expect(screen.queryByRole('button', { name: /^More options/ })).toBeNull()
-      expect(drawn().every((el) => el.getAttribute('draggable') !== 'true')).toBe(true)
+      expect(drawn().every((el) => slot(el).getAttribute('draggable') !== 'true')).toBe(true)
       const [plan, , doc] = drawn()
       dragOnto(doc, plan, 'top')
       expect(hook.move).not.toHaveBeenCalled()
@@ -234,7 +243,7 @@ describe('TopicFiles', () => {
     expect(drawn().map((el) => el.querySelector('[data-uri]')?.getAttribute('data-testid'))).toEqual(['card', 'row', 'row'])
     // Only the live one is arranged: an archived file is read-only.
     expect(screen.getAllByRole('button', { name: /^More options/ })).toHaveLength(1)
-    expect(drawn().filter((el) => el.getAttribute('draggable') === 'true')).toHaveLength(1)
+    expect(drawn().filter((el) => slot(el).getAttribute('draggable') === 'true')).toHaveLength(1)
   })
 
   it('draws no Archived line when nothing listed is archived', () => {
