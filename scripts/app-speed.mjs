@@ -6,6 +6,7 @@
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
  *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
  *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
+ *     [--lived-in <pages>]   (ship-*-reopen: the copy grown by opening that many projects and issues first, as weeks of use do)
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
  *   to measure at Miky's scale (ALO-17). `--reads`: each run also keeps every relay read (when, ms, bytes, filter),
  *   every other request (Estiva ID's renewal and decrypts), the socket's frames out, the page's resources, and where
@@ -193,9 +194,10 @@ const wholeAll = ['--wait', '1000', '--until', '__sp.quietAll() > 5000 || perfor
 // the platform's snapshot keeps them in. Kinds are counted by every `"kind":N` in the stored JSON: for comparing two
 // counts of one run, not a total that must equal `events`. Platform 0.19 keeps the events as JSON text in blocks
 // (`peek-device-copy.2`), counted as that text; a build before it keeps one row per event (`peek-device-copy`).
-// Only a database that exists is opened, so counting never creates one.
+// Only a database that exists is opened, so counting never creates one. On Ship's origin it is Ship's copy
+// (`ship-device-copy.2`), the one that had grown to 15,177 events and 20 MB in Miky's browser (8 Dec).
 const COPY_COUNT = `(async () => { const there = (await indexedDB.databases()).map((d) => d.name);
-  const name = there.includes('peek-device-copy.2') ? 'peek-device-copy.2' : there.includes('peek-device-copy') ? 'peek-device-copy' : null;
+  const name = ['peek-device-copy.2', 'peek-device-copy', 'ship-device-copy.2'].find((n) => there.includes(n)) ?? null;
   if (!name) return '{"events":0,"mb":0}';
   return new Promise((done) => { const open = indexedDB.open(name); open.onerror = () => done('{"error":"no copy"}');
   open.onsuccess = () => { const db = open.result; const names = [...db.objectStoreNames]; if (!names.length) return db.close(), done('{"events":0,"mb":0}');
@@ -273,10 +275,35 @@ if (SQUEEZE && LEGS_ASKED.some((leg) => /^ship-[a-z]+-reopen$/.test(leg)) && !WI
 if (SQUEEZE && LEGS_ASKED.includes('desk-reopen-beside-ship')) throw new Error('--squeeze does not apply to desk-reopen-beside-ship')
 const PEEK_DESK = 'https://peek.estiva.app/app/desk'
 const PEEK_REFUSALS = `JSON.stringify({ peekRefusals: __sp.refusals.map((r) => ({ ...r, wall: __sp.origin + r.at })) })`
+// ship-*-reopen `--lived-in <pages>`: the copy a person's browser holds after weeks of use, not the one a single open
+// fills. Miky's had grown to 15,177 events and 20 MB by reading issues and projects (8 Dec), where a fresh open fills
+// about 8,000, and its reading and folding is what made his new tabs slower than the kit's. Before the reopen, the
+// first tab opens up to <pages> of the workspace's projects, then its issues, each until both doors are quiet (at
+// most 10 s), in 20-page steps; the copy is counted before the reopen and after it.
+const LIVED_IN = args.includes('--lived-in') ? Number(option('lived-in', '')) : 0
+if (args.includes('--lived-in') && !(LIVED_IN > 0)) throw new Error('--lived-in <pages>, e.g. 200')
+if (LIVED_IN && !LEGS_ASKED.every((leg) => /^ship-[a-z]+-reopen$/.test(leg))) throw new Error('--lived-in measures ship-*-reopen only')
+const LIVED_IN_STEP = (from, count) => `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const go = async (path) => { history.pushState(null, '', path); dispatchEvent(new PopStateEvent('popstate'));
+    const start = Date.now(); await sleep(800); while (__sp.quietAll() < 1500 && Date.now() - start < 10000) await sleep(250) };
+  const links = (part) => [...new Set([...document.querySelectorAll('a[href*="' + part + '"]')].map((a) => new URL(a.href).pathname))];
+  if (!window.__livedIn) { await go(${JSON.stringify(ship('/projects'))}); const projects = links('/project/');
+    await go(${JSON.stringify(ship('/issues'))}); window.__livedIn = [...projects, ...links('/issue/')] }
+  const pages = window.__livedIn.slice(${from}, ${from + count}); for (const p of pages) await go(p);
+  return JSON.stringify({ livedIn: { opened: ${from} + pages.length, of: window.__livedIn.length } }) })()`
+const LIVED_IN_NEXT = LIVED_IN
+  ? [...Array.from({ length: Math.ceil(LIVED_IN / 20) }, (_, i) => ['--eval', LIVED_IN_STEP(i * 20, Math.min(20, LIVED_IN - i * 20))]).flat(),
+      '--wait', '5000', '--eval', COPY_COUNT]
+  : []
+// The walk opens each page past Ship's read dwell (1.5 s), and as Miky that would mark his projects and issues read
+// for good (read state only moves forward): with --lived-in every read-state write (kind 30078) is refused at the
+// relay (probe.mjs --refuse-kind), so nothing the run opens turns read.
 const shipReopen = (leg, path) => [
-  '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, '--wait', '5000',
+  ...(LIVED_IN ? ['--refuse-kind', '30078'] : []),
+  '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, ...LIVED_IN_NEXT, '--wait', '5000',
   ...(WITH_PEEK ? ['--also', PEEK_DESK, ...settle(60000), ...wholeAll, ...(PEEK_RELOADED ? ['--tab', PEEK_DESK] : []), ...SQUEEZE_NEXT, '--switch', '-'] : []),
-  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...report(`${leg}-reopen`),
+  ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...(LIVED_IN ? ['--eval', COPY_COUNT] : []), ...report(`${leg}-reopen`),
   ...(WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []),
 ]
 /*
@@ -337,7 +364,7 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined) {
   let died = ''
   try {
     const signIn = session ? ['--as', as, '--session', session] : ['--as', as]
-    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
+    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + LIVED_IN * 12000 + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
   } catch (error) {
     stdout = error.stdout
     died = `probe exited ${error.code ?? error.signal}: ${String(error.stderr ?? error.message).trim().split('\n').slice(-3).join(' | ')}`
