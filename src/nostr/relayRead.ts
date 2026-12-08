@@ -23,6 +23,7 @@
  * relay that answered correctly and promptly.
  */
 import { RATE_LIMIT_DEFAULT_MS, relayBudget } from './relayBudget'
+import { refusalCause, WAITING_LINE } from '@estiva-app/conversation'
 
 export type RelayFailureKind =
   /** No answer: the network, DNS, the origin. Retrying may work. */
@@ -33,6 +34,12 @@ export type RelayFailureKind =
   | 'refused'
   /** The relay answered, said no *for now*, and said when to ask again. */
   | 'rate_limited'
+  /**
+   * The server answered that it is busy (a 502 or 503, `error: relay busy`). Retried as `unreachable` is; only its
+   * words differ: "Wait a moment…", never "Not connected" (37b768b1).
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-busy-relay-says-it-is-busy.md
+   */
+  | 'busy'
   /** Not an error: the viewer is not a member of this channel. */
   | 'not_a_member'
 
@@ -98,6 +105,7 @@ export function classifyRelayFailure(reason: string): RelayFailureKind {
     return 'refused'
   }
   if (text.includes(NO_ANSWER)) return 'silent'
+  if (refusalCause(reason) === 'busy') return 'busy'
   return 'unreachable'
 }
 
@@ -296,7 +304,9 @@ export function describeRelayFailure(kind: RelayFailureKind): string {
     case 'refused':
       return 'The server refused this read. Showing what was already saved.'
     case 'rate_limited':
-      return 'Wait a moment… Showing what was already saved.'
+      return WAITING_LINE
+    case 'busy':
+      return WAITING_LINE
     case 'unreachable':
       return 'Could not reach the server. Showing what was already saved.'
     case 'silent':

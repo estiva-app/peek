@@ -99,6 +99,9 @@ import type {
   QueryFn,
 } from '@estiva-app/interop'
 
+/** The launcher's search states know no busy server: it is said as a read that did not get through, as before. */
+const forLauncher = (kind: ReturnType<typeof relayFailureKind>) => (kind === 'busy' ? 'unreachable' : kind)
+
 /**
  * The relay origin and the viewer's token, or null when either is missing.
  *
@@ -1472,7 +1475,7 @@ export function useMessageSearch(query: string): { state: MessageSearchState; hi
           */
           setAnswer({
             term,
-            state: { kind: 'failed', failure: relayFailureKind(error) },
+            state: { kind: 'failed', failure: forLauncher(relayFailureKind(error)) },
             hits: [],
           })
         })
@@ -1523,7 +1526,7 @@ export function useFileSearch(query: string): { state: MessageSearchState; hits:
           if (!cancelled) setAnswer({ term, state: { kind: 'done', count: hits.length }, hits })
         })
         .catch((error: unknown) => {
-          if (!cancelled) setAnswer({ term, state: { kind: 'failed', failure: relayFailureKind(error) }, hits: [] })
+          if (!cancelled) setAnswer({ term, state: { kind: 'failed', failure: forLauncher(relayFailureKind(error)) }, hits: [] })
         })
     }, 250)
     return () => {

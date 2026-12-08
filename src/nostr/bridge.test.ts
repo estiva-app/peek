@@ -341,7 +341,7 @@ describe('a busy relay (APP-9)', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     const answer = await read
     expect(answer).toMatchObject({ ok: false, events: [] })
-    expect(lineFor(answer.reason ?? '')).toBe('Could not reach the server. Showing what was already saved.')
+    expect(lineFor(answer.reason ?? '')).toBe('Wait a moment…')
     expect(asks).toHaveLength(4)
     expect(new Set(asks.map((ask) => ask.auth)).size).toBe(4)
   })
@@ -363,7 +363,7 @@ describe('a busy relay (APP-9)', () => {
     const answer = await read
     expect(asks).toHaveLength(1)
     expect(answer.ok).toBe(false)
-    expect(lineFor(answer.reason ?? '')).toBe('Wait a moment… Showing what was already saved.')
+    expect(lineFor(answer.reason ?? '')).toBe('Wait a moment…')
   })
 
   it("a loader's read ahead asks a busy relay once and leaves it alone", async () => {

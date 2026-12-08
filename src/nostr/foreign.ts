@@ -931,9 +931,9 @@ export async function createFolderAsViewer(
   const id = crypto.randomUUID()
   const result = await publishInOrder(planCreateFolder(token.pubkey, Date.now(), { folder: id, name }), relayUrl, token)
   if (result.ok) return { ok: true, id }
-  if (result.index === 0) return { ok: false, reason: result.reason ?? 'The relay refused to create the team.' }
+  if (result.index === 0) return { ok: false, reason: result.reason ?? 'The server refused to create the team.' }
   // The channel exists and is reachable by its id; only the list will not show it.
-  return { ok: false, reason: 'The team was created but the relay refused to list it. Reload and rename it to try again.' }
+  return { ok: false, reason: 'The team was created but the server refused to list it. Reload and rename it to try again.' }
 }
 
 /**
@@ -1001,7 +1001,7 @@ export async function renameFolderAsViewer(
   token: StoredToken,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const result = await publishInOrder(planRenameFolder(token.pubkey, Date.now(), { folder, name }), relayUrl, token)
-  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The relay refused the rename.' }
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The server refused the rename.' }
 }
 
 /**
@@ -1213,7 +1213,7 @@ export async function deleteFolderAsViewer(
  */
 export function deleteRefusalWords(reason: string | undefined): string {
   const held = reason?.match(/holds (\d+) file/)
-  if (!held) return reason ?? 'The relay refused to delete the team.'
+  if (!held) return reason ?? 'The server refused to delete the team.'
   const count = Number(held[1])
   return `This team still has ${count} ${count === 1 ? 'file' : 'files'}. Move or delete ${count === 1 ? 'it' : 'them'} first.`
 }
@@ -2424,7 +2424,7 @@ export async function applyActionAsViewer(
     let incomplete: string | undefined
     if (commands.length > 0) {
       const followed = await publishInOrder(commands, relayUrl, token)
-      if (!followed.ok) incomplete = followed.reason ?? 'The relay refused the team command.'
+      if (!followed.ok) incomplete = followed.reason ?? 'The server refused the team command.'
     }
     const listed = isListed ? { listed: true as const, ...(incomplete ? { incomplete } : {}) } : {}
     // The file exists: it is reported as made, so its reference is placed and no second one is filed by a retry.
@@ -2441,7 +2441,7 @@ export async function applyActionAsViewer(
     token.pubkey,
   )
   const result = await publishSigned(relayUrl, signed, token.accessToken, token.pubkey)
-  if (!result.ok) return fail(result.reason ?? 'The relay rejected the change.')
+  if (!result.ok) return fail(result.reason ?? 'The server rejected the change.')
 
   /*
     The Folder commands, in order, stopping at the first refusal (SPEC §7.3).
@@ -2453,7 +2453,7 @@ export async function applyActionAsViewer(
   let incomplete: string | undefined
   if (commands.length > 0) {
     const followed = await publishInOrder(commands, relayUrl, token)
-    if (!followed.ok) incomplete = followed.reason ?? 'The relay refused the team command.'
+    if (!followed.ok) incomplete = followed.reason ?? 'The server refused the team command.'
   }
   const listed = isListed ? { listed: true as const, ...(incomplete ? { incomplete } : {}) } : {}
   /*
@@ -2520,7 +2520,7 @@ export async function renameFileAsViewer(
   token: StoredToken,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const result = await applyActionAsViewer({ naddr: args.naddr, actionId: args.actionId, value: args.title }, relayUrl, token)
-  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The relay refused the rename.' }
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The server refused the rename.' }
 }
 
 /**
@@ -2574,10 +2574,10 @@ export async function deleteFileAsViewer(
       relayUrl,
       token,
     )
-    return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The relay refused to delete it.' }
+    return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The server refused to delete it.' }
   }
   const deleted = await applyActionAsViewer({ naddr: args.naddr, actionId: args.actionId, value: '' }, relayUrl, token)
-  if (!deleted.ok) return { ok: false, reason: deleted.reason ?? 'The relay refused to delete the topic.' }
+  if (!deleted.ok) return { ok: false, reason: deleted.reason ?? 'The server refused to delete the topic.' }
   // The relay keeps this file in order and refused the `kind:5`: it was marked deleted, and stays on its team's list.
   if (deleted.marked) return { ok: true }
   /*
@@ -2648,7 +2648,7 @@ export async function restoreFileAsViewer(
     relayUrl,
     token,
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The relay refused to restore it.' }
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The server refused to restore it.' }
 }
 
 /**
@@ -2680,7 +2680,7 @@ export async function archiveFileAsViewer(
     relayUrl,
     token,
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The relay refused the archive.' }
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The server refused the archive.' }
 }
 
 /**
@@ -2706,7 +2706,7 @@ export async function archiveFolderAsViewer(
     relayUrl,
     token,
   )
-  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The relay refused the archive.' }
+  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The server refused the archive.' }
 }
 
 /**

@@ -68,9 +68,11 @@ describe('the other two', () => {
 
   it('never says a read failed when describing an outage', () => {
     // Plain, and never alarming: the app is still working off saved rows.
-    for (const kind of ['unreachable', 'refused', 'rate_limited'] as const) {
+    for (const kind of ['unreachable', 'refused'] as const) {
       expect(describeRelayFailure(kind)).toMatch(/showing what was already saved/i)
     }
+    // Going too fast and a busy server are a wait, in its few words (Miky, 8 Dec), never "relay".
+    for (const kind of ['rate_limited', 'busy'] as const) expect(describeRelayFailure(kind)).toBe('Wait a moment…')
   })
 })
 

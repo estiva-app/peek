@@ -477,7 +477,7 @@ export function describeFreshness(state: Freshness, now: number): string {
           ? 'The server refused the last read.'
           : state.failure === 'silent'
             ? "The server isn't answering."
-            : state.failure === 'rate_limited'
+            : state.failure === 'rate_limited' || state.failure === 'busy'
             ? WAITING_LINE
             : 'Not connected to the server.'
       } Showing saved data, ${describeAge(state.lastSyncAt, now)}.`
