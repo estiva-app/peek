@@ -9,7 +9,7 @@ import { buildMembershipChange, serializeTeamsBlob, parseTeamsBlob } from '@esti
 import { encodeNpub, type SignedEvent } from '@estiva-app/protocol'
 import { signed } from '@/test/wireRelay'
 import { topicFollowingOf } from './placeDots'
-import { chatHasUnread, chatNews, leavesTopicIn, mayChangeTopicIn, mayMove, teamFilesOf, teamOf, type Team } from './useTeams'
+import { chatHasUnread, chatNews, leavesTopicIn, mayChangeTopicIn, mayMove, teamFactsOf, teamFilesOf, teamOf, type Team } from './useTeams'
 import type { TeamsRead } from '@/nostr/teams'
 
 const RELAY = 'b'.repeat(64)
@@ -63,6 +63,20 @@ describe('teamOf', () => {
     // Someone outside reads no listing of the team itself.
     const outside = { ...read([MIKY]), listings: { [TEAM]: [], [FRONT]: [frontListing] } }
     expect(teamOf(privateTeam, outside, KATERINA).listed).toEqual([{ address: ASK, space: true, front: true }])
+  })
+
+  it('a private team’s Everyone topic reaches a member who never wrote there, and someone outside who follows the team, at Important (PRI-13)', () => {
+    const FRONT = '44444444-4444-4444-8444-444444444444'
+    const ASK = `30840:${MIKY}:ask`
+    const privateTeam: FolderSummary = { ...folder, private: true, front: FRONT }
+    const frontListing = signed({ kind: 30890, created_at: 1_700_000_300, tags: [['d', FRONT], ['a', ASK, '', 'space']] }, RELAY)
+    const on = (r: TeamsRead, who: string) =>
+      topicFollowingOf({ address: ASK, folder: FRONT, me: who, changes: [], floor: 1_700_000_000, team: teamFactsOf(teamOf(privateTeam, r, who))! })
+    const member = on({ ...read([MIKY, KATERINA]), listings: { [TEAM]: [listing], [FRONT]: [frontListing] } }, KATERINA)
+    expect({ in: member.in, level: member.level, ways: member.ways }).toEqual({ in: true, level: 'important', ways: ['team'] })
+    const outside = { ...read([MIKY]), listings: { [TEAM]: [], [FRONT]: [frontListing] } }
+    expect(on({ ...outside, ...read([MIKY], { [TEAM]: 1_700_000_400_000 }), listings: outside.listings }, KATERINA).in).toBe(true)
+    expect(on(outside, KATERINA).in).toBe(false)
   })
 
   it('a space its list names by id alone is still its space: not moved by a non-member', () => {

@@ -36,8 +36,10 @@ export function topicFollowTarget(
 ): FollowTarget | undefined {
   if (!file?.address || !file.folder || Number(file.address.split(':')[0]) !== KIND_BARE_FILE || !(teams || teamsFailed)) return undefined
   const listing = listingOf(teams, file.address)
+  // An Everyone topic is stored on its private team's front: the place names both, so its default reaches the team (PRI-13).
+  const front = listing?.team.front !== undefined && listing.team.front === file.folder ? { front: listing.team.front } : {}
   return {
-    place: { address: file.address, team: listing?.team.id ?? file.folder },
+    place: { address: file.address, team: listing?.team.id ?? file.folder, ...front },
     folder: file.folder,
     archived: !!(listing?.team.archived ?? teams?.find((team) => team.id === file.folder)?.archived),
     fileArchived: !!file.archived,

@@ -53,7 +53,7 @@ export interface Team {
    */
   chat: Following
   /** What the shared fold reads for a space's default (TEA-6): its roster, its list, and the viewer's teams list. */
-  facts?: { roster: readonly SignedEvent[]; listing: readonly SignedEvent[]; teams?: TeamsList }
+  facts?: { roster: readonly SignedEvent[]; listing: readonly SignedEvent[]; frontListing?: readonly SignedEvent[]; teams?: TeamsList }
 }
 
 /*
@@ -185,7 +185,7 @@ export function teamOf(folder: FolderSummary, read: TeamsRead, viewer: string): 
     ...(folder.front ? { front: folder.front } : {}),
     chatAddress,
     chat,
-    facts: { roster, listing, ...(list ? { teams: list } : {}) },
+    facts: { roster, listing, ...(folder.front ? { frontListing: read.listings[folder.front] ?? [] } : {}), ...(list ? { teams: list } : {}) },
   }
 }
 
@@ -320,10 +320,23 @@ export function leavesTopicIn(
   return !!following?.in && !!following.level
 }
 
-/** What the shared fold reads for a space's team default (TEA-6), from the teams read: the dots and the row's Leave alike. */
+/**
+ * What the shared fold reads for a space's team default (TEA-6), from the teams read: the dots and the row's Leave alike.
+ * A private team's front list comes too, so its Everyone topics reach its members and followers as its own spaces do
+ * (PRI-13; Miky, 9 Dec 2026).
+ */
 export function teamFactsOf(team: Team): TeamFacts | undefined {
   const facts = team.facts
-  return facts ? { team: team.id, roster: facts.roster, listing: facts.listing, archived: team.archived, ...(facts.teams ? { teams: facts.teams } : {}) } : undefined
+  return facts
+    ? {
+        team: team.id,
+        roster: facts.roster,
+        listing: [...facts.listing, ...(facts.frontListing ?? [])],
+        archived: team.archived,
+        ...(team.front ? { front: team.front } : {}),
+        ...(facts.teams ? { teams: facts.teams } : {}),
+      }
+    : undefined
 }
 
 /** A team's spaces and the topics it leads, in its list's order, from the topics this viewer can read; archived ones left out. */
