@@ -3,7 +3,9 @@
 // the socket frames sent, anything the relay refused (a CLOSED, a NOTICE, an OK false, an HTTP 429, a rate-limit
 // answer), when each awaited text was first on screen and when the page first had no placeholder outside the sidebar.
 // Times are performance.now() of this document. app-speed.mjs puts `window.__spAwait` ([hostRe, pathRe, texts][]) in
-// front of this file; a text is a string, or `{ re }` for a regular expression.
+// front of this file; a text is a string, or `{ re }` for a regular expression. Every page-open timing the app posts
+// to Estiva ID's /timing is kept in `__sp.timings` and answered here with a 204, never sent: a kit that needs the
+// timing to reach Sentry must not load this file.
 ;(() => {
   if (!/^(leaf|ship|peek)\.estiva\.app$/.test(location.hostname)) return
   const now = () => Math.round(performance.now())
@@ -18,7 +20,8 @@
   }
   // After a sign-in bounce the document starts at /?code= and the app routes on the client: the texts follow the
   // path the page is on now.
-  const awaited = () => (window.__spAwait ?? []).find(([h, p]) => new RegExp(h).test(location.hostname) && new RegExp(p).test(location.pathname))?.[2] ?? []
+  // A move inside the app (`sp.move`) waits on the texts it names: a file opened in Peek's Desk keeps the Desk's path.
+  const awaited = () => sp.moveTexts ?? (window.__spAwait ?? []).find(([h, p]) => new RegExp(h).test(location.hostname) && new RegExp(p).test(location.pathname))?.[2] ?? []
   const key = (t) => (typeof t === 'string' ? t : `/${t.re}/`)
   const shows = (text, t) => (typeof t === 'string' ? text.includes(t) : new RegExp(t.re).test(text))
   const refused = (text) => /rate.?limit|too many|slow down/i.test(text)
@@ -230,10 +233,22 @@
     }
   }
 
+  // The app's own page-open timing (EVE-6): every body its timer posts to Estiva ID's /timing, kept here with when it
+  // was posted, and never sent. Estiva ID takes at most 300 timings an hour from one person and 1,000 from one app: a
+  // kit run of five runs a leg, as Miky, would spend the allowance his and everyone's real opens are counted from.
+  sp.timings = []
   const nativeFetch = window.fetch.bind(window)
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url ?? String(input), location.href)
     const method = init?.method || (typeof input === 'object' && input.method) || 'GET'
+    if (method === 'POST' && /^id\.estiva\.app$/.test(url.host) && url.pathname === '/timing') {
+      try {
+        sp.timings.push({ at: now(), ...JSON.parse(init.body) })
+      } catch {
+        sp.timings.push({ at: now(), unreadable: true })
+      }
+      return new Response(null, { status: 204 })
+    }
     const entry = { at: now(), method, host: url.host, path: url.pathname }
     // What was asked, so the biggest reads name their filter (TEA-5's 44 MB read).
     if (typeof init?.body === 'string') entry.filter = init.body.slice(0, 2000)
@@ -318,6 +333,24 @@
     if (all && !('wholeScreen' in sp.marks) && !body.querySelector(PLACEHOLDER)) sp.marks.wholeScreen = now()
   }, 25)
 
+  /*
+    A move inside the app (EVE-6): called just before the click that moves, it starts the clock again. The marks and
+    the placeholders start over, so "text" and "ready" are the target screen's, from the move; the report counts the
+    reads, the socket's bytes and the app's timing from here on. `texts` (optional) replaces the awaited texts the
+    path would give.
+  */
+  sp.move = (texts) => {
+    sp.moveAt = now()
+    sp.before = { marks: sp.marks, placeholders: sp.placeholders }
+    sp.marks = {}
+    sp.placeholders = []
+    sp.placeholderWhere = []
+    wasPlaceholder = false
+    lastWaiting = []
+    sp.socketInAtMove = sp.socket.in
+    if (texts) sp.moveTexts = texts
+  }
+
   // When the page's own area last changed on screen, outside the sidebar (desk-reopen): a row, its text or its dot. The
   // Desk's rows are current once they stop changing, whichever read brought the last change.
   sp.changes = []
@@ -377,7 +410,12 @@
     return { asks, quietAt, changes: sp.changes, changeWhat: sp.changeWhat, socket: { mbIn: sp.socket.in / 1e6, mbOut: sp.socket.out / 1e6, frames: sp.socket.times.length }, framesPerSecond: perSecond }
   }
   sp.report = (label, everyRead = false) => {
-    const reads = sp.http.filter(relay)
+    // After a move (sp.move), only what came from it: its reads, its socket, its marks on its own clock.
+    const from = sp.moveAt ?? -Infinity
+    const sinceMove = (t) => (sp.moveAt === undefined ? t : t - sp.moveAt)
+    const reads = sp.http.filter((h) => relay(h) && h.at >= from)
+    // The app's own timing of this open: a page load's first, or the first the move started.
+    const app = sp.timings.find((t) => t.at >= from) ?? null
     const until = (at) => reads.filter((h) => at !== undefined && h.at <= at)
     const mb = (list) => list.reduce((n, h) => n + (h.bytes ?? 0), 0) / 1e6
     const left = { aside: 0, main: 0, other: 0 }
@@ -391,28 +429,33 @@
       build: [...document.querySelectorAll('script[type=module][src]')].map((s) => new URL(s.src).pathname).find((p) => /assets\//.test(p)) ?? null,
       at: now(),
       texts: awaited().map(key),
-      marks: sp.marks,
-      bounceMs: Math.round(sp.origin - sp.first),
+      marks: Object.fromEntries(Object.entries(sp.marks).map(([k, t]) => [k, sinceMove(t)])),
+      // A move has no sign-in bounce: its clock starts at the click.
+      bounceMs: sp.moveAt === undefined ? Math.round(sp.origin - sp.first) : 0,
+      ...(sp.moveAt === undefined ? {} : { moveAt: sp.moveAt, before: sp.before }),
       left,
-      placeholders: sp.placeholders,
-      placeholderWhere: sp.placeholderWhere,
+      placeholders: sp.placeholders.map(([t, ...rest]) => [sinceMove(t), ...rest]),
+      placeholderWhere: sp.placeholderWhere.map(([t, ...rest]) => [sinceMove(t), ...rest]),
       reads: reads.length,
       mb: mb(reads),
       readsAtText: until(sp.marks.allTexts).length,
       mbAtText: mb(until(sp.marks.allTexts)),
-      socketReqs: sp.ws.filter((w) => w.dir === 'out' && w.type === 'REQ').length,
+      socketReqs: sp.ws.filter((w) => w.dir === 'out' && w.type === 'REQ' && w.at >= from).length,
       // What came over the socket, which `mb` (HTTP only) leaves out.
-      mbSocket: sp.socket.in / 1e6,
+      mbSocket: (sp.socket.in - (sp.socketInAtMove ?? 0)) / 1e6,
+      // What the app itself says this open waited on (EVE-6), and every timing it posted in this document.
+      app,
+      timings: sp.timings,
       // desk-reopen: every question both ways, for app-speed.mjs to find the Desk's own and when they were answered.
       ...(label.startsWith('desk-reopen') || label.endsWith('-reopen') ? { wire: sp.asks() } : {}),
       // A Ship reopen leg: what this open would put in a copy (above), and this document's start, so the Peek tab's
       // refusals can be told apart by time (app-speed.mjs --with-peek).
       ...(label.startsWith('ship-') && label.endsWith('-reopen') ? { kept: [...sp.kept], lists: [...sp.lists], origin: sp.first } : {}),
       statuses: reads.reduce((s, h) => ({ ...s, [h.status ?? h.error ?? 'pending']: (s[h.status ?? h.error ?? 'pending'] ?? 0) + 1 }), {}),
-      refusals: sp.refusals,
+      refusals: sp.refusals.filter((r) => r.at >= from),
       ...(sp.squeeze ? { squeeze: sp.squeeze } : {}),
-      failed: sp.failed,
-      socketIn: sp.ws.filter((w) => w.dir === 'in'),
+      failed: sp.failed.filter((f) => f.at >= from),
+      socketIn: sp.ws.filter((w) => w.dir === 'in' && w.at >= from),
       mbByKind: Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, b]) => [k, +(b / 1e6).toFixed(2)])),
       biggest: [...reads].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)).slice(0, 3).map((h) => ({ path: h.path, bytes: h.bytes, ms: h.ms, at: h.at, filter: h.filter })),
       // Each read's filter as asked (up to the 2000 characters kept above): its heads say which part of the app asked (APP-11).
