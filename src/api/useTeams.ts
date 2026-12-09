@@ -198,9 +198,10 @@ export function useTeams({ read = true }: {
   /** Off: only what this tab already holds, never a read of its own — for a row or a dialog deciding what to offer. */
   read?: boolean
 } = {}): { teams: Team[] | null; failed: boolean; reload: () => Promise<void> } {
-  const { folders } = useFolders({ read })
+  const { folders, failed: foldersFailed, retrying } = useFolders({ read })
   const viewer = heldToken()?.pubkey
-  const folderList = useMemo(() => (folders ? teamFolders(folders) : null), [folders])
+  // A listing that failed is drawn as `[]`, which is not "in no team": its teams wait for the read again, or say it failed (SHIPP-6).
+  const folderList = useMemo(() => (folders && !foldersFailed ? teamFolders(folders) : null), [folders, foldersFailed])
   // A private team's front is read beside it, in the same request: its list is what the whole company reads (PRI-6).
   const ids = useMemo(() => (folderList ?? []).flatMap((folder) => (folder.front ? [folder.id, folder.front] : [folder.id])).sort(), [folderList])
   const chats = useMemo(() => (folderList ?? []).map(chatAddressOf).sort(), [folderList])
@@ -239,7 +240,7 @@ export function useTeams({ read = true }: {
     return folderList.filter((folder) => covered.has(folder.id)).map((folder) => teamOf(folder, read, viewer))
   }, [folderList, viewer, state, key])
 
-  return { teams, failed: state.key === key && state.failed, reload }
+  return { teams, failed: (state.key === key && state.failed) || (foldersFailed && !retrying), reload }
 }
 
 /**
