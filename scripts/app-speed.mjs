@@ -101,9 +101,10 @@ const WEEKLY = {
 }
 /**
  * Miky's call of 7 Dec in Estiva HQ, 402 blocks (`--as miky`): the page highlights are drawn on (589dd295). Awaited on
- * its title and its Transcript heading, which comes after the summary.
+ * its Transcript heading, which comes after the summary. By its id alone: Leaf writes the title's slug in front of it
+ * on open, so a rename does not break the leg.
  */
-const MEETING = { path: '/document/meeting-7-12-2026-02acef7d-997f-47e4-81e8-643073cde197', texts: ['Meeting 7. 12. 2026', 'Transcript'] }
+const MEETING = { id: '02acef7d-997f-47e4-81e8-643073cde197', path: '/document/02acef7d-997f-47e4-81e8-643073cde197', texts: ['Transcript'] }
 /** A Ship path with `--ship-query`'s opt-in, so a switch can be measured before the relay turns it on for everyone. */
 const SHIP_QUERY = option('ship-query', '')
 const ship = (path) => (SHIP_QUERY ? `${path}${path.includes('?') ? '&' : '?'}${SHIP_QUERY}` : path)
@@ -568,7 +569,7 @@ if (args.includes('--compare')) {
   if (AS !== 'qa1') for (const leg of legs) if (QA1_ONLY.includes(leg) && !own(leg)) throw new Error(`--legs ${leg} reads QA-1's own fixtures: run it without --as`)
   const awaitList = [...SHIP_AWAIT]
   // Before Weekly Plans' entry, whose path pattern takes any Leaf page.
-  if (legs.includes('meeting')) awaitList.push(['^leaf\\.', `^${escapeRe(MEETING.path)}`, MEETING.texts])
+  if (legs.includes('meeting')) awaitList.push(['^leaf\\.', `^/document/(.*-)?${escapeRe(MEETING.id)}$`, MEETING.texts])
   if (legs.some((l) => l.startsWith('weekly') || l === 'peek')) {
     const texts = await weeklyTexts()
     console.error(`Weekly Plans: waiting for ${JSON.stringify(texts)}`)
