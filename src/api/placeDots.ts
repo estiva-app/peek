@@ -22,6 +22,8 @@ export interface TeamFacts {
   team: string
   roster: readonly SignedEvent[]
   listing: readonly SignedEvent[]
+  /** A private team's front: a topic stored there is one of its Everyone topics, marked on the front's list. */
+  front?: string
   teams?: TeamsList
   archived: boolean
 }
@@ -48,7 +50,9 @@ export function topicFollowingOf(args: { address: string; folder: string; me: st
     ],
   } as SignedEvent
   const team = args.team
-  return followingOf({ address: args.address, team: team?.team ?? args.folder }, args.me, {
+  // An Everyone topic is stored on its team's front: the front's list marks it, the team's members are reached (PRI-13).
+  const front = team?.front !== undefined && team.front === args.folder ? { front: team.front } : {}
+  return followingOf({ address: args.address, team: team?.team ?? args.folder, ...front }, args.me, {
     events: [root, ...args.changes],
     // A topic or space the viewer's agent made has the viewer in it, as its author (THEJ-2).
     ownerOf: ownerOfAgent,
