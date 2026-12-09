@@ -99,6 +99,12 @@ const WEEKLY = {
   address: '30842:f3a38fa646debd4162125e0aed87b6d2393fb1ed9702b6875dcbc0c6529d64d1:52a3269d-afc9-4476-a058-9c71c3d92ee9',
   path: '/document/weekly-plans-52a3269d-afc9-4476-a058-9c71c3d92ee9',
 }
+/**
+ * Miky's call of 7 Dec in Estiva HQ, 402 blocks (`--as miky`): the page highlights are drawn on (589dd295). Awaited on
+ * its Transcript heading, which comes after the summary. By its id alone: Leaf writes the title's slug in front of it
+ * on open, so a rename does not break the leg.
+ */
+const MEETING = { id: '02acef7d-997f-47e4-81e8-643073cde197', path: '/document/02acef7d-997f-47e4-81e8-643073cde197', texts: ['Transcript'] }
 /** A Ship path with `--ship-query`'s opt-in, so a switch can be measured before the relay turns it on for everyone. */
 const SHIP_QUERY = option('ship-query', '')
 const ship = (path) => (SHIP_QUERY ? `${path}${path.includes('?') ? '&' : '?'}${SHIP_QUERY}` : path)
@@ -319,6 +325,7 @@ const deskBesideShip = () => [
 
 const LEGS = {
   weekly: () => ['--base', 'https://leaf.estiva.app', '--url', WEEKLY.path, ...settle(150000), ...whole, ...report('weekly')],
+  meeting: () => ['--base', 'https://leaf.estiva.app', '--url', MEETING.path, ...settle(150000), ...whole, ...report('meeting')],
   'weekly-from-peek': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${WEEKLY.address}`,
     '--until', `!!document.querySelector('a[href^="https://leaf.estiva.app/"]')`,
     '--follow', `document.querySelector('a[href^="https://leaf.estiva.app/"]').click()`,
@@ -561,6 +568,8 @@ if (args.includes('--compare')) {
   const own = (leg) => leg === 'topics' && args.includes('--topics-await')
   if (AS !== 'qa1') for (const leg of legs) if (QA1_ONLY.includes(leg) && !own(leg)) throw new Error(`--legs ${leg} reads QA-1's own fixtures: run it without --as`)
   const awaitList = [...SHIP_AWAIT]
+  // Before Weekly Plans' entry, whose path pattern takes any Leaf page.
+  if (legs.includes('meeting')) awaitList.push(['^leaf\\.', `^/document/(.*-)?${escapeRe(MEETING.id)}$`, MEETING.texts])
   if (legs.some((l) => l.startsWith('weekly') || l === 'peek')) {
     const texts = await weeklyTexts()
     console.error(`Weekly Plans: waiting for ${JSON.stringify(texts)}`)
