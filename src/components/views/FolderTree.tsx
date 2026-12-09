@@ -103,7 +103,10 @@ export function FolderTree({
 }) {
   const railClosed = useRailClosed()
   const navigate = useNavigate()
-  const { folders, signedOut, reload } = useFolders()
+  const listing = useFolders()
+  const { signedOut, reload } = listing
+  // A listing that failed and is read again is still being read, not "No teams yet." (SHIPP-6).
+  const folders = listing.failed && listing.retrying ? null : listing.folders
   // A record channel is in `listFolders` too and is nobody's section: `topLevelFolders` says which are (FOL-22, PEE-31).
   const topLevel = useMemo(() => (folders ? topLevelFolders(folders) : null), [folders])
   // The Archive view's Folders (5 October): every top-level one, the archived included — the teams.
