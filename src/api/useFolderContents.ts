@@ -364,7 +364,9 @@ const folderListing = createRetryingRead<FolderSummary[] | null>({
   retryable: (error) => {
     const kind = relayFailureKind(error)
     // `silent` too: a read the relay took and never answered may well be answered next time (5cd7579f).
-    return kind === 'unreachable' || kind === 'rate_limited' || kind === 'silent'
+    // `busy` is retried as `unreachable` is (SHIPP-6: the Teams column said "No teams yet." until a page change).
+    // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-busy-relay-says-it-is-busy.md
+    return kind === 'unreachable' || kind === 'rate_limited' || kind === 'silent' || kind === 'busy'
   },
   freshMs: 5_000,
 })
@@ -447,6 +449,8 @@ export function useFolders({ read: reads = true }: {
   signedOut: boolean
   /** The first read failed, so `folders` is `[]` without the relay having said so (PEE-42). */
   failed: boolean
+  /** A read that failed is to be read again: a `failed` listing is not yet an answer (SHIPP-6). */
+  retrying: boolean
   reload: () => Promise<void>
 } {
   const { listFolders, listFoldersFromDevice } = useForeignObjects()
@@ -496,5 +500,5 @@ export function useFolders({ read: reads = true }: {
   const held = snapshot.value !== undefined ? snapshot.value : refused ? undefined : seeded
   // A first read that failed draws as an empty workspace, as it always has; a signed-out answer is `null`.
   const folders = held !== undefined ? held : snapshot.error !== undefined ? [] : null
-  return { folders, signedOut: held === null, failed: held === undefined && snapshot.error !== undefined, reload }
+  return { folders, signedOut: held === null, failed: held === undefined && snapshot.error !== undefined, retrying: snapshot.retrying, reload }
 }

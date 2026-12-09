@@ -56,6 +56,17 @@ describe('useFolders', () => {
     expect(result.current.folders).toEqual([TEAM, PLACED])
   })
 
+  it('reads again after a busy server, and takes the answer (SHIPP-6)', async () => {
+    seam.listFolders.mockRejectedValueOnce(new RelayReadError('HTTP 503: error: relay busy')).mockResolvedValue([TEAM, PLACED])
+    const { result } = renderHook(() => useFolders())
+    await settle()
+    expect(result.current).toMatchObject({ folders: [], failed: true, retrying: true })
+
+    await act(() => vi.advanceTimersByTimeAsync(FOLDERS_RETRY_FIRST_MS))
+    expect(seam.listFolders).toHaveBeenCalledTimes(2)
+    expect(result.current).toMatchObject({ folders: [TEAM, PLACED], failed: false })
+  })
+
   it('backs off, doubling to the cap, while the relay keeps failing', async () => {
     seam.listFolders.mockRejectedValue(new RelayReadError('fetch failed'))
     renderHook(() => useFolders())
@@ -123,6 +134,7 @@ describe('useFolders', () => {
     await settle()
     expect(result.current.folders).toEqual([])
     expect(result.current.failed).toBe(true)
+    expect(result.current.retrying).toBe(false)
   })
 
   it('reads the copy’s listing once however many lists mount before it lands (THE-13)', async () => {

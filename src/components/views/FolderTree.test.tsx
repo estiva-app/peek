@@ -114,12 +114,15 @@ const reads = vi.hoisted(() => ({
   actual: {} as Record<string, unknown>,
 }))
 const viewer = vi.hoisted(() => ({ id: undefined as string | undefined }))
+/** The Folder listing's state: answered unless a case says it failed. */
+const listing = vi.hoisted(() => ({ failed: false, retrying: false }))
 
 vi.mock('@/api', async () => ({
   ...(reads.actual = await vi.importActual<Record<string, unknown>>('@/api')),
   useForeignObjects: () => ({ ...(reads.actual.useForeignObjects as () => object)(), restoreFile: reads.restore }),
   useResolvedReferences: () => ({}),
-  useFolders: () => ({ folders, signedOut: false, reload: async () => {} }),
+  // A listing that failed is `[]`, as useFolders draws it (PEE-42).
+  useFolders: () => ({ folders: listing.failed ? [] : folders, failed: listing.failed, retrying: listing.retrying, signedOut: false, reload: async () => {} }),
   useFolderContents: (folder: string | null | undefined, options?: { archived?: boolean }) => {
     reads.contents(folder, options)
     return {
@@ -185,6 +188,8 @@ beforeEach(() => {
   reads.contents.mockClear()
   reads.extra = []
   viewer.id = undefined
+  listing.failed = false
+  listing.retrying = false
   teams.props = undefined
   window.localStorage.clear()
   window.sessionStorage.clear()
@@ -250,6 +255,14 @@ describe('the Teams view (TEA-5)', () => {
     mount({ currentFolder: OTHER, showFolder: true })
     expect(title('Teams')).not.toBeNull()
     expect(teams.props?.openTeam).toBe(OTHER)
+  })
+
+  it('Archive opened while the server is busy says nothing about having no teams while the listing is read again (SHIPP-6)', () => {
+    window.sessionStorage.setItem('peek.tree.visit', 'archive')
+    listing.failed = true
+    listing.retrying = true
+    mount()
+    expect(screen.queryByText('No teams yet.')).toBeNull()
   })
 })
 

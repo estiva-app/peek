@@ -30,8 +30,12 @@ vi.mock('@/nostr/teams', async (importOriginal) => ({
 vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: '1'.repeat(64) }) }))
 vi.mock('./relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
 /** The Folders the tab lists: one team unless a test makes another. */
-const listed = vi.hoisted(() => ({ folders: null as FolderSummary[] | null }))
-vi.mock('./useFolderContents', () => ({ useFolders: () => ({ folders: listed.folders ?? [FOLDER] }), useFolderContents: () => ({ state: 'loading' }) }))
+const listed = vi.hoisted(() => ({ folders: null as FolderSummary[] | null, failed: false, retrying: false }))
+vi.mock('./useFolderContents', () => ({
+  // A listing that failed is `[]`, as useFolders draws it (PEE-42).
+  useFolders: () => ({ folders: listed.failed ? [] : (listed.folders ?? [FOLDER]), failed: listed.failed, retrying: listed.retrying }),
+  useFolderContents: () => ({ state: 'loading' }),
+}))
 
 const rosterOf = (...people: string[]): TeamsRead => ({
   rosters: { [TEAM]: [signed({ kind: 39002, created_at: 1_700_000_500, tags: [['d', TEAM], ...people.map((p) => ['p', p])] }, RELAY)] },
@@ -44,7 +48,35 @@ beforeEach(() => {
   fromCopy.length = 0
   copyHolds.on = false
   listed.folders = null
+  listed.failed = false
+  listed.retrying = false
   resetTeamsForTests()
+})
+
+describe('a team listing that failed is not "in no team" (SHIPP-6: "No teams yet." while the server was busy)', () => {
+  it('while the listing is read again, the teams are still being read, not none', async () => {
+    listed.failed = true
+    listed.retrying = true
+    const hook = renderHook(() => useTeams())
+    // Any read the hook started meanwhile lands: none of it may draw as no teams.
+    await act(async () => reads.forEach((read) => read.resolve(rosterOf())))
+    expect(hook.result.current.teams).toBeNull()
+    expect(hook.result.current.failed).toBe(false)
+
+    // The listing's next read answers: the teams draw by themselves.
+    listed.failed = false
+    listed.retrying = false
+    hook.rerender()
+    await act(async () => reads.at(-1)!.resolve(rosterOf(ME)))
+    expect(hook.result.current.teams?.map((team) => team.name)).toEqual(['Steer'])
+  })
+
+  it('a listing that will not be read again says the teams could not be read', () => {
+    listed.failed = true
+    const hook = renderHook(() => useTeams())
+    expect(hook.result.current.teams).toBeNull()
+    expect(hook.result.current.failed).toBe(true)
+  })
 })
 
 /** The tab's first read has landed, with the viewer in no team; then a slower read is started, and a Join's read after it. */
