@@ -336,16 +336,18 @@ const deskBesideShip = () => [
   never mark his files read. A target gone from the first screen fails the leg: change it here.
 */
 const MOVES = {
-  // Ship: Topics, then a project of the Performance initiative, from the sidebar.
-  'ship-move': { base: 'https://ship.estiva.app', from: () => ship('/topics'), settle: 60000, link: 'ef4834fb-e16a-4b23-bffa-907930c063d8', texts: ['Peek stays fast', 'Overview'] },
+  // Ship: Topics, then a project of the Performance initiative, from the sidebar. Its title and tabs are drawn from what
+  // Ship already holds (text ~0.1 s): the project's own read shows in Page ready.
+  'ship-move': { base: 'https://ship.estiva.app', from: () => ship('/topics'), settle: 60000, area: 'aside, nav', link: 'ef4834fb-e16a-4b23-bffa-907930c063d8', texts: ['Peek stays fast', 'Overview'] },
   // Peek: the Desk, then "Planning and sequencing" in Open work, opened in the Desk's pane; its first message.
-  'desk-move': { base: 'https://peek.estiva.app', from: () => '/app/desk', settle: 60000, link: 'fd4257be-1ace-4710-9284-c620507c3278', texts: ['My latest thinking on planning next steps'] },
+  'desk-move': { base: 'https://peek.estiva.app', from: () => '/app/desk', settle: 60000, area: 'main', link: 'fd4257be-1ace-4710-9284-c620507c3278', texts: ['My latest thinking on planning next steps'] },
   // Leaf: Weekly Plans, then Miky's call of 7 Dec (the `meeting` leg's page), from the sidebar.
-  'leaf-move': { base: 'https://leaf.estiva.app', from: () => WEEKLY.path, settle: 150000, link: MEETING.id, texts: MEETING.texts },
+  'leaf-move': { base: 'https://leaf.estiva.app', from: () => WEEKLY.path, settle: 150000, area: 'aside, nav', link: MEETING.id, texts: MEETING.texts },
 }
 const moveLeg = (leg) => {
-  const { base, from, settle: ms, link, texts } = MOVES[leg]
-  const target = `document.querySelector('a[href*="${link}"]')`
+  const { base, from, settle: ms, area, link, texts } = MOVES[leg]
+  // Only in the area the move starts from: the same file linked elsewhere (a sidebar row) would time another move.
+  const target = `document.querySelector('${area.split(', ').map((a) => `${a} a[href*="${link}"]`).join(', ')}')`
   return ['--refuse-kind', '30078', '--base', base, '--url', from(), ...settle(ms), ...wholeAll,
     '--until', `!!${target} || performance.now() > 150000`,
     '--eval', `(() => { const a = ${target}; if (!a) throw new Error('no link to ${link} on ${from()}: change MOVES in app-speed.mjs'); __sp.move(${JSON.stringify(texts)}); a.click(); return 'moved' })()`,

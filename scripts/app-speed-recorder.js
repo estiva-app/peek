@@ -3,7 +3,9 @@
 // the socket frames sent, anything the relay refused (a CLOSED, a NOTICE, an OK false, an HTTP 429, a rate-limit
 // answer), when each awaited text was first on screen and when the page first had no placeholder outside the sidebar.
 // Times are performance.now() of this document. app-speed.mjs puts `window.__spAwait` ([hostRe, pathRe, texts][]) in
-// front of this file; a text is a string, or `{ re }` for a regular expression.
+// front of this file; a text is a string, or `{ re }` for a regular expression. Every page-open timing the app posts
+// to Estiva ID's /timing is kept in `__sp.timings` and answered here with a 204, never sent: a kit that needs the
+// timing to reach Sentry must not load this file.
 ;(() => {
   if (!/^(leaf|ship|peek)\.estiva\.app$/.test(location.hostname)) return
   const now = () => Math.round(performance.now())
