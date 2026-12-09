@@ -2,7 +2,7 @@
  * How long Leaf, Ship and the Estiva agent take to show a page, on production — the measure every issue in "Apps
  * read only what they show" proves its Done when with (APP-1). Run it before and after a change, the same way.
  *
- *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,ship-*-reopen] [--runs 3]
+ *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,ship-*-reopen,leaf-home,ship-move,desk-move,leaf-move] [--runs 5]
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
  *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
  *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
@@ -49,6 +49,12 @@
  *   (TOPI-3): at All it also reads and watches the page's conversation, at Important only its own. Text is its own
  *   message; the whole load counts the files' read. The kit does not set the level: set QA-1's on that topic with its
  *   follow switch first, and the leg fails when the level on screen is not its own. Not in the default set.
+ * - `leaf-home`: Leaf's Home opened cold, its Recent list (EVE-6). Not in the default set.
+ * - `ship-move`, `desk-move`, `leaf-move` (EVE-6), as Miky only: Ship's Topics, Peek's Desk or Weekly Plans opened cold
+ *   and left to go quiet, then one click to a project, a conversation in the Desk's pane, or Miky's call of 7 Dec,
+ *   timed from the click (`MOVES` below). Not in the default set.
+ * - Every leg also reports the app's own timing of the open it measured (the body its timer posts to Estiva ID's
+ *   /timing: the wait and its steps), kept by the recorder and never sent, so kit runs leave Estiva ID's hourly allowance of timings to real opens.
  * - `--together` starts Weekly Plans in Leaf (QA-1), the Ship project (QA-2), Peek (QA-1) and the agent's
  *   `ship_get_issue` at the same moment, then reads the relay's log on the box for "pool timed out" in that window:
  *   the relay must keep answering when several people load at once (APP-9). "Relay failed" counts answers that are
@@ -323,7 +329,35 @@ const deskBesideShip = () => [
   '--tab', PEEK_DESK, ...settle(60000), ...wholeAll, '--eval', CATCH_UPS, '--eval', COPY_DRAW, ...report('desk-reopen-beside-ship'),
 ]
 
+/*
+  A move inside each app (EVE-6), as Miky moves: the first screen opened cold and left until the relay goes quiet,
+  then one click to another screen, timed from the click (the recorder's `__sp.move`). The targets are Miky's: run
+  them `--as miky --session <file>`. Read state is refused at the relay (probe --refuse-kind 30078): the kit's opens
+  never mark his files read. A target gone from the first screen fails the leg: change it here.
+*/
+const MOVES = {
+  // Ship: Topics, then a project of the Performance initiative, from the sidebar.
+  'ship-move': { base: 'https://ship.estiva.app', from: () => ship('/topics'), settle: 60000, link: 'ef4834fb-e16a-4b23-bffa-907930c063d8', texts: ['Peek stays fast', 'Overview'] },
+  // Peek: the Desk, then "Planning and sequencing" in Open work, opened in the Desk's pane; its first message.
+  'desk-move': { base: 'https://peek.estiva.app', from: () => '/app/desk', settle: 60000, link: 'fd4257be-1ace-4710-9284-c620507c3278', texts: ['My latest thinking on planning next steps'] },
+  // Leaf: Weekly Plans, then Miky's call of 7 Dec (the `meeting` leg's page), from the sidebar.
+  'leaf-move': { base: 'https://leaf.estiva.app', from: () => WEEKLY.path, settle: 150000, link: MEETING.id, texts: MEETING.texts },
+}
+const moveLeg = (leg) => {
+  const { base, from, settle: ms, link, texts } = MOVES[leg]
+  const target = `document.querySelector('a[href*="${link}"]')`
+  return ['--refuse-kind', '30078', '--base', base, '--url', from(), ...settle(ms), ...wholeAll,
+    '--until', `!!${target} || performance.now() > 150000`,
+    '--eval', `(() => { const a = ${target}; if (!a) throw new Error('no link to ${link} on ${from()}: change MOVES in app-speed.mjs'); __sp.move(${JSON.stringify(texts)}); a.click(); return 'moved' })()`,
+    '--until', `'allNoPlaceholder' in __sp.marks || performance.now() - __sp.moveAt > ${ms}`,
+    '--wait', '1000', '--until', '__sp.quietAll() > 5000 || performance.now() - __sp.moveAt > 120000',
+    ...report(leg)]
+}
+
 const LEGS = {
+  ...Object.fromEntries(Object.keys(MOVES).map((leg) => [leg, () => moveLeg(leg)])),
+  // Leaf's Home in a new tab, the Leaf wait Miky named (7.6 s, 8 Dec): its Recent list.
+  'leaf-home': () => ['--base', 'https://leaf.estiva.app', '--url', '/', ...settle(150000), ...whole, ...report('leaf-home')],
   weekly: () => ['--base', 'https://leaf.estiva.app', '--url', WEEKLY.path, ...settle(150000), ...whole, ...report('weekly')],
   meeting: () => ['--base', 'https://leaf.estiva.app', '--url', MEETING.path, ...settle(150000), ...whole, ...report('meeting')],
   'weekly-from-peek': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${WEEKLY.address}`,
@@ -497,8 +531,11 @@ function summary(runs) {
     ? {
         runs: runs.length, never: runs.filter((r) => at(r, 'allTexts') === null).length,
         text: median(runs.map((r) => at(r, 'allTexts'))), textRange: range(runs.map((r) => at(r, 'allTexts'))),
-        ready: median(runs.map((r) => at(r, 'allNoPlaceholder'))),
+        ready: median(runs.map((r) => at(r, 'allNoPlaceholder'))), readyRange: range(runs.map((r) => at(r, 'allNoPlaceholder'))),
         reads: median(runs.map((r) => r.reads)), mb: median(runs.map((r) => r.mb)),
+        // The app's own timing of the same open (EVE-6): medians of its wait and each step, over the runs it sent one.
+        app: Object.fromEntries(['waitMs', ...APP_STEPS.map(([field]) => field), 'idAsks', 'relayAsks'].map((f) => [f, median(runs.map((r) => r.app?.[f]))])),
+        appRuns: runs.filter((r) => r.app).length, appHow: [...new Set(runs.map((r) => r.app?.how).filter(Boolean))].join('/'),
         refusals: runs.reduce((n, r) => n + (r.refusals?.length ?? 0), 0),
         failed: runs.reduce((n, r) => n + (r.failed?.length ?? 0), 0),
         failures: runs.filter((r) => r.failure).map((r) => r.failure),
@@ -514,21 +551,41 @@ function summary(runs) {
       }
 }
 const cell = (s) => `${sec(s.text)}${s.textRange ? ` (${sec(s.textRange[0])}–${sec(s.textRange[1])})` : ''}${s.never ? `, ${s.never} never` : ''}`
+const readyCell = (s) => (s.ready === null ? '–' : `${sec(s.ready)}${s.readyRange ? ` (${sec(s.readyRange[0])}–${sec(s.readyRange[1])})` : ''}`)
+/** The steps an app's page-open timing splits its wait into (platform PageTimingBody), in its order. */
+const APP_STEPS = [['spentSignInMs', 'Sign-in'], ['spentCodeMs', 'Code'], ['spentCopyMs', 'Copy'], ['spentIdMs', 'Estiva ID'], ['spentRelayMs', 'Relay'], ['spentWorkMs', "App's work"]]
+
+/** Where each leg's wait went, as the app itself timed the same open: the body it would have sent to Estiva ID. */
+function appTable(result) {
+  const lines = [
+    `| Leg | Timed / runs | How | Wait | ${APP_STEPS.map(([, name]) => name).join(' | ')} |`,
+    `| --- | --- | --- | --- | ${APP_STEPS.map(() => '---').join(' | ')} |`,
+  ]
+  for (const [label, runs] of Object.entries(result.rows)) {
+    const s = summary(runs)
+    if (!s.app) continue
+    const step = (field) => (field === 'spentIdMs' ? `${sec(s.app[field])} ×${s.app.idAsks ?? '–'}` : field === 'spentRelayMs' ? `${sec(s.app[field])} ×${s.app.relayAsks ?? '–'}` : sec(s.app[field]))
+    lines.push(`| ${label} | ${s.appRuns}/${s.runs} | ${s.appHow || '–'} | ${s.appRuns ? sec(s.app.waitMs) : '–'} | ${s.appRuns ? APP_STEPS.map(([field]) => step(field)).join(' | ') : APP_STEPS.map(() => '–').join(' | ')} |`)
+  }
+  lines.push('', "Medians of the runs the app timed; × is how many requests it sent. Not sent: the kit keeps each body (recorder `__sp.timings`). Ship's relay step ends at a read's headers and Peek's when its whole answer is in (a To-do on the project), so a big read is Ship's work and Peek's relay.")
+  return lines.join('\n')
+}
 
 function table(result) {
   const lines = [
-    '| Leg | Runs | Text on screen / answer (median, range) | Page ready | Relay reads | MB read | Handed to Claude | Refused | Relay failed |',
+    '| Leg | Runs | Text on screen / answer (median, range) | Page ready (median, range) | Relay reads | MB read | Handed to Claude | Refused | Relay failed |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ]
   for (const [label, runs] of Object.entries(result.rows)) {
     const s = summary(runs)
-    lines.push(`| ${label} | ${s.runs} | ${cell(s)} | ${s.ready === null ? '–' : sec(s.ready)} | ${s.reads ?? '–'} | ${mbs(s.mb)} | ${s.toClaude === undefined ? '–' : kb(s.toClaude)} | ${s.refusals} | ${s.failed} |`)
+    lines.push(`| ${label} | ${s.runs} | ${cell(s)} | ${readyCell(s)} | ${s.reads ?? '–'} | ${mbs(s.mb)} | ${s.toClaude === undefined ? '–' : kb(s.toClaude)} | ${s.refusals} | ${s.failed} |`)
   }
   const builds = [...new Set(Object.values(result.rows).flat().map((r) => r.build && `${new URL(r.href).host}${r.build}`).filter(Boolean))]
   const who = result.relay ? 'together, Leaf and Peek as QA-1, Ship as QA-2' : !result.as || result.as === 'qa1' ? 'as QA-1' : `as ${result.as}`
   lines.push('', `Measured ${result.at} ${who} (agent: its own key, ${result.agent}). Builds: ${builds.join(', ') || '–'}.`)
   if (result.relay) lines.push(`Relay "pool timed out" per run: ${result.relay.map((r) => r.timeouts ?? '?').join(', ')}.`)
   for (const [label, runs] of Object.entries(result.rows)) for (const f of summary(runs).failures) lines.push(`- ${label} failed: ${String(f).slice(0, 200)}`)
+  if (Object.values(result.rows).some((runs) => runs.some((r) => 'marks' in r))) lines.push('', 'Where the wait went, as the app timed the same open:', '', appTable(result))
   return lines.join('\n')
 }
 
@@ -558,7 +615,8 @@ if (args.includes('--compare')) {
   const together = args.includes('--together')
   const legs = option('legs', together ? Object.keys(TOGETHER).join(',') : 'weekly,weekly-from-peek,ship-project,ship-issue,agent').split(',')
   for (const leg of legs) if (leg !== 'agent' && !LEGS[leg]) throw new Error(`--legs: ${[...Object.keys(LEGS), 'agent'].join(',')}`)
-  const runs = Number(option('runs', '3'))
+  // Five runs by default (EVE-6): a cold number from one run was the plan's weakest (Ship's Topics, 32.6 s, 8 Dec).
+  const runs = Number(option('runs', '5'))
   const scratch = mkdtempSync(join(tmpdir(), 'app-speed-'))
   const out = option('json', join(scratch, 'app-speed.json'))
   const { stdout: agentRev } = await run('git', ['-C', AGENT, 'log', '-1', '--format=%h %cs']).catch(() => ({ stdout: AGENT }))
@@ -567,10 +625,13 @@ if (args.includes('--compare')) {
   // `--topics-await <a topic of theirs>` measures Topics as someone else (ACT-9).
   const own = (leg) => leg === 'topics' && args.includes('--topics-await')
   if (AS !== 'qa1') for (const leg of legs) if (QA1_ONLY.includes(leg) && !own(leg)) throw new Error(`--legs ${leg} reads QA-1's own fixtures: run it without --as`)
+  if (AS !== 'miky') for (const leg of legs) if (MOVES[leg]) throw new Error(`--legs ${leg} moves to one of Miky's files: run it --as miky --session <file>`)
   const awaitList = [...SHIP_AWAIT]
   // Before Weekly Plans' entry, whose path pattern takes any Leaf page.
-  if (legs.includes('meeting')) awaitList.push(['^leaf\\.', `^/document/(.*-)?${escapeRe(MEETING.id)}$`, MEETING.texts])
-  if (legs.some((l) => l.startsWith('weekly') || l === 'peek')) {
+  if (legs.includes('meeting') || legs.includes('leaf-move')) awaitList.push(['^leaf\\.', `^/document/(.*-)?${escapeRe(MEETING.id)}$`, MEETING.texts])
+  // Leaf's Home (EVE-6): its Recent list's heading, drawn once the list is read.
+  if (legs.includes('leaf-home')) awaitList.push(['^leaf\\.', '^/$', ['RECENT']])
+  if (legs.some((l) => l.startsWith('weekly') || l === 'peek' || l === 'leaf-move')) {
     const texts = await weeklyTexts()
     console.error(`Weekly Plans: waiting for ${JSON.stringify(texts)}`)
     awaitList.push(['^leaf\\.', '^/(document|f)/', texts])
