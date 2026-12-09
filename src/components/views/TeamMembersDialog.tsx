@@ -41,7 +41,8 @@ export function TeamMembersDialog({
   })
   const inTeam = new Set(team.members.map((member) => member.pubkey))
   const candidates: MembersDialogCandidate[] = (roster ?? []).flatMap((person) =>
-    person.pubkey && !inTeam.has(person.pubkey) ? [{ id: person.pubkey, label: person.name, picture: person.avatarSrc, bot: person.bot }] : [],
+    // People only: the relay refuses a person's agent on a team (CLAU-1, CLAU-7).
+    person.pubkey && !inTeam.has(person.pubkey) && !person.bot ? [{ id: person.pubkey, label: person.name, picture: person.avatarSrc }] : [],
   )
   // Looking after a team with no owner: a workspace owner or admin interop names among its admins, not in it.
   const stewardOutside = !team.isMember && !!me && team.admins.includes(me)

@@ -173,10 +173,12 @@ export function usePlaceFollowControls({
       />
     ) : undefined
 
-  // Add offers everyone else; the viewer comes in with Join, never by adding themselves.
+  // Add offers every other person; the viewer comes in with Join, never by adding themselves. A person's agent is never
+  // a member beside its person, and the relay refuses its Add (Miky, CLAU-7).
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
   const candidates: MembersDialogCandidate[] = Object.entries(directory ?? {})
-    .filter(([pubkey]) => pubkey !== me)
-    .map(([pubkey, profile]) => ({ id: pubkey, label: profile.displayName ?? '—', picture: profile.picture, bot: profile.bot === true }))
+    .filter(([pubkey, profile]) => pubkey !== me && profile.bot !== true)
+    .map(([pubkey, profile]) => ({ id: pubkey, label: profile.displayName ?? '—', picture: profile.picture }))
 
   const dialog = open ? (
     <WhoFollowsDialog

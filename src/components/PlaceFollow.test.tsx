@@ -35,6 +35,8 @@ const directory = {
   [MIKY]: { displayName: 'Miky' },
   [KATERINA]: { displayName: 'Katerina' },
   [QA2]: { displayName: 'QA Two' },
+  // QA-2's own agent: its profile says bot.
+  ['e'.repeat(64)]: { displayName: 'QA Claude', bot: true as const },
 }
 
 /** The header's bell, pill and dialog. */
@@ -81,6 +83,16 @@ describe('Who follows', () => {
     const offered = screen.getAllByRole('option').map((option) => option.textContent ?? '')
     expect(offered.some((text) => text.endsWith('QA Two'))).toBe(true)
     expect(offered.some((text) => text.endsWith('QA One'))).toBe(false)
+  })
+
+  it('Add never offers a person’s agent, since the relay never takes it as a member (CLAU-7)', async () => {
+    render(<Harness />)
+    await userEvent.click(screen.getByRole('button', { name: /2/ }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByText(/Add someone/))
+    await userEvent.type(await screen.findByPlaceholderText('Search people...'), 'QA')
+    const offered = screen.getAllByRole('option').map((option) => option.textContent ?? '')
+    expect(offered.some((text) => text.endsWith('QA Two'))).toBe(true)
+    expect(offered.some((text) => text.endsWith('QA Claude'))).toBe(false)
   })
 
   // Miky, 6 Nov: you come into a team's chat by joining the team.

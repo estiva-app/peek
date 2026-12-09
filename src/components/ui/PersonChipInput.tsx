@@ -31,7 +31,10 @@ export function PersonChipInput({ value, onChange, placeholder = 'Search people.
     <ChipInput
       value={value.map(toOption)}
       onChange={(next) => onChange(next.map((o) => byId.get(o.id)).filter((p): p is Person => p !== undefined))}
-      options={people.map(toOption)}
+      // A field of several people is who becomes a member (⌘K Create topic's Members): people only, since a person's
+      // agent is never a member beside its person (CLAU-7). One person, an assignee, may be an agent.
+      // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
+      options={(single ? people : people.filter((p) => !p.bot)).map(toOption)}
       placeholder={placeholder}
       single={single}
       chipLeading={(o) => <Avatar size={16} name={o.label} alt={o.label} bot={byId.get(o.id)?.bot} />}

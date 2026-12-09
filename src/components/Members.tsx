@@ -53,12 +53,15 @@ export function Members({ members, me, directory, people, roles, note, readOnly,
     // Their own id, so the picker (which leaves out rows by id) still offers them: anyone may add back somebody who left (Miky, 2026-10-07).
     ...left.map((pubkey) => ({ id: `left:${pubkey}`, name: named(pubkey), picture: person(pubkey).picture, bot: bot(pubkey), caption: `${rolesOf(pubkey).join(' · ')} · not following` })),
   ]
-  const candidates: MembersDialogCandidate[] = Object.entries(directory ?? {}).map(([pubkey, profile]) => ({
-    id: pubkey,
-    label: pubkey === me ? 'You' : (profile.displayName ?? '—'),
-    picture: profile.picture,
-    bot: profile.bot === true,
-  }))
+  // People only: a person's agent is never a member beside its person, and the relay refuses its Add (Miky, CLAU-7).
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
+  const candidates: MembersDialogCandidate[] = Object.entries(directory ?? {})
+    .filter(([, profile]) => profile.bot !== true)
+    .map(([pubkey, profile]) => ({
+      id: pubkey,
+      label: pubkey === me ? 'You' : (profile.displayName ?? '—'),
+      picture: profile.picture,
+    }))
   const isMember = members.has(me)
 
   return (
