@@ -1,3 +1,5 @@
+import type { AgentOf } from '@estiva-app/ui'
+
 /*
   A DM or a followed file. A Convex topic was the third kind until FOL-23.
 */
@@ -31,6 +33,8 @@ export type ScreenerItem =
       authorName?: string
       /** An agent made it (NIP-24 `bot`), as the page has it: its face is the kit's robot. */
       authorBot?: boolean
+      /** Concept (agent-as-its-person): a person's agent made it — `authorName` is the person's. */
+      authorAgent?: AgentOf
       /** Archived by someone while still unread here: it stays, marked (PEE-68, Miky 19 Oct). */
       archived?: boolean
       /** The comment that brought it in, a thread's root: the Screener opens the file at its thread, which lands in view (U-07). */

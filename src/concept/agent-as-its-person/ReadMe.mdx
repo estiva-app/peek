@@ -1,0 +1,55 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Prototype/Agent as its person/Read me" />
+
+# What your Claude did shows your face
+
+Everything a person's Claude wrote or changed is drawn as that person: **their face with a small agent mark** on its
+corner, and **their name with a ✦**. Point at either (tap, on a phone) and it names the agent. Your own rows have no mark.
+
+## The links
+
+| App | What to open |
+| --- | --- |
+| Kit | [People › Agent mark](https://concept-agent-as-its-person.estiva-ui-storybook.pages.dev/?path=/story/people-agent-mark--sizes): every size, three looks, both ✦, every state |
+| Peek | [Topic: Miky and his Claude](https://concept-agent-as-its-person.estiva-peek-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-peek--conversation), the [thread](https://concept-agent-as-its-person.estiva-peek-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-peek--thread-open), [one group](https://concept-agent-as-its-person.estiva-peek-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-peek--conversation-one-group), and [Screener, Activity, a DM, a topic’s activity, as Katerina](https://concept-agent-as-its-person.estiva-peek-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-peek--seen-as-katerina) |
+| Ship | [Issue: comments and history](https://concept-agent-as-its-person.estiva-ship-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-ship--issue), [the Journal](https://concept-agent-as-its-person.estiva-ship-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-ship--journal), [an entry](https://concept-agent-as-its-person.estiva-ship-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-ship--journal-entry), [opened by](https://concept-agent-as-its-person.estiva-ship-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-ship--opened-by) |
+| Leaf | [Comments](https://concept-agent-as-its-person.estiva-leaf-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-leaf--comments), [last edited](https://concept-agent-as-its-person.estiva-leaf-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-leaf--last-edited), [an initiative’s rows](https://concept-agent-as-its-person.estiva-leaf-storybook.pages.dev/?path=/story/prototype-agent-as-its-person-leaf--topic-rows) |
+
+Leaf's stories keep Leaf's own fixtures: Ana Duarte is reading, and Ravi Mehta's work there is done by Ravi's Claude.
+
+## For you to pick
+
+1. **The mark.** A: a lime disc with the robot (drawn in the apps). B: the same disc with sparkles. C: a lime ring round the face.
+2. **The ✦.** The text star (drawn in the apps), or the kit's sparkles icon, which ⌘K already uses.
+3. **Miky then his Claude, in a row, in Peek.** Two cards (as every message is drawn today), or one group with the ✦ in the face's column.
+
+## Changed from today
+
+- A row by a person's Claude: the robot on lime and "Claude (steered by Miky)" → Miky's face with the mark and "Miky ✦".
+- Pointing at it names the agent; on a Ship history line, a card with the agent and its why.
+- In a stack of faces, a marked face sits over its neighbour, so the mark stays seen.
+
+## New here
+
+| New | The existing part it could have been |
+| --- | --- |
+| The corner mark on a face | AvatarGroup's ring; the top bar's corner dot |
+| The ✦ after a name | The kit's sparkles icon (⌘K's question) |
+
+## Watch for
+
+- **Under 20 px the robot can't be read**, so the disc is plain (reply stacks at 18, activity and Screener rows at 16).
+  Katerina's note in the Peek topic is the risk: a plain lime disc can read as "online".
+- An agent that works for nobody keeps the robot. A person's profile not loaded yet: the agent's own name, with the mark.
+
+## Not drawn here
+
+- Owners and assignees: they keep today's look until stage 3 (decided 9 Dec).
+- Member lists, the pickers and the @ list: the next project.
+
+## Copy
+
+One new string: what a screen reader says after a marked name, ", by Claude (steered by Miky)". Everything else is the
+apps' words as they are ("Written by", "Edited … by", "reacted") with the person's name and a ✦.
+Copy: 1 string, longest 3 words, 0 cut.
