@@ -1,3 +1,4 @@
+import { waitingOn } from '@estiva-app/platform'
 import { RELAY_URL } from '@/api/relayUrl'
 
 let held: Promise<unknown> | undefined
@@ -17,9 +18,15 @@ export function relayInfo(): Promise<unknown> {
 
 async function read(): Promise<unknown> {
   if (!RELAY_URL) return null
-  const res = await fetch(RELAY_URL, { headers: { accept: 'application/nostr+json' } })
-  if (!res.ok) throw new Error(`relay information failed: ${res.status}`)
-  return res.json()
+  // A wait on the relay in the page-open timing, until its answer is read.
+  const waited = waitingOn('relay')
+  try {
+    const res = await fetch(RELAY_URL, { headers: { accept: 'application/nostr+json' } })
+    if (!res.ok) throw new Error(`relay information failed: ${res.status}`)
+    return await res.json()
+  } finally {
+    waited()
+  }
 }
 
 let relay = { info: relayInfo }

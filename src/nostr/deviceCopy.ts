@@ -138,7 +138,7 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
   current = { scope, snapshot }
   // For the speed kit's reopen leg: how long the copy took to read, against when the Desk drew from it (THE-6).
   markCopy('peek-copy-read')
-  keptBeforeOpen = false
+  keptBeforeOpen = undefined
   void snapshot.ready.then(
     () => {
       if (current?.snapshot === snapshot) keptBeforeOpen = snapshot.size() > 0
@@ -149,8 +149,11 @@ function copyFor(relayUrl: string, pubkey: string): EventSnapshot {
   return snapshot
 }
 
-/** Whether the copy held anything when this page loaded it: a reopen, not the open that first fills it. */
-let keptBeforeOpen = false
+/**
+ * Whether the copy held anything when this page loaded it: a reopen, not the open that first fills it.
+ * `undefined` until it has been read, and with no copy open.
+ */
+let keptBeforeOpen: boolean | undefined
 
 /**
  * Whether this page found a copy a visit before it left (10912967). While the first open fills an empty copy, a first
@@ -158,7 +161,17 @@ let keptBeforeOpen = false
  * back (2.4 MB against 1.9 as Miky, 28 Nov). Read once {@link copyToCatchUp} has answered.
  */
 export function copyKeptBeforeOpen(): boolean {
-  return keptBeforeOpen
+  return keptBeforeOpen === true
+}
+
+/**
+ * For the page-open timing's kind of open: whether the copy held anything when this page load read it, and
+ * `undefined` when that is not known (not read yet, no copy open, or a sign-out under way), so an open is never
+ * called one with nothing kept on a guess.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+ */
+export function copyKeptAtOpen(): boolean | undefined {
+  return leaving ? undefined : keptBeforeOpen
 }
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
@@ -303,5 +316,6 @@ export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   current = undefined
   toKeep.length = 0
   leaving = false
+  keptBeforeOpen = undefined
   storage = next
 }

@@ -46,6 +46,18 @@ async function load(ms: number) {
 
 const bodies = () => requests.map((r) => JSON.parse(r.body))
 
+/** Where the wait of an open that asked nothing went: all of it the app's own work. */
+const onlyWork = (ms: number) => ({
+  spentSignInMs: 0,
+  spentCodeMs: 0,
+  spentCopyMs: 0,
+  spentIdMs: 0,
+  spentRelayMs: 0,
+  spentWorkMs: ms,
+  idAsks: 0,
+  relayAsks: 0,
+})
+
 async function start() {
   const { startPageTimings } = await import('./pageTimings')
   stopTimings = startPageTimings()
@@ -99,6 +111,7 @@ describe('Peek page-open timings', () => {
         waitMs: 1800,
         ready: 'placeholder-gone',
         pictureMs: 0,
+        ...onlyWork(1800),
       },
     ])
     expect(requests[0]?.url).toBe('https://id.estiva.app/timing')
@@ -145,7 +158,7 @@ describe('Peek page-open timings', () => {
     window.history.pushState(null, '', TOPIC) // as React Router writes it, before the page draws
     await load(700)
     expect(bodies()).toEqual([
-      { release: expect.any(String), screen: '/app/teams/:id', how: 'in-app', waitMs: 700, ready: 'placeholder-gone' },
+      { release: expect.any(String), screen: '/app/teams/:id', how: 'in-app', waitMs: 700, ready: 'placeholder-gone', ...onlyWork(700) },
     ])
     expect(requests[0]?.body).not.toMatch(/planted|offsite|9c69f247/)
   })
@@ -167,8 +180,8 @@ describe('Peek page-open timings', () => {
     window.history.pushState(null, '', `/app/desk?${new URLSearchParams({ open: `${address}x` })}`) // the next one
     await load(250)
     expect(bodies()).toEqual([
-      { release: expect.any(String), screen: '/:word/:ref', how: 'in-app', waitMs: 600, ready: 'placeholder-gone' },
-      { release: expect.any(String), screen: '/:word/:ref', how: 'in-app', waitMs: 250, ready: 'placeholder-gone' },
+      { release: expect.any(String), screen: '/:word/:ref', how: 'in-app', waitMs: 600, ready: 'placeholder-gone', ...onlyWork(600) },
+      { release: expect.any(String), screen: '/:word/:ref', how: 'in-app', waitMs: 250, ready: 'placeholder-gone', ...onlyWork(250) },
     ])
     expect(requests.map((r) => r.body).join()).not.toMatch(/planted|9c69f247|30840/)
   })
@@ -182,6 +195,52 @@ describe('Peek page-open timings', () => {
     window.history.pushState(null, '', '/app/desk')
     await load(300)
     expect(requests).toEqual([])
+  })
+
+  it('a page load says where its wait went: Estiva ID and the relay with their counts, a moment both hold counted as Estiva ID, adding up to the wait', async () => {
+    await start()
+    const { waitingOn } = await import('@estiva-app/platform') // as Peek's decrypts, reads and the shared signer call it
+    const main = document.createElement('main')
+    main.innerHTML = '<div class="animate-pulse h-4"></div>'
+    document.body.replaceChildren(main)
+    await flush()
+    const decrypt = waitingOn('id')
+    vi.advanceTimersByTime(200)
+    const read = waitingOn('relay')
+    vi.advanceTimersByTime(100) // both wait: Estiva ID's
+    decrypt()
+    vi.advanceTimersByTime(400)
+    read()
+    vi.advanceTimersByTime(300) // the app draws
+    main.innerHTML = `<h1>${PLANTED_TITLE}</h1>`
+    await flush()
+    vi.advanceTimersByTime(1000)
+    await flush()
+    expect(bodies()).toEqual([
+      expect.objectContaining({
+        screen: '/app/desk',
+        how: 'new-tab',
+        waitMs: 1000,
+        spentIdMs: 300,
+        spentRelayMs: 400,
+        spentWorkMs: 300,
+        idAsks: 1,
+        relayAsks: 1,
+      }),
+    ])
+  })
+
+  it('times a DM picked on the Desk, named as a DM and never by which one, and the next move by its own route', async () => {
+    await startClean() // on Desk
+    const { openedDmOnDesk } = await import('./pageTimings')
+    openedDmOnDesk() // as the Desk calls it when a row picks a DM, with no change of address
+    await load(450)
+    window.history.pushState(null, '', TOPIC)
+    await load(200)
+    expect(bodies().map((b) => [b.screen, b.how, b.waitMs, b.spentWorkMs])).toEqual([
+      ['/app/dms/:id', 'in-app', 450, 450],
+      ['/app/teams/:id', 'in-app', 200, 200],
+    ])
   })
 
   it("times the browser's own back button", async () => {
