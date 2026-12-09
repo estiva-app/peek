@@ -31,6 +31,7 @@
  * clicking again. NIP-RS pays for slots because a lost read marker is invisible;
  * a lost star is not.
  */
+import { waitingOn } from '@estiva-app/platform'
 import { ESTIVA_ID_ORIGIN } from '@/auth/estivaId'
 import { heardFailure } from '@/lib/heardFailures'
 import { keepPlaintext, plaintextFromCopy } from './deviceCopy'
@@ -87,17 +88,24 @@ async function nip44(op: 'encrypt' | 'decrypt', body: object, token: string): Pr
 }
 
 async function asked(op: 'encrypt' | 'decrypt', body: object, token: string): Promise<unknown> {
-  const response = await fetch(`${ESTIVA_ID_ORIGIN}/nip44/${op}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) {
-    // 429 is a real case: the endpoint allows 120 operations per minute per app
-    // per person, and a person toggling stars quickly can reach it.
-    throw new Nip44Error(`POST /nip44/${op} failed: ${response.status} ${await response.text()}`, response.status)
+  // A wait on Estiva ID in the page-open timing, from before the request until its answer is read, refused or lost.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+  const waited = waitingOn('id')
+  try {
+    const response = await fetch(`${ESTIVA_ID_ORIGIN}/nip44/${op}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) {
+      // 429 is a real case: the endpoint allows 120 operations per minute per app
+      // per person, and a person toggling stars quickly can reach it.
+      throw new Nip44Error(`POST /nip44/${op} failed: ${response.status} ${await response.text()}`, response.status)
+    }
+    return await response.json()
+  } finally {
+    waited()
   }
-  return response.json()
 }
 
 /** `/nip44/*` answered, and not with 200. */

@@ -15,6 +15,7 @@
  */
 import { browserPage, createPageTimer } from '@estiva-app/platform'
 import { ESTIVA_ID_ORIGIN, currentEstivaToken, onLeavingForSignIn } from '@/auth/estivaId'
+import { copyKeptAtOpen } from '@/nostr/deviceCopy'
 import { SCREENS, screenOf } from './errorReports'
 
 /** The file Desk shows beside its lists (`?open=`, which only Desk reads); empty when none. */
@@ -24,7 +25,23 @@ const openFile = () => new URLSearchParams(window.location.search).get('open') ?
  * A file open in Desk's pane is named as the same file opened at its own
  * address, `/:word/:ref`: it is the same screen, a file, beside Desk's lists.
  */
-const screen = () => (openFile() ? '/:word/:ref' : screenOf(window.location.pathname))
+const screen = () => (openFile() ? '/:word/:ref' : dmOnDesk ? '/app/dms/:id' : screenOf(window.location.pathname))
+
+/**
+ * A DM picked on the Desk is opened in place, with no change of address: the open it starts is named as the same DM
+ * opened at its own address, `/app/dms/:id`, until the next open of any other kind. A Desk that loads with a DM still
+ * beside it from last time stays the Desk's open.
+ */
+let dmOnDesk = false
+
+/**
+ * A DM was picked on the Desk, other than the one already beside its lists: time it like any other open.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+ */
+export function openedDmOnDesk(): void {
+  dmOnDesk = true
+  pageTimer.opened()
+}
 
 export const pageTimer = createPageTimer({
   endpoint: `${ESTIVA_ID_ORIGIN}/timing`,
@@ -36,6 +53,11 @@ export const pageTimer = createPageTimer({
   page: browserPage(window),
   // Set by index.html's inline script when it drew the saved Desk or Topics (pagePicture.ts).
   picture: () => window.__peekPicture?.shownAt,
+  // When the copy on the device had been read, so the tally can say how long reading it took on a page load.
+  steps: () => ({ copy: performance.getEntriesByName('peek-copy-ready')[0]?.startTime }),
+  // Where the wait went, and whether the copy on this device held anything when the page load read it.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+  tally: { kept: copyKeptAtOpen },
 })
 
 /**
@@ -72,7 +94,10 @@ function onOpen(listener: () => void): () => void {
 /** Times this page load, then every page opened in place. Returns the way to stop. */
 export function startPageTimings(): () => void {
   pageTimer.loaded()
-  const offOpen = onOpen(() => pageTimer.opened())
+  const offOpen = onOpen(() => {
+    dmOnDesk = false
+    pageTimer.opened()
+  })
   const offLeaving = onLeavingForSignIn(() => pageTimer.leaving())
   return () => {
     offOpen()

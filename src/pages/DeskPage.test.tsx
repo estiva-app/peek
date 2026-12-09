@@ -25,6 +25,14 @@ const WIDGETS_FILE = '30840:b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cd
 const ISSUE = '30851:aa:issue-1'
 
 const pane = vi.hoisted(() => ({ asked: [] as (string | null)[], resolving: null as string | null }))
+// The opens the page-open timer is told of (what it sends for them: src/lib/pageTimings.test.tsx).
+const timed = vi.hoisted(() => ({ dmOpens: 0 }))
+vi.mock('@/lib/pageTimings', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  openedDmOnDesk: () => {
+    timed.dmOpens += 1
+  },
+}))
 vi.mock('@/components/views/useFileView', () => ({
   useFileView: ({ address }: { address: string | null }) => {
     pane.asked.push(address)
@@ -337,6 +345,19 @@ describe('Desk opens a file beside its lists (SID-3)', () => {
     expect(screen.queryByTestId('file-pane')).toBeNull()
     expect(screen.getByTestId('dm-pane').textContent).toBe('dm-1')
     expect(pane.asked.at(-1)).toBeNull()
+  })
+
+  it('a DM picked on the Desk is timed as an open, once per DM, and not when the Desk comes back with it (EVE-4)', () => {
+    mount(deskWith(WIDGETS_FILE))
+    timed.dmOpens = 0
+    fireEvent.click(screen.getByText('Ana'))
+    expect(timed.dmOpens).toBe(1)
+    fireEvent.click(screen.getByText('Ana')) // the DM already open
+    expect(timed.dmOpens).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Desk' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Desk' }))
+    expect(screen.getByTestId('dm-pane').textContent).toBe('dm-1')
+    expect(timed.dmOpens).toBe(1)
   })
 
   it('the DM Desk had open is open again when the person comes back (5 October)', () => {

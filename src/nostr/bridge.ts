@@ -57,7 +57,7 @@ import {
   type FileTimes,
   type RelayAnswer,
 } from '@estiva-app/protocol'
-import { quickable, type QueryLane, type SocketReader } from '@estiva-app/platform'
+import { quickable, waitingOn, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
 import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
 import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
@@ -215,22 +215,31 @@ async function bridgePostOnce(
   const read = path !== '/events'
   const abort = read ? new AbortController() : null
   const timer = abort ? setTimeout(() => abort.abort(), READ_ANSWER_TIMEOUT_MS) : null
+  // Each request sent is a wait on the relay in the page-open timing, until its whole answer is in: a big read's
+  // download is the relay's answer arriving, not the app's own work. A busy answer's retry is its own request.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+  const waited = waitingOn('relay')
   let res: Response
+  let text: string
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: authorizationHeaderFor(auth) },
-      body,
-      ...(abort ? { signal: abort.signal } : {}),
-    })
-  } catch (error) {
-    if (!abort?.signal.aborted) throw error
-    recordReadFailure('silent')
-    throw new RelayReadError(`${NO_ANSWER} the relay took the read and did not answer in ${READ_ANSWER_TIMEOUT_MS / 1000}s`)
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authorizationHeaderFor(auth) },
+        body,
+        ...(abort ? { signal: abort.signal } : {}),
+      })
+    } catch (error) {
+      if (!abort?.signal.aborted) throw error
+      recordReadFailure('silent')
+      throw new RelayReadError(`${NO_ANSWER} the relay took the read and did not answer in ${READ_ANSWER_TIMEOUT_MS / 1000}s`)
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+    text = await res.text()
   } finally {
-    if (timer) clearTimeout(timer)
+    waited()
   }
-  const text = await res.text()
   // Counted once the relay has answered, so the answer says whether this one
   // was refused, and why (PER-8, `window.__relayReads()`).
   const refusal = refusalOf(res.status, text)

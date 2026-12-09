@@ -7,6 +7,7 @@ import { memorySnapshotStorage } from '@estiva-app/platform'
 import type { SignedEvent } from '@estiva-app/protocol'
 import {
   clearDeviceCopy,
+  copyKeptAtOpen,
   copyKeptBeforeOpen,
   followSignOutElsewhere,
   keepPlaintext,
@@ -122,6 +123,23 @@ describe('the copy on the device', () => {
     resetDeviceCopyForTest(storage) // a new page, signed in as somebody else: the previous copy is wiped first
     await readFromCopy(RELAY, [filter], SOMEONE)
     expect(copyKeptBeforeOpen()).toBe(false)
+  })
+
+  it('says whether a page load had anything kept only once it knows: unknown before the copy is read and while signing out', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    expect(copyKeptAtOpen()).toBeUndefined() // not read yet: never called "nothing kept" on a guess
+    await readFromCopy(RELAY, [filter], ME)
+    expect(copyKeptAtOpen()).toBe(false) // the first open on this device
+    keepRelayAnswer(RELAY, [filter], ME, [blob])
+    await wait(1_100)
+
+    resetDeviceCopyForTest(storage) // a reopen
+    await readFromCopy(RELAY, [filter], ME)
+    expect(copyKeptAtOpen()).toBe(true)
+
+    void clearDeviceCopy() // a sign-out under way
+    expect(copyKeptAtOpen()).toBeUndefined()
   })
 
   it('signing out removes every copy', async () => {

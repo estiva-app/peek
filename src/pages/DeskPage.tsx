@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useLastSelection } from '@/lib/lastSelection'
+import { openedDmOnDesk } from '@/lib/pageTimings'
 import { fileThreadPath } from '@/lib/objectUrl'
 import { showConversationItemWhenDrawn } from '@/lib/messageAnchor'
 import { useToast } from '@/lib/toast'
@@ -363,6 +364,7 @@ export function DeskPage() {
   const selectDm = (dmId: string, fallbackName: string, section: SectionKey) => {
     const dmName = dmNameById(dmId) ?? fallbackName
     if (openAddress) closeFile()
+    if (selected?.dmId !== dmId || openAddress) openedDmOnDesk()
     armOpenReply(dmId)
     setSelected({ dmId, dmName, section })
   }
@@ -401,6 +403,7 @@ export function DeskPage() {
   const openDmLine = (dmId: string, name: string, section: SectionKey) => (item: RowNewsItem | undefined) => {
     if (!item || item.root === item.id) return selectDm(dmId, name, section)
     if (openAddress) closeFile()
+    if (selected?.dmId !== dmId || openAddress) openedDmOnDesk()
     setSelected({ dmId, dmName: dmNameById(dmId) ?? name, section })
     pendingDmThread.current = { dmId, root: item.root }
     setRowClicks((n) => n + 1)

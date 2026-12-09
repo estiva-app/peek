@@ -22,6 +22,7 @@
  */
 import { createEstivaId } from '@estiva-app/identity'
 import type { StoredToken } from '@estiva-app/identity'
+import { waitingOn } from '@estiva-app/platform'
 import { OWNER_KEY as DEVICE_COPY_OWNER_KEY, SIGNED_OUT as DEVICE_COPY_SIGNED_OUT } from '@/nostr/deviceCopy'
 
 export type { StoredToken }
@@ -77,6 +78,12 @@ const client = createEstivaId({
         // A timer that fails only loses this one timing.
       }
     window.location.assign(url)
+  },
+  // A token request (the sign-in's code, a renewal) is a wait on Estiva ID in the page-open timing, until its answer.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+  fetch: (url, init) => {
+    const waited = waitingOn('id')
+    return fetch(url, init).finally(waited)
   },
 })
 
