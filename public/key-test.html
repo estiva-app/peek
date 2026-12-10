@@ -48,9 +48,11 @@
       next.textContent = after ? `Next: ${after.charAt(0).toUpperCase() + after.slice(1)}` : 'Back to the results'
       next.addEventListener('click', go)
 
+      // The frame decides: Peek always asks for a tap, Ship and Leaf only where
+      // nothing was kept (Safari), so the tap leaves that app its own copy.
       const offerTap = app === 'peek'
       say.textContent = `Checking whether ${name} keeps the test key…`
-      frame.src = `${id}/key-test/frame?check=${app}${offerTap ? '&tap=1' : ''}`
+      frame.src = `${id}/key-test/frame?check=${app}&tap=1`
 
       // No answer is not a "no": `kept` stays unset, and the results say the check didn't answer.
       const noAnswer = setTimeout(() => {
@@ -64,7 +66,7 @@
         if (data.keyTest === 'checked') {
           clearTimeout(noAnswer)
           mine.kept = data.kept
-          if (offerTap) {
+          if (data.offersTap ?? offerTap) {
             say.textContent = `Last: tap your passkey in the box below, to see whether it works inside ${name}.`
             next.textContent = 'Skip'
             next.hidden = false
