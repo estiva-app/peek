@@ -71,6 +71,7 @@ export function TopicActivity({
             authorName={conv.authorName}
             authorAvatarSrc={conv.authorAvatarSrc}
             authorBot={conv.authorBot}
+            authorAgent={conv.authorAgent}
             timestamp={conv.timestamp}
             createdAtMs={conv.createdAtMs}
             body={conv.body}

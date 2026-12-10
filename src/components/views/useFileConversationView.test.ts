@@ -64,6 +64,70 @@ describe('project', () => {
     expect(cath.replyAuthors?.map((a) => a.bot)).toEqual([false, true])
   })
 
+  describe("a person's agent is drawn as its person, with the agent mark (WHA-4)", () => {
+    const MIKYS_CLAUDE = 'e'.repeat(64)
+    const CATHS_CLAUDE = 'f'.repeat(64)
+    const RELAY_BOT = '9'.repeat(64)
+    const directory = {
+      ...people,
+      [MIKYS_CLAUDE]: { displayName: 'Claude (steered by Miky)', bot: true, owner: ME },
+      [CATHS_CLAUDE]: { displayName: 'Claude (steered by Cath)', bot: true, owner: CATH },
+      [RELAY_BOT]: { displayName: 'Relay', bot: true },
+    } as unknown as People
+
+    it("shows the owner's face and name with the agent named on the mark, on a message, a reply and the replies row", () => {
+      const byCathsClaude = event('4', CATHS_CLAUDE, 'Summary', T + 180)
+      const replyByClaude = event('5', CATHS_CLAUDE, 'Done', T + 240)
+      const view = project(conversation({ roots: [rootA, byCathsClaude], replies: { [rootA.id]: [replyByClaude] } }), ME, directory)
+      const claudes = view.roots[1]
+      expect(claudes).toMatchObject({ authorName: 'Cath', authorAvatarSrc: 'https://p/cath.png', authorBot: false, authorAgent: { name: 'Claude (steered by Cath)' } })
+      expect(view.byId[rootA.id].replies[0]).toMatchObject({ authorName: 'Cath', authorAvatarSrc: 'https://p/cath.png', authorAgent: { name: 'Claude (steered by Cath)' } })
+      expect(view.roots[0].replyAuthors).toEqual([{ name: 'Cath', avatarSrc: 'https://p/cath.png', bot: false, agent: { name: 'Claude (steered by Cath)' } }])
+      // Cath's own message right before it carries no mark, and stays its own card.
+      expect(view.roots[0].authorAgent).toBeUndefined()
+      expect(view.roots.map((r) => r.authorName)).toEqual(['Cath', 'Cath'])
+    })
+
+    it('reads your own agent as "You", with the mark, and never offers Edit or Delete on it', () => {
+      const view = project(conversation({ roots: [event('4', MIKYS_CLAUDE, 'Summary', T + 180)], replies: {} }), ME, directory)
+      expect(view.roots[0]).toMatchObject({ authorName: 'You', authorAvatarSrc: 'https://p/miky.png', authorAgent: { name: 'Claude (steered by Miky)' }, canEditAndDelete: false })
+    })
+
+    it('shows a person and their agent who both replied as two faces, plain and marked', () => {
+      const view = project(conversation({ roots: [rootA], replies: { [rootA.id]: [event('4', CATH, 'Asking', T + 100), event('5', CATHS_CLAUDE, 'Answer', T + 200)] } }), ME, directory)
+      expect(view.roots[0].replyAuthors?.map((a) => [a.name, a.agent?.name])).toEqual([['Cath', undefined], ['Cath', 'Claude (steered by Cath)']])
+    })
+
+    it("names an agent's reaction as its person, with the agent for the tooltip's sparkles", () => {
+      const r1 = { id: 'r1', target: rootA.id, emoji: '👍', by: CATHS_CLAUDE, at: T + 1 }
+      const r2 = { id: 'r2', target: rootA.id, emoji: '👍', by: MIKYS_CLAUDE, at: T + 2 }
+      const r3 = { id: 'r3', target: rootA.id, emoji: '👍', by: CATH, at: T + 3 }
+      const view = project(conversation({ decorations: decorations({ [rootA.id]: { reactions: [r1, r2, r3], resolutions: [] } }) }), ME, directory)
+      expect(view.roots[0].reactions).toEqual([
+        {
+          emoji: '👍',
+          by: [CATHS_CLAUDE, MIKYS_CLAUDE, CATH],
+          names: { [CATHS_CLAUDE]: 'Cath', [MIKYS_CLAUDE]: 'you', [CATH]: 'Cath' },
+          agents: { [CATHS_CLAUDE]: { name: 'Claude (steered by Cath)' }, [MIKYS_CLAUDE]: { name: 'Claude (steered by Miky)' } },
+        },
+      ])
+    })
+
+    it("shows the agent's own name with the mark until its person's profile is read, and the robot for an agent of nobody", () => {
+      const unread = { [CATHS_CLAUDE]: directory[CATHS_CLAUDE], [RELAY_BOT]: directory[RELAY_BOT] } as unknown as People
+      const view = project(conversation({ roots: [event('4', CATHS_CLAUDE, 'Summary', T), event('5', RELAY_BOT, 'Restarted', T + 60)], replies: {} }), ME, unread)
+      expect(view.roots[0]).toMatchObject({ authorName: 'Claude (steered by Cath)', authorAvatarSrc: undefined, authorAgent: { name: 'Claude (steered by Cath)' } })
+      expect(view.roots[1]).toMatchObject({ authorName: 'Relay', authorBot: true })
+      expect(view.roots[1].authorAgent).toBeUndefined()
+    })
+
+    it('names an agent that has not named itself as an agent on its mark, never a dash', () => {
+      const unnamed = { ...directory, [CATHS_CLAUDE]: { bot: true, owner: CATH } } as unknown as People
+      const view = project(conversation({ roots: [event('4', CATHS_CLAUDE, 'Summary', T)], replies: {} }), ME, unnamed)
+      expect(view.roots[0]).toMatchObject({ authorName: 'Cath', authorAgent: { name: 'An agent' } })
+    })
+  })
+
   it('orders roots oldest first, names people from the directory, someone it cannot name a dash, and the viewer as You', () => {
     const view = project(conversation(), ME, people)
     // A dash, as the kit's Person draws a nameless person: never part of their key (A27).

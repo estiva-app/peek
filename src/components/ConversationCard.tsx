@@ -1,6 +1,6 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import type { Embed } from '@estiva-app/protocol'
-import { AttachmentCard, ConversationCard as KitConversationCard } from '@estiva-app/ui'
+import { AttachmentCard, ConversationCard as KitConversationCard, type AgentOf } from '@estiva-app/ui'
 import { CURRENT_USER_NAME, type ReactionData, type HighlightType, type FileAttachment } from '@/api'
 import { isCurrentUser } from '@/api'
 import { EditBox, type EditSaved } from './ui/ConversationBox'
@@ -8,7 +8,7 @@ import { withoutCard, withoutOwnFileLines } from '@estiva-app/conversation'
 import { MessageBody } from './ui/MessageBody'
 import { QuotedPart, quotesWords } from './ui/PartCard'
 import { takeRefusedEdit, useRefusedEdit, type RefusedEdit } from '@/lib/refusedEdits'
-import { REACTION_OPTIONS, reactorNameIn, toggledReaction, type ReactionAnswer } from '@/lib/reactions'
+import { REACTION_OPTIONS, reactorAgentIn, reactorNameIn, toggledReaction, type ReactionAnswer } from '@/lib/reactions'
 import { postedAttachment } from '@/lib/fileAttachments'
 import { blobObjectUrl } from '@/nostr/media'
 import { formatReplyTimestamp } from '@/api/format'
@@ -31,6 +31,8 @@ interface ConversationCardProps {
   authorAvatarSrc?: string
   /** An agent wrote it: the kit draws its face as the robot. */
   authorBot?: boolean
+  /** A person's agent wrote it: `authorName` and the picture are the person's, and the face carries the agent mark. */
+  authorAgent?: AgentOf
   timestamp: string
   /** When it was written, ms: its time then says the exact date and time under the pointer (B10). */
   createdAtMs?: number
@@ -42,7 +44,7 @@ interface ConversationCardProps {
   reactions?: ReactionData[]
   replyCount?: number
   /** Who replied: the replies row's faces. */
-  replyAuthors?: { name: string; avatarSrc?: string; bot?: boolean }[]
+  replyAuthors?: { name: string; avatarSrc?: string; bot?: boolean; agent?: AgentOf }[]
   /** Time of the last reply, in the replies row. */
   lastReplyTime?: string
   /** Real uploaded files (rendered as file chips / image thumbnails). */
@@ -117,6 +119,7 @@ export function ConversationCard({
   authorName,
   authorAvatarSrc,
   authorBot,
+  authorAgent,
   timestamp,
   createdAtMs,
   body,
@@ -299,7 +302,7 @@ export function ConversationCard({
 
   return (
     <KitConversationCard
-      author={{ name: authorName, picture: authorAvatarSrc, bot: authorBot }}
+      author={{ name: authorName, picture: authorAvatarSrc, bot: authorBot, ...(authorAgent ? { agent: authorAgent } : {}) }}
       about={quoted?.anchorTags ? <QuotedPart address={quoted.address} block={quoted.block} anchorTags={quoted.anchorTags} quotedBy={authorName} /> : undefined}
       time={timestamp}
       at={createdAtMs}
@@ -309,7 +312,7 @@ export function ConversationCard({
           ? files.map((f, i) => <AttachmentCard key={`${f.sha256 ?? f.name}_${i}`} {...postedAttachment(f)} fetchImage={blobObjectUrl} download data-interactive />)
           : undefined
       }
-      reactions={{ reactions: reactionsState, options: REACTION_OPTIONS, nameOf: reactorNameIn(reactionsState), viewer: CURRENT_USER_NAME, onToggle: onReactionsChange ? handleReact : undefined }}
+      reactions={{ reactions: reactionsState, options: REACTION_OPTIONS, nameOf: reactorNameIn(reactionsState), agentOf: reactorAgentIn(reactionsState), viewer: CURRENT_USER_NAME, onToggle: onReactionsChange ? handleReact : undefined }}
       isNew={hasNewMessage}
       urgent={isUrgent}
       own={isOwnMessage}
@@ -346,7 +349,7 @@ export function ConversationCard({
       menuLabel="Utilities"
       resolveHint="->"
       editLabel="Edit message"
-      replies={replyCount ? { count: replyCount, faces: replyAuthors?.map((who) => ({ name: who.name, picture: who.avatarSrc, bot: who.bot })), last: lastReplyTime, isNew: hasNewReply } : undefined}
+      replies={replyCount ? { count: replyCount, faces: replyAuthors?.map((who) => ({ name: who.name, picture: who.avatarSrc, bot: who.bot, ...(who.agent ? { agent: who.agent } : {}) })), last: lastReplyTime, isNew: hasNewReply } : undefined}
       onReply={onReply}
       resolved={resolved ? { by: resolvedBy || 'Someone', note: resolutionMsg || undefined } : undefined}
       onResolve={gone ? undefined : handleResolve}

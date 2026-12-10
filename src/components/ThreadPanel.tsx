@@ -282,7 +282,7 @@ export function ThreadPanel({
       start={{
         // Anchored like a reply (INT-3): a citation has to be able to reach the message that opened the thread too.
         id: conversation.id,
-        author: { name: conversation.authorName, picture: conversation.authorAvatarSrc, bot: conversation.authorBot },
+        author: { name: conversation.authorName, picture: conversation.authorAvatarSrc, bot: conversation.authorBot, ...(conversation.authorAgent ? { agent: conversation.authorAgent } : {}) },
         time: rootTimestamp,
         at: conversation.createdAtMs,
         words: previewText(conversation.body).replace(/\n/g, ' '),
@@ -346,6 +346,7 @@ function ThreadReplyCard({
       authorName={reply.authorName}
       authorAvatarSrc={reply.authorAvatarSrc}
       authorBot={reply.authorBot}
+      authorAgent={reply.authorAgent}
       timestamp={reply.timestamp}
       createdAtMs={reply.createdAtMs}
       body={reply.body}

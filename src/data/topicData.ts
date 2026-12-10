@@ -1,4 +1,5 @@
 import type { Embed } from '@estiva-app/protocol'
+import type { AgentOf } from '@estiva-app/ui'
 
 export interface Topic {
   id: string
@@ -74,6 +75,8 @@ export interface ReactionData {
   by: string[]
   /** Each reactor's name, by the id in `by`. Absent: `by` holds names. */
   names?: Record<string, string>
+  /** The agent behind a reactor named as its person, by the id in `by`: the tooltip draws the sparkles after the name. */
+  agents?: Record<string, AgentOf>
 }
 
 /** A real uploaded file attached to a message/reply (Phase 5). `previewUrl` is
@@ -109,6 +112,8 @@ export interface ConversationData {
   authorAvatarSrc?: string
   /** An agent wrote it (NIP-24 `bot` in its profile): its face is the kit's robot. */
   authorBot?: boolean
+  /** A person's agent wrote it: `authorName` and the picture are the person's, and the face carries the agent mark. */
+  authorAgent?: AgentOf
   timestamp: string
   body: string
   reactions?: ReactionData[]
@@ -141,7 +146,7 @@ export interface ConversationData {
   canEditAndDelete?: boolean
   /** Distinct reply authors in first-reply order — the reply row's facepile
    *  (signal theme). Server rows carry it; mock rows derive it from REPLIES. */
-  replyAuthors?: { name: string; avatarSrc?: string; bot?: boolean }[]
+  replyAuthors?: { name: string; avatarSrc?: string; bot?: boolean; agent?: AgentOf }[]
   /** Formatted time of the newest reply, shown next to the reply count. */
   lastReplyTime?: string
   /** NIP-27 `a` tag addresses from imported events (references to other apps' objects). */

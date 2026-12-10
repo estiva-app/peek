@@ -1,6 +1,6 @@
 import { CURRENT_USER_NAME, type ReactionData } from '@/api'
 import { REACTION_EMOJI } from '@estiva-app/conversation'
-import type { ReactionRowProps } from '@estiva-app/ui'
+import type { AgentOf, ReactionRowProps } from '@estiva-app/ui'
 
 /** The five every app offers, each with the word for it (`@estiva-app/conversation`,
  *  SPEC §6.6), as the package's `ReactionPicker` and `ReactionRow` take them. */
@@ -16,6 +16,11 @@ export type ReactionAnswer = Exclude<Awaited<ReturnType<NonNullable<ReactionRowP
 /** A reactor's name, as `ReactionRow`'s `nameOf` asks it: what a pill's `names` says, else the id itself (a name already, or "You"). */
 export function reactorNameIn(reactions: readonly ReactionData[]): (id: string) => string {
   return (id) => reactions.find((r) => r.names?.[id] !== undefined)?.names?.[id] ?? id
+}
+
+/** The agent behind a reactor, as `ReactionRow`'s `agentOf` asks it: what a pill's `agents` says, else none. */
+export function reactorAgentIn(reactions: readonly ReactionData[]): (id: string) => AgentOf | undefined {
+  return (id) => reactions.find((r) => r.agents?.[id] !== undefined)?.agents?.[id]
 }
 
 /** Your reaction with `emoji` on or off, drawn at once (OPT-8): your name added to it, or taken off, and an emptied pill dropped. */

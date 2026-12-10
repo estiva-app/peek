@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
-import { AttachmentCard, ReplyCard as KitReplyCard } from '@estiva-app/ui'
+import { AttachmentCard, ReplyCard as KitReplyCard, type AgentOf } from '@estiva-app/ui'
 import type { Embed } from '@estiva-app/protocol'
 import { shareableMessageUrl } from '@/lib/objectUrl'
-import { REACTION_OPTIONS, reactorNameIn, toggledReaction, type ReactionAnswer } from '@/lib/reactions'
+import { REACTION_OPTIONS, reactorAgentIn, reactorNameIn, toggledReaction, type ReactionAnswer } from '@/lib/reactions'
 import { CURRENT_USER_NAME, type ReactionData, type FileAttachment } from '@/api'
 import { isCurrentUser } from '@/api'
 import { EditBox, type EditSaved } from './ui/ConversationBox'
@@ -20,6 +20,8 @@ interface ReplyCardProps {
   authorAvatarSrc?: string
   /** An agent wrote it: the kit draws its face as the robot. */
   authorBot?: boolean
+  /** A person's agent wrote it: `authorName` and the picture are the person's, and the face carries the agent mark. */
+  authorAgent?: AgentOf
   timestamp: string
   /** When it was written, ms: its time then says the exact date and time under the pointer, before "Link to this message" (B10). */
   createdAtMs?: number
@@ -87,6 +89,7 @@ export function ReplyCard({
   authorName,
   authorAvatarSrc,
   authorBot,
+  authorAgent,
   timestamp,
   createdAtMs,
   body,
@@ -187,7 +190,7 @@ export function ReplyCard({
   return (
     <KitReplyCard
       id={messageId}
-      author={{ name: authorName, picture: authorAvatarSrc, bot: authorBot }}
+      author={{ name: authorName, picture: authorAvatarSrc, bot: authorBot, ...(authorAgent ? { agent: authorAgent } : {}) }}
       time={timestamp}
       at={createdAtMs}
       timeHref={messageLink ?? undefined}
@@ -198,7 +201,7 @@ export function ReplyCard({
           ? files.map((f, i) => <AttachmentCard key={`${f.sha256 ?? f.name}_${i}`} {...postedAttachment(f)} fetchImage={blobObjectUrl} download data-interactive />)
           : undefined
       }
-      reactions={{ reactions: reactionsState, options: REACTION_OPTIONS, nameOf: reactorNameIn(reactionsState), viewer: CURRENT_USER_NAME, onToggle: readOnly || !onReactionsChange ? undefined : handleReact }}
+      reactions={{ reactions: reactionsState, options: REACTION_OPTIONS, nameOf: reactorNameIn(reactionsState), agentOf: reactorAgentIn(reactionsState), viewer: CURRENT_USER_NAME, onToggle: readOnly || !onReactionsChange ? undefined : handleReact }}
       isNew={isNew}
       urgent={isUrgent}
       own={isOwnMessage}
