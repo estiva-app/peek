@@ -35,7 +35,7 @@ export function ScreenerPreviewCardView({
             <div className="flex items-center gap-2">
               {/* The kit's face beside a name; the name's type on a box of Peek's around it (gotcha 4). */}
               <div className="flex min-w-0 text-h5 leading-tight text-text-primary">
-                <Person size={16} name={r.authorName} bot={r.authorBot} />
+                <Person size={16} name={r.authorName} bot={r.authorBot} agent={r.authorAgent} />
               </div>
               <MetaText size="chip">{r.timestamp}</MetaText>
             </div>

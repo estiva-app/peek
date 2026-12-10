@@ -14,7 +14,11 @@ vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: tr
 vi.mock('@/auth/estivaId', () => ({ validToken: () => ({ pubkey: 'me' }), storedToken: () => ({ pubkey: 'me' }) }))
 
 const THEM = 'b'.repeat(64)
-vi.mock('@/api/people', () => ({ useMentionNames: () => [{ pubkey: THEM, name: 'Greg Bothman' }] }))
+vi.mock('@/api/people', () => ({
+  useMentionNames: () => [{ pubkey: THEM, name: 'Greg Bothman' }],
+  // Nobody here is a person's agent (WHA-5).
+  useShownAs: () => (pubkey: string) => ({ name: pubkey }),
+}))
 
 let sources: Record<string, ScreenerPreviewSource> = {}
 vi.mock('@/api/internal/screener', () => ({

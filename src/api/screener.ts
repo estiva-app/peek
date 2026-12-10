@@ -18,7 +18,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { CURRENT_USER_NAME } from './currentUser'
 import { formatReplyTimestamp } from './format'
 import { hasRelay } from './relayUrl'
-import { useMentionNames } from './people'
+import type { AgentOf } from '@estiva-app/ui'
+import { useMentionNames, useShownAs } from './people'
 import { useForeignObjects } from './foreign'
 import { heldToken } from '@/auth/heldSession'
 import { useScreener } from '@/api/internal/screener'
@@ -27,6 +28,8 @@ export interface ScreenerPreviewRow {
   authorName: string
   /** An agent wrote it (NIP-24 `bot`): its face is the kit's robot. */
   authorBot?: boolean
+  /** A person's agent wrote it: `authorName` is its person's, and the face carries the mark (WHA-5). */
+  authorAgent?: AgentOf
   timestamp: string
   body: string
   kind: 'message' | 'reply'
@@ -50,6 +53,7 @@ export function useScreenerPreview(itemId: string | null): ScreenerPreviewRow[] 
   const { previewOf } = useScreener()
   const { threads } = useForeignObjects()
   const names = useMentionNames()
+  const shownAs = useShownAs()
   const source = itemId ? previewOf(itemId) : undefined
 
   const fileAddress = source?.kind === 'file' ? source.address : undefined
@@ -95,14 +99,19 @@ export function useScreenerPreview(itemId: string | null): ScreenerPreviewRow[] 
     const me = heldToken()?.pubkey
     const nameOf = new Map((names ?? []).map((n) => [n.pubkey, n.name]))
     const bots = new Set((names ?? []).flatMap((n) => (n.bot ? [n.pubkey] : [])))
-    return said.map((s) => ({
-      authorName: s.by === me ? CURRENT_USER_NAME : (nameOf.get(s.by) ?? 'Someone'),
-      authorBot: bots.has(s.by),
-      // The popover floats with no date dividers, so each row's label carries
-      // its own day once it isn't today (same rule as thread reply cards).
-      timestamp: formatReplyTimestamp(s.at * 1000),
-      body: s.body,
-      kind: s.kind,
-    }))
-  }, [itemId, source, fileReplies, fileKey, names])
+    return said.map((s) => {
+      // A person's agent reads as its person with the mark (WHA-5).
+      const shown = shownAs(s.by)
+      return {
+        ...(shown.agent
+          ? { authorName: shown.name, authorAgent: shown.agent }
+          : { authorName: s.by === me ? CURRENT_USER_NAME : (nameOf.get(s.by) ?? 'Someone'), authorBot: bots.has(s.by) }),
+        // The popover floats with no date dividers, so each row's label carries
+        // its own day once it isn't today (same rule as thread reply cards).
+        timestamp: formatReplyTimestamp(s.at * 1000),
+        body: s.body,
+        kind: s.kind,
+      }
+    })
+  }, [itemId, source, fileReplies, fileKey, names, shownAs])
 }

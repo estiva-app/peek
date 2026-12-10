@@ -64,7 +64,7 @@ export function ScreenerItem({ item, onOpen, onLater, onDismiss, onRead, preview
       <div className="flex items-center gap-2">
         {/* The kit's face beside a name, cut short, a dash for no name; the name's type on a box of Peek's around it (gotcha 4). */}
         <div className="flex min-w-0 flex-1 text-body-2-strong text-text-primary">
-          <Person size={16} name={who} picture={avatarSrc} bot={item.kind === 'file' ? item.authorBot : undefined} />
+          <Person size={16} name={who} picture={avatarSrc} bot={item.kind === 'file' ? item.authorBot : undefined} agent={item.authorAgent} />
         </div>
         {/* A bare time means today; older names its day (Peek's rule). */}
         {item.at !== undefined && <MetaText className="shrink-0">{formatReplyTimestamp(item.at)}</MetaText>}

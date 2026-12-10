@@ -158,6 +158,8 @@ const peekView = vi.hoisted(() => ({ args: [] as Record<string, unknown>[] }))
 vi.mock('@/components/views/useFileConversationView', async () => ({
   // The real fold: Activity's mention rows draw each message as it is now with it (PEE-48).
   project: (await vi.importActual<typeof import('@/components/views/useFileConversationView')>('@/components/views/useFileConversationView')).project,
+  // The real rule for who a mention row is drawn as (WHA-5).
+  authorOf: (await vi.importActual<typeof import('@/components/views/useFileConversationView')>('@/components/views/useFileConversationView')).authorOf,
   // A getter: JSX here would run while the mock is hoisted, before the runtime is imported.
   // As the kit's ConversationLayout takes it: no messages, so the stand-in is what the layout draws in their place.
   get conversationPlaceholder() {

@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import { SectionHeader } from '@estiva-app/ui'
 import { KIND_COMMENT } from '@estiva-app/conversation'
-import { formatReplyTimestamp, useMentionConversation, useResolvedReferences, useWorkspaceDirectory, type ConversationData } from '@/api'
+import { CURRENT_USER_NAME, formatReplyTimestamp, useMentionConversation, useResolvedReferences, useWorkspaceDirectory, type ConversationData } from '@/api'
 import type { FileMention } from '@/nostr/fileMentions'
 import { TopicActivity, type TopicActivityItem } from '@/components/TopicActivity'
-import { project } from '@/components/views/useFileConversationView'
+import { authorOf, project } from '@/components/views/useFileConversationView'
 
 const LIVE = { live: true }
 
@@ -72,9 +72,9 @@ export function FileActivityPanel({ address, mentions }: { address?: string; men
       mentions.flatMap((m) => {
         // Asked about and gone: an edit took the file out of it (Katerina, 8 October).
         if (current?.asked.has(m.id) && !now?.[m.id]) return []
-        return [mentionItem(m, people, now?.[m.id]?.data)]
+        return [mentionItem(m, people, viewerPubkey, now?.[m.id]?.data)]
       }),
-    [mentions, people, current, now],
+    [mentions, people, viewerPubkey, current, now],
   )
   return <FileActivityPanelView items={items} labelFor={labelFor} here={address} />
 }
@@ -87,14 +87,18 @@ export function FileActivityPanel({ address, mentions }: { address?: string; men
  * text, files, reactions, replies and resolution are drawn from it. Who said
  * it and when stay the mention's, named from the directory as before.
  */
-function mentionItem(m: FileMention, people: ReturnType<typeof useWorkspaceDirectory>, now?: ConversationData): TopicActivityItem {
+function mentionItem(m: FileMention, people: ReturnType<typeof useWorkspaceDirectory>, viewerPubkey: string | null, now?: ConversationData): TopicActivityItem {
   const author = people?.[m.author]
+  // A person's agent reads as its person with the mark, as in the conversation it was said in (WHA-5).
+  const shown = authorOf(m.author, viewerPubkey, people, (key) =>
+    key === viewerPubkey ? CURRENT_USER_NAME : (people?.[key]?.displayName ?? '—'),
+  )
   const conv: ConversationData = {
     id: m.id,
     // A dash for a person nobody has named, as the kit's Person draws one: never their key.
-    authorName: author?.displayName ?? '—',
-    authorAvatarSrc: author?.picture,
-    authorBot: author?.bot === true,
+    ...(shown.agent
+      ? { authorName: shown.name, authorAvatarSrc: shown.picture, authorBot: false, authorAgent: shown.agent }
+      : { authorName: author?.displayName ?? '—', authorAvatarSrc: author?.picture, authorBot: author?.bot === true }),
     // No day divider above these rows, so each names its own day: a bare time means today (format.ts).
     timestamp: formatReplyTimestamp(m.createdAt * 1000),
     body: now?.body ?? m.body,
