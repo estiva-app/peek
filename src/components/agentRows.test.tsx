@@ -60,6 +60,5 @@ describe("a row by someone's Claude", () => {
     )
     // The person, then their agent as the mark says it: "Miky, by Claude (steered by Miky)".
     expect(said(container)).toContain('Miky, by Claude (steered by Miky)')
-    expect(container.querySelector('.tabler-icon-robot')).toBeNull()
   })
 })

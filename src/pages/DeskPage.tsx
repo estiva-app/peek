@@ -141,7 +141,7 @@ export function DeskPage() {
       }
       if (!i.authorPubkey) return i
       const shown = shownAs(i.authorPubkey)
-      if (shown.agent) return { ...i, authorName: shown.name, authorBot: false, authorAgent: shown.agent }
+      if (shown.agent) return { ...i, authorName: shown.name, authorAvatarSrc: shown.picture, authorBot: false, authorAgent: shown.agent }
       return { ...i, authorName: nameOf.get(i.authorPubkey), authorBot: bots.has(i.authorPubkey) }
     })
     .filter((i) => !inUrgent.has(i.kind === 'file' ? `file:${i.address}` : `dm:${i.dmId}`))

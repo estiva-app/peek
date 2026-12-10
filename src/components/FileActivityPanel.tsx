@@ -90,9 +90,12 @@ export function FileActivityPanel({ address, mentions }: { address?: string; men
 function mentionItem(m: FileMention, people: ReturnType<typeof useWorkspaceDirectory>, viewerPubkey: string | null, now?: ConversationData): TopicActivityItem {
   const author = people?.[m.author]
   // A person's agent reads as its person with the mark, as in the conversation it was said in (WHA-5).
-  const shown = authorOf(m.author, viewerPubkey, people, (key) =>
-    key === viewerPubkey ? CURRENT_USER_NAME : (people?.[key]?.displayName ?? '—'),
-  )
+  // Only the viewer is "You": someone who calls themselves that is a dash, as `project` draws them.
+  const shown = authorOf(m.author, viewerPubkey, people, (key) => {
+    if (key === viewerPubkey) return CURRENT_USER_NAME
+    const name = people?.[key]?.displayName
+    return name && name.trim().toLowerCase() !== CURRENT_USER_NAME.toLowerCase() ? name : '—'
+  })
   const conv: ConversationData = {
     id: m.id,
     // A dash for a person nobody has named, as the kit's Person draws one: never their key.

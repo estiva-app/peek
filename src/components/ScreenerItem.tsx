@@ -44,7 +44,8 @@ export function ScreenerItem({ item, onOpen, onLater, onDismiss, onRead, preview
   const avatarSrcFor = useAvatarSrc()
   // Never a key: a writer the page cannot name yet is a silhouette and an em dash.
   const who = item.authorName
-  const avatarSrc = item.kind === 'dm' ? item.authorAvatarSrc : who ? avatarSrcFor(who) : undefined
+  // A person's agent wears its person's picture, carried on the item (WHA-5); anyone else's is found by name.
+  const avatarSrc = item.kind === 'dm' || item.authorAgent ? item.authorAvatarSrc : who ? avatarSrcFor(who) : undefined
 
   const row = (
     /*

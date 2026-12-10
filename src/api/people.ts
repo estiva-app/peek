@@ -174,7 +174,12 @@ export function useShownAs(): (pubkey: string) => AuthorShown {
   return useMemo(() => {
     const byKey = new Map((profiles ?? []).map((p) => [p.pubkey, p] as const))
     const me = heldToken()?.pubkey
-    const nameOf = (key: string) => (key === me ? CURRENT_USER_NAME : byKey.get(key)?.name || '—')
+    // Only the viewer is "You": someone who calls themselves that is a dash, as `project` draws them.
+    const nameOf = (key: string) => {
+      if (key === me) return CURRENT_USER_NAME
+      const name = byKey.get(key)?.name
+      return name && name.trim().toLowerCase() !== CURRENT_USER_NAME.toLowerCase() ? name : '—'
+    }
     return (pubkey: string) => authorShown(pubkey, me, (key) => byKey.get(key), nameOf)
   }, [profiles])
 }
