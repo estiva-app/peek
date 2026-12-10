@@ -52,8 +52,8 @@
       say.textContent = `Checking whether ${name} keeps the test key…`
       frame.src = `${id}/key-test/frame?check=${app}${offerTap ? '&tap=1' : ''}`
 
+      // No answer is not a "no": `kept` stays unset, and the results say the check didn't answer.
       const noAnswer = setTimeout(() => {
-        mine.kept = { localStorage: false, indexedDb: false }
         say.textContent = `The check did not answer inside ${name}.`
         next.hidden = false
       }, 10000)
