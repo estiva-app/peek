@@ -28,3 +28,11 @@ A push to `main` deploys: `.github/workflows/deploy.yml`.
 ## For Claude sessions
 
 `CLAUDE.md` is the index of the rules.
+
+## License
+
+[Apache-2.0](LICENSE). Copyright 2026 Estiva.
+
+Third-party names, logos, icons and portraits used in demo and prototype
+assets (`demo-scenarios/`, `src/assets/`) are not covered by it and keep their
+owners' terms. The Material Symbols icons are Google's, under Apache-2.0.
