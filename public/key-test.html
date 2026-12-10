@@ -1,0 +1,83 @@
+<!doctype html>
+<!--
+  The key test's check (estiva-id PEEKS-1): Estiva ID's /key-test passes
+  through this page in Peek, Ship and Leaf, in that order, to see whether its
+  signer frame keeps what it stored when shown inside each app. Linked from
+  nowhere else; removed when the signer ships.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Key test</title>
+    <style>
+      body { font: 15px/1.4 system-ui, sans-serif; margin: 24px; color: #1f2328; max-width: 520px; }
+      iframe { border: 1px solid #d0d7de; border-radius: 8px; width: 100%; height: 120px; }
+      button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #d0d7de; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <h1>Key test</h1>
+    <p id="say">Checking…</p>
+    <iframe id="frame" title="Key test" allow="publickey-credentials-get"></iframe>
+    <p><button id="next" type="button" hidden>Next</button></p>
+    <script>
+      const ORDER = ['peek', 'ship', 'leaf']
+      const domain = location.hostname.split('.').slice(-2).join('.')
+      const id = `https://id.${domain}`
+      const app = location.hostname.split('.')[0]
+      const name = app.charAt(0).toUpperCase() + app.slice(1)
+      const say = document.getElementById('say')
+      const next = document.getElementById('next')
+      const frame = document.getElementById('frame')
+
+      let checks = []
+      try {
+        const carried = location.hash.match(/^#checks=(.+)$/)
+        if (carried) checks = JSON.parse(decodeURIComponent(carried[1]))
+      } catch {}
+      const mine = { app }
+      checks = checks.filter((c) => c.app !== app).concat([mine])
+
+      const after = ORDER[ORDER.indexOf(app) + 1]
+      const go = () => {
+        const hash = `#checks=${encodeURIComponent(JSON.stringify(checks))}`
+        location.assign(after ? `https://${after}.${domain}/key-test.html${hash}` : `${id}/key-test${hash}`)
+      }
+      next.textContent = after ? `Next: ${after.charAt(0).toUpperCase() + after.slice(1)}` : 'Back to the results'
+      next.addEventListener('click', go)
+
+      const offerTap = app === 'peek'
+      say.textContent = `Checking whether ${name} keeps the test key…`
+      frame.src = `${id}/key-test/frame?check=${app}${offerTap ? '&tap=1' : ''}`
+
+      const noAnswer = setTimeout(() => {
+        mine.kept = { localStorage: false, indexedDb: false }
+        say.textContent = `The check did not answer inside ${name}.`
+        next.hidden = false
+      }, 10000)
+
+      window.addEventListener('message', (event) => {
+        if (event.origin !== id || event.source !== frame.contentWindow) return
+        const data = event.data || {}
+        if (data.keyTest === 'checked') {
+          clearTimeout(noAnswer)
+          mine.kept = data.kept
+          if (offerTap) {
+            say.textContent = `Last: tap your passkey in the box below, to see whether it works inside ${name}.`
+            next.textContent = 'Skip'
+            next.hidden = false
+          } else {
+            say.textContent = 'Done here. Moving on…'
+            setTimeout(go, 1200)
+          }
+        }
+        if (data.keyTest === 'tapped') {
+          mine.tap = { outcome: data.tap && data.tap.outcome }
+          setTimeout(go, 1500)
+        }
+      })
+    </script>
+  </body>
+</html>
