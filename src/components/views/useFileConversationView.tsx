@@ -842,10 +842,11 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
   const avatarOf = (pubkey: string) => people?.[pubkey]?.picture
   // The profile says it is an agent (NIP-24 `bot`), never its name: its face is the kit's robot, unless it works for a person.
   const whoOf = (pubkey: string) => authorOf(pubkey, viewerPubkey, people, nameOf)
-  // A reaction's tooltip is text, so a person's agent reads as the person with a ✦ there (the prototype's tooltip).
-  const reactorName = (pubkey: string) => {
+  // A reaction by a person's agent is named as the person, and the kit's tooltip draws the sparkles after the name
+  // (Miky, 10 Dec). Your own agent is "you" there: the tooltip writes the list as a sentence and capitalises its start.
+  const reactorOf = (pubkey: string) => {
     const who = whoOf(pubkey)
-    return who.agent ? `${who.name} ✦` : who.name
+    return who.agent && who.name === CURRENT_USER_NAME ? { ...who, name: 'you' } : who
   }
 
   const byId: Record<string, RootView> = {}
@@ -866,7 +867,7 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
       editedAt: edit?.editedAt,
       files: (edit?.attachments?.map(relayAttachmentOf) ?? event.files).map(asAttachment),
       embeds: conversation.editedEmbeds?.[event.id.toLowerCase()] ?? event.embeds,
-      reactions: pillsOf(event.id, decoration?.reactions ?? [], viewerPubkey, reactorName),
+      reactions: pillsOf(event.id, decoration?.reactions ?? [], viewerPubkey, reactorOf),
       resolutions: decoration?.resolutions ?? [],
       canEditAndDelete: offersControls(event),
     }
@@ -992,7 +993,9 @@ export function authorOf(pubkey: string, viewerPubkey: string | null, people: Pe
   const profile = people?.[pubkey]
   const owner = profile?.owner
   if (!owner) return { name: nameOf(pubkey), picture: profile?.picture, bot: profile?.bot === true }
-  const agent: AgentOf = { name: nameOf(pubkey) }
+  // An agent that has not named itself yet is still named as one when you point at its mark, never "—".
+  const own = nameOf(pubkey)
+  const agent: AgentOf = { name: own === '—' ? 'An agent' : own }
   const person = people?.[owner]
   if (owner !== viewerPubkey && !person?.displayName) return { name: agent.name, bot: false, agent }
   return { name: nameOf(owner), picture: person?.picture, bot: false, agent }
@@ -1003,11 +1006,13 @@ export function authorOf(pubkey: string, viewerPubkey: string | null, people: Pe
  * known by their key, so two people with the same name are two reactors (ONE-9). The viewer is `CURRENT_USER_NAME`,
  * which is what a toggle adds and takes away; `names` says each one's name.
  */
-function pillsOf(target: string, reactions: readonly ReactionEvent[], viewerPubkey: string | null, nameOf: (pubkey: string) => string): ReactionData[] {
+function pillsOf(target: string, reactions: readonly ReactionEvent[], viewerPubkey: string | null, whoOf: (pubkey: string) => AuthorShown): ReactionData[] {
   const grouped = groupReactions(reactions, viewerPubkey ?? undefined)[target.toLowerCase()] ?? []
   return grouped.map((r) => {
     const by = r.by.map((key) => (key === viewerPubkey ? CURRENT_USER_NAME : key))
-    return { emoji: r.emoji, by, names: Object.fromEntries(r.by.map((key, i) => [by[i], nameOf(key)])) }
+    const who = r.by.map(whoOf)
+    const agents = Object.fromEntries(by.flatMap((id, i) => (who[i].agent ? [[id, who[i].agent]] : [])))
+    return { emoji: r.emoji, by, names: Object.fromEntries(by.map((id, i) => [id, who[i].name])), ...(Object.keys(agents).length > 0 ? { agents } : {}) }
   })
 }
 

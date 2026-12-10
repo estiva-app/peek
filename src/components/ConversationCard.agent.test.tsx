@@ -4,7 +4,8 @@
  * person whose name reads like an agent's keeps their initials.
  */
 import { describe, expect, it } from 'vitest'
-import { render, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { DebugProvider } from '@/lib/debug'
 import { PeekDataProvider } from '@/api'
@@ -94,5 +95,15 @@ describe("a person's agent", () => {
   it("Miky's own message names no agent", () => {
     const c = draw(<ConversationCard authorName="Miky" timestamp="11:08 AM" body="Can you summarise?" />)
     expect(namesAgent(c)).toBe(false)
+  })
+
+  it("a reaction by the person's agent names the person with the sparkles, and the agent to a screen reader", async () => {
+    const user = userEvent.setup()
+    const reactions = [{ emoji: '👍', by: ['k-claude', 'You'], names: { 'k-claude': 'Katerina' }, agents: { 'k-claude': { name: AGENT } } }]
+    draw(<ConversationCard authorName="Miky" timestamp="11:08 AM" body="Can you summarise?" reactions={reactions} />)
+    await user.hover(screen.getByRole('button', { name: /, 2$/ }))
+    const tip = await screen.findByRole('tooltip')
+    expect(tip.textContent).toBe(`Katerina, by ${AGENT} and you reacted with Makes sense`)
+    expect(tip.querySelectorAll('svg')).toHaveLength(1)
   })
 })

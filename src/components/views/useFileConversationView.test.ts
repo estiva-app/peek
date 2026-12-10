@@ -98,11 +98,19 @@ describe('project', () => {
       expect(view.roots[0].replyAuthors?.map((a) => [a.name, a.agent?.name])).toEqual([['Cath', undefined], ['Cath', 'Claude (steered by Cath)']])
     })
 
-    it("names an agent's reaction as its person with a ✦ in the tooltip", () => {
+    it("names an agent's reaction as its person, with the agent for the tooltip's sparkles", () => {
       const r1 = { id: 'r1', target: rootA.id, emoji: '👍', by: CATHS_CLAUDE, at: T + 1 }
       const r2 = { id: 'r2', target: rootA.id, emoji: '👍', by: MIKYS_CLAUDE, at: T + 2 }
-      const view = project(conversation({ decorations: decorations({ [rootA.id]: { reactions: [r1, r2], resolutions: [] } }) }), ME, directory)
-      expect(view.roots[0].reactions).toEqual([{ emoji: '👍', by: [CATHS_CLAUDE, MIKYS_CLAUDE], names: { [CATHS_CLAUDE]: 'Cath ✦', [MIKYS_CLAUDE]: 'You ✦' } }])
+      const r3 = { id: 'r3', target: rootA.id, emoji: '👍', by: CATH, at: T + 3 }
+      const view = project(conversation({ decorations: decorations({ [rootA.id]: { reactions: [r1, r2, r3], resolutions: [] } }) }), ME, directory)
+      expect(view.roots[0].reactions).toEqual([
+        {
+          emoji: '👍',
+          by: [CATHS_CLAUDE, MIKYS_CLAUDE, CATH],
+          names: { [CATHS_CLAUDE]: 'Cath', [MIKYS_CLAUDE]: 'you', [CATH]: 'Cath' },
+          agents: { [CATHS_CLAUDE]: { name: 'Claude (steered by Cath)' }, [MIKYS_CLAUDE]: { name: 'Claude (steered by Miky)' } },
+        },
+      ])
     })
 
     it("shows the agent's own name with the mark until its person's profile is read, and the robot for an agent of nobody", () => {
@@ -111,6 +119,12 @@ describe('project', () => {
       expect(view.roots[0]).toMatchObject({ authorName: 'Claude (steered by Cath)', authorAvatarSrc: undefined, authorAgent: { name: 'Claude (steered by Cath)' } })
       expect(view.roots[1]).toMatchObject({ authorName: 'Relay', authorBot: true })
       expect(view.roots[1].authorAgent).toBeUndefined()
+    })
+
+    it('names an agent that has not named itself as an agent on its mark, never a dash', () => {
+      const unnamed = { ...directory, [CATHS_CLAUDE]: { bot: true, owner: CATH } } as unknown as People
+      const view = project(conversation({ roots: [event('4', CATHS_CLAUDE, 'Summary', T)], replies: {} }), ME, unnamed)
+      expect(view.roots[0]).toMatchObject({ authorName: 'Cath', authorAgent: { name: 'An agent' } })
     })
   })
 

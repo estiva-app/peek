@@ -75,6 +75,8 @@ export interface ReactionData {
   by: string[]
   /** Each reactor's name, by the id in `by`. Absent: `by` holds names. */
   names?: Record<string, string>
+  /** The agent behind a reactor named as its person, by the id in `by`: the tooltip draws the sparkles after the name. */
+  agents?: Record<string, AgentOf>
 }
 
 /** A real uploaded file attached to a message/reply (Phase 5). `previewUrl` is

@@ -8,7 +8,7 @@ import { withoutCard, withoutOwnFileLines } from '@estiva-app/conversation'
 import { MessageBody } from './ui/MessageBody'
 import { QuotedPart, quotesWords } from './ui/PartCard'
 import { takeRefusedEdit, useRefusedEdit, type RefusedEdit } from '@/lib/refusedEdits'
-import { REACTION_OPTIONS, reactorNameIn, toggledReaction, type ReactionAnswer } from '@/lib/reactions'
+import { REACTION_OPTIONS, reactorAgentIn, reactorNameIn, toggledReaction, type ReactionAnswer } from '@/lib/reactions'
 import { postedAttachment } from '@/lib/fileAttachments'
 import { blobObjectUrl } from '@/nostr/media'
 import { formatReplyTimestamp } from '@/api/format'
@@ -312,7 +312,7 @@ export function ConversationCard({
           ? files.map((f, i) => <AttachmentCard key={`${f.sha256 ?? f.name}_${i}`} {...postedAttachment(f)} fetchImage={blobObjectUrl} download data-interactive />)
           : undefined
       }
-      reactions={{ reactions: reactionsState, options: REACTION_OPTIONS, nameOf: reactorNameIn(reactionsState), viewer: CURRENT_USER_NAME, onToggle: onReactionsChange ? handleReact : undefined }}
+      reactions={{ reactions: reactionsState, options: REACTION_OPTIONS, nameOf: reactorNameIn(reactionsState), agentOf: reactorAgentIn(reactionsState), viewer: CURRENT_USER_NAME, onToggle: onReactionsChange ? handleReact : undefined }}
       isNew={hasNewMessage}
       urgent={isUrgent}
       own={isOwnMessage}
