@@ -16,6 +16,7 @@ const details = {
   titleOf: () => undefined,
   wordsOf: (item: RowNewsItem) => item.words,
   avatarSrcFor: () => undefined,
+  shownAs: () => ({ name: 'Katerina' }),
 } as unknown as Parameters<typeof NewsLine>[0]['details']
 
 /** The line's first row as a person reads it: who, and what they did. */

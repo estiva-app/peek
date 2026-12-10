@@ -44,7 +44,8 @@ export function ScreenerItem({ item, onOpen, onLater, onDismiss, onRead, preview
   const avatarSrcFor = useAvatarSrc()
   // Never a key: a writer the page cannot name yet is a silhouette and an em dash.
   const who = item.authorName
-  const avatarSrc = item.kind === 'dm' ? item.authorAvatarSrc : who ? avatarSrcFor(who) : undefined
+  // A person's agent wears its person's picture, carried on the item (WHA-5); anyone else's is found by name.
+  const avatarSrc = item.kind === 'dm' || item.authorAgent ? item.authorAvatarSrc : who ? avatarSrcFor(who) : undefined
 
   const row = (
     /*
@@ -64,7 +65,7 @@ export function ScreenerItem({ item, onOpen, onLater, onDismiss, onRead, preview
       <div className="flex items-center gap-2">
         {/* The kit's face beside a name, cut short, a dash for no name; the name's type on a box of Peek's around it (gotcha 4). */}
         <div className="flex min-w-0 flex-1 text-body-2-strong text-text-primary">
-          <Person size={16} name={who} picture={avatarSrc} bot={item.kind === 'file' ? item.authorBot : undefined} />
+          <Person size={16} name={who} picture={avatarSrc} bot={item.kind === 'file' ? item.authorBot : undefined} agent={item.authorAgent} />
         </div>
         {/* A bare time means today; older names its day (Peek's rule). */}
         {item.at !== undefined && <MetaText className="shrink-0">{formatReplyTimestamp(item.at)}</MetaText>}

@@ -33,6 +33,7 @@ import {
   useAvatarSrc,
   useLoadAhead,
   useMentionNames,
+  useShownAs,
   useOpenWorkActivity,
   useDeskListedNews,
   ListedFillsProvider,
@@ -130,8 +131,19 @@ export function DeskPage() {
   const names = useMentionNames()
   const nameOf = new Map((names ?? []).map((n) => [n.pubkey, n.name]))
   const bots = new Set((names ?? []).flatMap((n) => (n.bot ? [n.pubkey] : [])))
+  // A person's agent is drawn as its person with the mark (WHA-5): a file row by it, and a DM with it.
+  const shownAs = useShownAs()
   const screened = allScreenerItems
-    .map((i) => (i.kind === 'file' && i.authorPubkey ? { ...i, authorName: nameOf.get(i.authorPubkey), authorBot: bots.has(i.authorPubkey) } : i))
+    .map((i) => {
+      if (i.kind === 'dm') {
+        const shown = shownAs(i.dmId)
+        return shown.agent ? { ...i, authorName: shown.name, authorAvatarSrc: shown.picture, authorAgent: shown.agent } : i
+      }
+      if (!i.authorPubkey) return i
+      const shown = shownAs(i.authorPubkey)
+      if (shown.agent) return { ...i, authorName: shown.name, authorAvatarSrc: shown.picture, authorBot: false, authorAgent: shown.agent }
+      return { ...i, authorName: nameOf.get(i.authorPubkey), authorBot: bots.has(i.authorPubkey) }
+    })
     .filter((i) => !inUrgent.has(i.kind === 'file' ? `file:${i.address}` : `dm:${i.dmId}`))
   const screenerItems = (hasRelay ? screened : screened.slice(0, debug.desk.screenerItemsCount))
     .filter((i) => !dismissedScreenerIds.has(i.id))

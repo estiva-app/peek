@@ -147,12 +147,14 @@ export function NewsLine({ item, details, href, onClick, where, seen = false }: 
   seen?: boolean
 }) {
   const person = details.nameOf.get(item.by)
+  // A person's agent reads as its person with the mark (WHA-5); your own agent can light a line, and reads "You".
+  const shown = details.shownAs(item.by)
   // Never the viewer: their own message lights nothing.
-  const name = person?.name ?? 'Someone'
+  const name = shown.agent ? shown.name : (person?.name ?? 'Someone')
   const title = item.file ? details.titleOf(item.file) : undefined
   const words = details.wordsOf(item)
   const place = [where, title].filter(Boolean).join(' › ')
-  const picture = details.avatarSrcFor(name)
+  const picture = shown.agent ? shown.picture : details.avatarSrcFor(name)
   // The kit's line (Katerina, 16 November): it was drawn here by hand, a card whose edge showed on hover, as the
   // navigation prototype drew it a second time. Same words; the reason's mark beside the first line.
   return (
@@ -160,7 +162,7 @@ export function NewsLine({ item, details, href, onClick, where, seen = false }: 
       href={href}
       {...(onClick ? { onClick } : {})}
       mark={markOf(item, seen)}
-      person={{ name, ...(picture ? { picture } : {}), ...(person?.bot ? { bot: true } : {}) }}
+      person={{ name, ...(picture ? { picture } : {}), ...(shown.agent ? { agent: shown.agent } : person?.bot ? { bot: true } : {}) }}
       did={item.reaction ? reactedWords(item.reaction.emoji) : VERB[item.reason as UnreadReason]}
       time={formatActive(item.at * 1000)}
       {...(place ? { where: place } : {})}

@@ -25,6 +25,8 @@ import {
   type WorkspaceProfile,
 } from '@/nostr/workspacePeople'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
+import { authorShown, type AuthorShown } from '@/lib/authorShown'
+import { CURRENT_USER_NAME } from './currentUser'
 import { RELAY_URL, hasRelay } from './relayUrl'
 import type { Person } from './types'
 
@@ -158,6 +160,27 @@ export function useMentionNames(): Array<{ pubkey: string; name: string; bot?: t
     if (!hasRelay) return MOCK_PEOPLE.flatMap((p) => (p.pubkey ? [{ pubkey: p.pubkey, name: p.name }] : []))
     // An agent's profile says so (NIP-24 `bot`): a face drawn for it is the kit's robot.
     return profiles?.map(({ pubkey, name, bot }) => ({ pubkey, name, ...(bot ? { bot } : {}) }))
+  }, [profiles])
+}
+
+/**
+ * Who a key is drawn as on a row (WHA-5): a person's agent as that person, with the agent named on the mark
+ * (`authorShown`). Read from the same profiles as {@link useMentionNames}, so it adds no read. A row passes the
+ * answer's `agent` on, and keeps its own naming for everyone else: the answer names the viewer "You" and a nameless
+ * key "—", which a row may say differently.
+ */
+export function useShownAs(): (pubkey: string) => AuthorShown {
+  const profiles = useWorkspaceProfiles()
+  return useMemo(() => {
+    const byKey = new Map((profiles ?? []).map((p) => [p.pubkey, p] as const))
+    const me = heldToken()?.pubkey
+    // Only the viewer is "You": someone who calls themselves that is a dash, as `project` draws them.
+    const nameOf = (key: string) => {
+      if (key === me) return CURRENT_USER_NAME
+      const name = byKey.get(key)?.name
+      return name && name.trim().toLowerCase() !== CURRENT_USER_NAME.toLowerCase() ? name : '—'
+    }
+    return (pubkey: string) => authorShown(pubkey, me, (key) => byKey.get(key), nameOf)
   }, [profiles])
 }
 

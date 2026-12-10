@@ -1,3 +1,5 @@
+import type { AgentOf } from '@estiva-app/ui'
+
 /*
   A DM or a followed file. A Convex topic was the third kind until FOL-23.
 */
@@ -9,6 +11,8 @@ export type ScreenerItem =
       dmId: string
       authorName: string
       authorAvatarSrc?: string
+      /** The DM is with a person's agent: `authorName` and `authorAvatarSrc` are its person's, and the face carries the mark. */
+      authorAgent?: AgentOf
       preview: string
       /** When the message that brought it in was sent, ms. */
       at?: number
@@ -31,6 +35,10 @@ export type ScreenerItem =
       authorName?: string
       /** An agent made it (NIP-24 `bot`), as the page has it: its face is the kit's robot. */
       authorBot?: boolean
+      /** A person's agent made it: `authorName` and `authorAvatarSrc` are its person's, and the face carries the mark. */
+      authorAgent?: AgentOf
+      /** The person's picture, with `authorAgent` only: never looked up by name, which would find the agent's own. */
+      authorAvatarSrc?: string
       /** Archived by someone while still unread here: it stays, marked (PEE-68, Miky 19 Oct). */
       archived?: boolean
       /** The comment that brought it in, a thread's root: the Screener opens the file at its thread, which lands in view (U-07). */

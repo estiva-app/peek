@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Divider, EmptyState, GONE_CLOSED, MetaText, ReactionHorizon, SkeletonConversation, useLeftAt, useSeenOnScreen, type AgentOf, type ConversationItem, type ConversationLayoutProps } from '@estiva-app/ui'
+import { Divider, EmptyState, GONE_CLOSED, MetaText, ReactionHorizon, SkeletonConversation, useLeftAt, useSeenOnScreen, type ConversationItem, type ConversationLayoutProps } from '@estiva-app/ui'
 import { ConversationRow, type RowHandlers } from './ConversationRow'
 import { ThreadPanel } from '@/components/ThreadPanel'
 import { ClosedBox, ConversationBox, type SendAnswer, type SendPayload } from '@/components/ui/ConversationBox'
@@ -49,6 +49,7 @@ import { notSavedNote, notSentNote } from '@/lib/notSent'
 import { putBackEdit } from '@/lib/refusedEdits'
 import type { ReactionAnswer } from '@/lib/reactions'
 import { useReportFailure } from '@/lib/failureReports'
+import { authorShown, type AuthorShown } from '@/lib/authorShown'
 
 interface UseFileConversationViewArgs {
   /** Where the conversation is, and nothing about what kind it is. */
@@ -972,33 +973,14 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
   }
 }
 
-/** Who a message is drawn as: its author, or for a person's agent the person, with the agent named on the mark. */
-export interface AuthorShown {
-  name: string
-  picture?: string
-  /** An agent that works for nobody: the kit's robot. */
-  bot?: boolean
-  /** A person's agent wrote it: `name` and `picture` are its person's, and the face carries the mark. */
-  agent?: AgentOf
-}
+export type { AuthorShown }
 
-/**
- * A person's agent is drawn as its person: their picture and name, with the kit's agent mark naming the agent. The
- * person is the owner its profile names by a verified NIP-OA tag (SPEC §6.5), so no agent can wear someone else's
- * face. Your own agent reads as "You", as Peek names your own messages (Miky, WHA-4 kickoff). Until the person's
- * profile is read, the agent's own name and the mark, never a blank face; an agent that works for nobody keeps the robot.
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
- */
+/** {@link authorShown}'s rule, over the directory a conversation is projected with. */
 export function authorOf(pubkey: string, viewerPubkey: string | null, people: People | undefined, nameOf: (pubkey: string) => string): AuthorShown {
-  const profile = people?.[pubkey]
-  const owner = profile?.owner
-  if (!owner) return { name: nameOf(pubkey), picture: profile?.picture, bot: profile?.bot === true }
-  // An agent that has not named itself yet is still named as one when you point at its mark, never "—".
-  const own = nameOf(pubkey)
-  const agent: AgentOf = { name: own === '—' ? 'An agent' : own }
-  const person = people?.[owner]
-  if (owner !== viewerPubkey && !person?.displayName) return { name: agent.name, bot: false, agent }
-  return { name: nameOf(owner), picture: person?.picture, bot: false, agent }
+  return authorShown(pubkey, viewerPubkey, (key) => {
+    const p = people?.[key]
+    return p && { name: p.displayName, picture: p.picture, bot: p.bot === true, owner: p.owner }
+  }, nameOf)
 }
 
 /**
