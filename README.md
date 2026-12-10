@@ -28,3 +28,7 @@ A push to `main` deploys: `.github/workflows/deploy.yml`.
 ## For Claude sessions
 
 `CLAUDE.md` is the index of the rules.
+
+## License
+
+[Apache-2.0](LICENSE). Copyright 2026 Estiva.
