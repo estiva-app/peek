@@ -15,6 +15,8 @@ const KIND_OF_TYPE: Readonly<Record<string, number>> = {
   [ISSUE_TYPE]: ISSUE_KIND,
   [TOPIC_TYPE]: TOPIC_KIND,
   [DOCUMENT_TYPE]: DOCUMENT_KIND,
+  // Every highlight (a Decision, a To-do, a passage marked in a page), found by its title (HIGH-4, Miky 2026-12-10).
+  'osnova.highlight': 30852,
 }
 
 let held: Promise<readonly number[]> | undefined

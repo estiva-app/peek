@@ -152,6 +152,15 @@ describe('a team’s projects', () => {
     const asked = queryRelayWithMatches.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
     expect(asked.some((f) => (f.kinds as number[] | undefined)?.includes(30850) && typeof f.search === 'string' && f.search.includes('roadmap'))).toBe(true)
   })
+
+  it('search asks the relay for highlights by their title once it says it can find them (HIGH-4)', async () => {
+    const info = { file_search: { types: ['osnova.project', 'osnova.highlight'] } }
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => info })))
+    await searchFileReferencesAsViewer('desk comes', 'https://relay.test', token).catch(() => undefined)
+
+    const asked = queryRelayWithMatches.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
+    expect(asked.some((f) => (f.kinds as number[] | undefined)?.includes(30852) && typeof f.search === 'string' && f.search.includes('desk'))).toBe(true)
+  })
 })
 
 describe('a deleted project', () => {
