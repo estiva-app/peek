@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { AttachmentCard, ReplyCard as KitReplyCard } from '@estiva-app/ui'
+import { AttachmentCard, ReplyCard as KitReplyCard, type AgentOf } from '@estiva-app/ui'
 import type { Embed } from '@estiva-app/protocol'
 import { shareableMessageUrl } from '@/lib/objectUrl'
 import { REACTION_OPTIONS, reactorNameIn, toggledReaction, type ReactionAnswer } from '@/lib/reactions'
@@ -20,6 +20,8 @@ interface ReplyCardProps {
   authorAvatarSrc?: string
   /** An agent wrote it: the kit draws its face as the robot. */
   authorBot?: boolean
+  /** A person's agent wrote it: `authorName` and the picture are the person's, and the face carries the agent mark. */
+  authorAgent?: AgentOf
   timestamp: string
   /** When it was written, ms: its time then says the exact date and time under the pointer, before "Link to this message" (B10). */
   createdAtMs?: number
@@ -87,6 +89,7 @@ export function ReplyCard({
   authorName,
   authorAvatarSrc,
   authorBot,
+  authorAgent,
   timestamp,
   createdAtMs,
   body,
@@ -187,7 +190,7 @@ export function ReplyCard({
   return (
     <KitReplyCard
       id={messageId}
-      author={{ name: authorName, picture: authorAvatarSrc, bot: authorBot }}
+      author={{ name: authorName, picture: authorAvatarSrc, bot: authorBot, ...(authorAgent ? { agent: authorAgent } : {}) }}
       time={timestamp}
       at={createdAtMs}
       timeHref={messageLink ?? undefined}

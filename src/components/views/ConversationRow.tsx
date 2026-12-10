@@ -52,6 +52,7 @@ export const ConversationRow = memo(
         authorName={c.authorName}
         authorAvatarSrc={c.authorAvatarSrc}
         authorBot={c.authorBot}
+        authorAgent={c.authorAgent}
         timestamp={c.timestamp}
         createdAtMs={c.createdAtMs}
         body={c.body}

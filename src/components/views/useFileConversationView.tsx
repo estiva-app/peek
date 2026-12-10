@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Divider, EmptyState, GONE_CLOSED, MetaText, ReactionHorizon, SkeletonConversation, useLeftAt, useSeenOnScreen, type ConversationItem, type ConversationLayoutProps } from '@estiva-app/ui'
+import { Divider, EmptyState, GONE_CLOSED, MetaText, ReactionHorizon, SkeletonConversation, useLeftAt, useSeenOnScreen, type AgentOf, type ConversationItem, type ConversationLayoutProps } from '@estiva-app/ui'
 import { ConversationRow, type RowHandlers } from './ConversationRow'
 import { ThreadPanel } from '@/components/ThreadPanel'
 import { ClosedBox, ConversationBox, type SendAnswer, type SendPayload } from '@/components/ui/ConversationBox'
@@ -840,8 +840,13 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
     return name && name.trim().toLowerCase() !== CURRENT_USER_NAME.toLowerCase() ? name : '—'
   }
   const avatarOf = (pubkey: string) => people?.[pubkey]?.picture
-  // The profile says it is an agent (NIP-24 `bot`), never its name: its face is the kit's robot.
-  const botOf = (pubkey: string) => people?.[pubkey]?.bot === true
+  // The profile says it is an agent (NIP-24 `bot`), never its name: its face is the kit's robot, unless it works for a person.
+  const whoOf = (pubkey: string) => authorOf(pubkey, viewerPubkey, people, nameOf)
+  // A reaction's tooltip is text, so a person's agent reads as the person with a ✦ there (the prototype's tooltip).
+  const reactorName = (pubkey: string) => {
+    const who = whoOf(pubkey)
+    return who.agent ? `${who.name} ✦` : who.name
+  }
 
   const byId: Record<string, RootView> = {}
   const reactionsById: Record<string, ReactionEvent[]> = {}
@@ -861,7 +866,7 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
       editedAt: edit?.editedAt,
       files: (edit?.attachments?.map(relayAttachmentOf) ?? event.files).map(asAttachment),
       embeds: conversation.editedEmbeds?.[event.id.toLowerCase()] ?? event.embeds,
-      reactions: pillsOf(event.id, decoration?.reactions ?? [], viewerPubkey, nameOf),
+      reactions: pillsOf(event.id, decoration?.reactions ?? [], viewerPubkey, reactorName),
       resolutions: decoration?.resolutions ?? [],
       canEditAndDelete: offersControls(event),
     }
@@ -869,11 +874,13 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
 
   const asReply = (reply: ConversationEvent): ThreadReply => {
     const d = decorate(reply)
+    const who = whoOf(reply.author)
     return {
       id: reply.id,
-      authorName: nameOf(reply.author),
-      authorAvatarSrc: avatarOf(reply.author),
-      authorBot: botOf(reply.author),
+      authorName: who.name,
+      authorAvatarSrc: who.picture,
+      authorBot: who.bot,
+      ...(who.agent ? { authorAgent: who.agent } : {}),
       timestamp: formatReplyTimestamp(reply.createdAt * 1000),
       body: d.body,
       editedAt: d.editedAt,
@@ -901,13 +908,19 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
     const seen = new Set<string>()
     const replyAuthors = (conversation.replies[root.id] ?? [])
       .filter((r) => !seen.has(r.author) && seen.add(r.author))
-      .map((r) => ({ name: nameOf(r.author), avatarSrc: avatarOf(r.author), bot: botOf(r.author) }))
+      // A person and their Claude who both replied are two faces, plain and marked (Miky, WHA-4 kickoff).
+      .map((r) => {
+        const who = whoOf(r.author)
+        return { name: who.name, avatarSrc: who.picture, bot: who.bot, ...(who.agent ? { agent: who.agent } : {}) }
+      })
     const lastReply = replies[replies.length - 1]
+    const author = gone ? undefined : whoOf(root.author)
     const data: ConversationData = {
       id: root.id,
-      authorName: gone ? '' : nameOf(root.author),
-      authorAvatarSrc: gone ? undefined : avatarOf(root.author),
-      authorBot: gone ? undefined : botOf(root.author),
+      authorName: author?.name ?? '',
+      authorAvatarSrc: author?.picture,
+      authorBot: author?.bot,
+      ...(author?.agent ? { authorAgent: author.agent } : {}),
       isDeleted: root.deleted,
       isUnseen: root.unseen,
       timestamp: formatTimestamp(root.createdAt * 1000),
@@ -956,6 +969,33 @@ export function project(conversation: FileConversation, viewerPubkey: string | n
     reactionTargetsOmitted: conversation.decorations.reactionTargetsOmitted,
     reactionEventsCut: conversation.decorations.reactionEventsCut,
   }
+}
+
+/** Who a message is drawn as: its author, or for a person's agent the person, with the agent named on the mark. */
+export interface AuthorShown {
+  name: string
+  picture?: string
+  /** An agent that works for nobody: the kit's robot. */
+  bot?: boolean
+  /** A person's agent wrote it: `name` and `picture` are its person's, and the face carries the mark. */
+  agent?: AgentOf
+}
+
+/**
+ * A person's agent is drawn as its person: their picture and name, with the kit's agent mark naming the agent. The
+ * person is the owner its profile names by a verified NIP-OA tag (SPEC §6.5), so no agent can wear someone else's
+ * face. Your own agent reads as "You", as Peek names your own messages (Miky, WHA-4 kickoff). Until the person's
+ * profile is read, the agent's own name and the mark, never a blank face; an agent that works for nobody keeps the robot.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
+ */
+export function authorOf(pubkey: string, viewerPubkey: string | null, people: People | undefined, nameOf: (pubkey: string) => string): AuthorShown {
+  const profile = people?.[pubkey]
+  const owner = profile?.owner
+  if (!owner) return { name: nameOf(pubkey), picture: profile?.picture, bot: profile?.bot === true }
+  const agent: AgentOf = { name: nameOf(pubkey) }
+  const person = people?.[owner]
+  if (owner !== viewerPubkey && !person?.displayName) return { name: agent.name, bot: false, agent }
+  return { name: nameOf(owner), picture: person?.picture, bot: false, agent }
 }
 
 /**

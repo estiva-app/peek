@@ -79,12 +79,12 @@ import { chromium } from 'playwright-core'
 
 const usage = `usage: probe.mjs --as <qa1|qa2|name> [--session file] [--base url] [--id url] [--slot pinned|fresh]
   [--tapped-ago s] [--last-used-ago s] [--relogin -] [--start signed-out]
-  [--url path] [--click label] [--fill label=text] [--press key] [--type text] [--hover css] [--drag "from => to"]
+  [--url path] [--click label] [--fill label=text] [--press key] [--type text] [--hover css] [--tap css (needs PROBE_PHONE=1 or PROBE_TOUCH=1)] [--drag "from => to"]
   [--wait ms] [--until expr] [--timeout ms] [--eval expr] [--screenshot file] [--cpu start|file] [--net file]
   [--init file] [--tab path] [--also path] [--window path] [--switch -] [--follow expr]
   [--refuse text[|text…]] [--refuse-e id[|id…]] [--refuse-kind kind[|kind…]] [--refuse-hold ms]`
 
-const STEPS = new Set(['--click', '--fill', '--press', '--type', '--hover', '--drag', '--wait', '--until', '--eval', '--screenshot', '--cpu', '--tab', '--also', '--window', '--switch', '--relogin', '--follow'])
+const STEPS = new Set(['--click', '--fill', '--press', '--type', '--hover', '--tap', '--drag', '--wait', '--until', '--eval', '--screenshot', '--cpu', '--tab', '--also', '--window', '--switch', '--relogin', '--follow'])
 const options = { base: 'https://peek.estiva.app', id: 'https://id.estiva.app', url: '/', timeout: '30000' }
 /** The page's DevTools session, opened by the first `--cpu` step. */
 let cdp = null
@@ -125,7 +125,8 @@ try {
   // A service worker would answer from production's cache, around the routes below.
   // PROBE_PHONE=1: a phone's width, touch and no hover, as a phone reads Peek. PROBE_HIDPI=1: screenshots at 2x, for a look someone judges.
   const context = await browser.newContext({
-    ...(process.env.PROBE_PHONE ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: Number(process.env.PROBE_WIDTH) || 1280, height: 800 } }),
+    // PROBE_TOUCH: a touch screen at desktop width (a tablet), for `--tap` on a screen the phone width does not lay out.
+    ...(process.env.PROBE_PHONE ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: Number(process.env.PROBE_WIDTH) || 1280, height: 800 }, ...(process.env.PROBE_TOUCH ? { hasTouch: true } : {}) }),
     ...(process.env.PROBE_HIDPI ? { deviceScaleFactor: 2 } : {}),
     ...(process.env.PROBE_SERVE ? { serviceWorkers: 'block' } : {}),
   })
@@ -468,6 +469,10 @@ async function run(page, step, value) {
     // The real pointer over the first match: what draws a control that exists only under the pointer.
     case 'hover':
       await page.locator(value).first().hover({ timeout })
+      return true
+    case 'tap':
+      // A finger, not a mouse: touch events only, so a behaviour that passes on hover or click can still fail here (WHA-4).
+      await page.locator(value).first().tap({ timeout })
       return true
     case 'drag': {
       const at = value.indexOf('=>')
