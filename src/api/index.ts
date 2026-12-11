@@ -103,6 +103,7 @@ export { useConversationBadges, useLiveConversationBadges } from './useConversat
 export { CARD_LINES, newestFirst, urgentNews, type RowNewsItem } from './rowNews'
 export { useReactionsToMe, REACTIONS_TO_ME_READ, type ReactionsToMe } from './useReactionsToMe'
 export { unreadToneOf } from './reactionNews'
+export { toldPath } from './toldNews'
 export { useReactionsSeenOn, useReactionsSeenOnClose, seeReactions } from './reactionsSeen'
 export { useRowNewsDetails } from './rowNewsDetails'
 export { PAGE_LINES, useDmPageDot, usePageLines, usePageLinesAhead, useTeamChatPageDot, useTeamPageDot, useTopicPageDot, type PageDot, type PageLine, type PageSource } from './pageLines'

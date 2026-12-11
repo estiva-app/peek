@@ -1,0 +1,201 @@
+/**
+ * What tells you (HIGH-9; SPEC §6.1, §11.8): one source per tab, which every page row reads from, so a delete of your
+ * signal is found once however many rows draw its page.
+ *
+ * What it asks the relay, and nothing else:
+ *
+ * - **one stored read**, `toldFilter(you)` = `{kinds:[1851,30852], "#p":[you], "#t":["told"]}`, the newest
+ *   {@link TOLD_READ}, asked again when the tab comes back into focus or view. The word keeps it to what tells you: the
+ *   same read without it returned 313 Journal acceptances for Miky (11 Dec) and no delete;
+ * - **one read of the signals they name** (their first records and their changes, by `#d` and by `#a`), asked again
+ *   with the stored read, since a restore names nobody and is found only there;
+ * - **one request kept open**: the same filter from the stored read on, so a delete lights its page's row as it is made.
+ *
+ * Which of them still tell you, and on which page, is `toldDeletes`.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-change-that-tells-someone-carries-the-word-told.md
+ */
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { relayNamesTeams } from '@estiva-app/interop'
+import { toldFilter, type SignedEvent } from '@estiva-app/protocol'
+import { heldToken } from '@/auth/heldSession'
+import { viewerQuery } from '@/nostr/foreign'
+import { getLiveClient } from '@/nostr/liveTopics'
+import { peekRelay } from '@/nostr/relayInfo'
+import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
+import { useWorkspaceProfiles } from './people'
+import { toldDeletes, type ToldDelete } from './toldNews'
+import { heldFolderIds } from './useFolderContents'
+import { RELAY_URL, hasRelay } from './relayUrl'
+
+/** How many told events a cold open reads: the newest 100. Why: load cost — the read must not grow with every delete ever. */
+export const TOLD_READ = 100
+
+const READ_AGAIN_AFTER_MS = 10_000
+
+interface Held {
+  pubkey: string | null
+  told: Map<string, SignedEvent>
+  roots: Map<string, SignedEvent>
+  changes: Map<string, SignedEvent>
+  ready: boolean
+  readAt: number
+}
+
+/** What the tab knows: the told events and the signals they name, raw; `useToldMe` judges them. */
+interface Snapshot {
+  ready: boolean
+  pubkey: string | null
+  told: readonly SignedEvent[]
+  roots: readonly SignedEvent[]
+  changes: readonly SignedEvent[]
+}
+
+const EMPTY: Snapshot = { ready: false, pubkey: null, told: [], roots: [], changes: [] }
+const fresh = (pubkey: string | null): Held => ({ pubkey, told: new Map(), roots: new Map(), changes: new Map(), ready: false, readAt: 0 })
+
+let held: Held = fresh(null)
+let snapshot: Snapshot = EMPTY
+const listeners = new Set<() => void>()
+let users = 0
+let reading: Promise<void> | null = null
+let live: { pubkey: string; close: () => void } | null = null
+
+function viewer(): { relayUrl: string; token: NonNullable<ReturnType<typeof heldToken>> } | null {
+  const token = heldToken()
+  if (!hasRelay || !RELAY_URL || !token) return null
+  return { relayUrl: RELAY_URL, token }
+}
+
+function publish(): void {
+  snapshot = { ready: held.ready, pubkey: held.pubkey, told: [...held.told.values()], roots: [...held.roots.values()], changes: [...held.changes.values()] }
+  for (const listener of listeners) listener()
+}
+
+const signalsOf = (events: Iterable<SignedEvent>) =>
+  [...new Set([...events].flatMap((event) => (event.kind === 1851 ? event.tags.filter((tag) => tag[0] === 'a' && tag[1]?.startsWith('30852:')).map((tag) => tag[1]) : [])))]
+
+/** The signals the told deletes name: their first records and every change on them, in one request. */
+async function readSignals(at: NonNullable<ReturnType<typeof viewer>>, mine: Held): Promise<void> {
+  const signals = signalsOf(mine.told.values())
+  if (signals.length === 0) return
+  const authors = [...new Set(signals.map((signal) => signal.split(':')[1]))]
+  const ds = [...new Set(signals.map((signal) => signal.split(':')[2]))]
+  const events = await viewerQuery(at.relayUrl, at.token)([
+    { kinds: [30852], authors, '#d': ds, limit: signals.length * 2 },
+    { kinds: [1851], '#a': signals, limit: 500 },
+  ])
+  if (held !== mine) return
+  for (const event of events) (event.kind === 30852 ? mine.roots : mine.changes).set(event.id, event)
+}
+
+function read(): Promise<void> {
+  const at = viewer()
+  if (!at) return Promise.resolve()
+  if (held.pubkey !== at.token.pubkey) {
+    live?.close()
+    live = null
+    held = fresh(at.token.pubkey)
+    reading = null
+  }
+  if (reading) return reading
+  const mine = held
+  mine.readAt = Date.now()
+  reading = (async () => {
+    try {
+      const events = await viewerQuery(at.relayUrl, at.token)([{ ...toldFilter(at.token.pubkey), limit: TOLD_READ }])
+      if (held !== mine) return
+      for (const event of events) mine.told.set(event.id, event)
+      await readSignals(at, mine)
+      if (held !== mine) return
+      mine.ready = true
+      publish()
+    } catch (error) {
+      console.warn('[told] could not read what tells you:', error)
+    } finally {
+      if (held === mine) reading = null
+    }
+  })()
+  return reading
+}
+
+/** The told filter kept open from the stored read on: a delete heard is followed by a read of its signal. */
+async function watchLive(): Promise<void> {
+  const at = viewer()
+  if (!at || users === 0) return
+  const pubkey = at.token.pubkey
+  if (live?.pubkey === pubkey) return
+  const client = getLiveClient(at.relayUrl)
+  if (!client) return
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-request-kept-open-hears-what-asking-again-would-return.md
+  const namesTeams = await relayNamesTeams(peekRelay()).catch(() => true)
+  if (held.pubkey !== pubkey || users === 0 || live?.pubkey === pubkey) return
+  const filter: Record<string, unknown> = { ...toldFilter(pubkey), since: Math.floor((held.readAt || Date.now()) / 1000) }
+  if (namesTeams) {
+    const teams = heldFolderIds()
+    if (teams.length === 0) return
+    filter['#h'] = [...teams].sort()
+  }
+  const mine = held
+  const sub = client.relay.subscribe([filter], (event) => {
+    if (held !== mine || mine.told.has(event.id)) return
+    mine.told.set(event.id, event)
+    const now = viewer()
+    if (now) void readSignals(now, mine).then(publish, () => publish())
+  })
+  live = { pubkey, close: () => sub.close() }
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+const current = () => snapshot
+
+function start(): () => void {
+  users += 1
+  if (users === 1) void read().then(() => void watchLive())
+  return () => {
+    users -= 1
+    if (users > 0) return
+    live?.close()
+    live = null
+  }
+}
+
+function refresh(): void {
+  if (users === 0 || Date.now() - held.readAt < READ_AGAIN_AFTER_MS) return
+  void read().then(() => void watchLive())
+}
+
+const noSubscribe = () => () => {}
+const nothing = () => EMPTY
+const NONE: readonly ToldDelete[] = []
+
+/**
+ * Your signals someone else deleted that are still deleted, newest first, each with the page it was marked on. Not
+ * `enabled`, it reads nothing.
+ */
+export function useToldMe(enabled = true): readonly ToldDelete[] {
+  useEffect(() => (enabled ? start() : undefined), [enabled])
+  useRefreshTriggers(refresh, { enabled: hasRelay && enabled, interval: false })
+  const source = useSyncExternalStore(enabled ? subscribe : noSubscribe, enabled ? current : nothing, enabled ? current : nothing)
+  const profiles = useWorkspaceProfiles()
+  return useMemo(() => {
+    const me = source.pubkey
+    if (!source.ready || !me || source.told.length === 0) return NONE
+    // You marked it, or your agent did: its profile names you as its owner.
+    const ownerOf = new Map((profiles ?? []).map((profile) => [profile.pubkey, profile.owner] as const))
+    return toldDeletes(source.told, source.roots, source.changes, me, (marker) => marker === me || ownerOf.get(marker) === me)
+  }, [source, profiles])
+}
+
+/** Test seam: forget everything held and close what is open. */
+export function resetToldMeForTests(): void {
+  live?.close()
+  live = null
+  held = fresh(null)
+  snapshot = EMPTY
+  reading = null
+  users = 0
+}

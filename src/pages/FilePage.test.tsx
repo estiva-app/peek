@@ -134,6 +134,8 @@ const writes = vi.hoisted(() => ({
   placeForReference: vi.fn<(ref: string) => Promise<unknown>>(async () => null),
   renameFile: vi.fn(async (): Promise<{ ok: true } | { ok: false; reason: string }> => ({ ok: true })),
   deleteFile: vi.fn<(args: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; reason: string }>>(async () => ({ ok: true })),
+  // A signal's Restore (HIGH-9): its wire is src/wire/signalRestore.wire.test.ts's.
+  restoreSignal: vi.fn<(args: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; reason: string }>>(async () => ({ ok: true })),
   // A record channel placed under its team (interop 0.28 `listedIn`), for FOL-4's typed-parent case.
   listFolders: vi.fn(async () => [{ id: 'record-channel', listedIn: [FOLDER] }, { id: FOLDER, name: 'Folders', hasState: true }]),
   createTopic: vi.fn<(args: Record<string, unknown>) => Promise<{ ok: true; address: string; naddr: string } | { ok: false; reason: string }>>(
@@ -618,6 +620,25 @@ describe('FilePage opens a file by address, not against the listing', () => {
       // What was decided is read on its card, in the Overview, as another app's file is.
       fireEvent.click(header().getByRole('button', { name: 'Show side panel' }))
       expect(screen.getByText('The Journal goes ahead of marking in Peek and Leaf.')).toBeInTheDocument()
+    })
+
+    it('a signal someone deleted says who, and Restore writes it back after that delete, in its team (HIGH-9)', async () => {
+      const SIGNAL = `30852:${SHIP}:f4f93784-20e5-4e93-98f0-e35f5b42caa2`
+      objects.byAddress[SIGNAL] = foreign({
+        ref: SIGNAL,
+        address: SIGNAL,
+        kind: 30852,
+        noun: 'concern',
+        appName: 'Peek',
+        folder: FOLDER,
+        slots: { title: { value: 'One relay per company' } },
+        deleted: { by: SHIP, at: 1_796_990_887 },
+        prevs: { deleted: 'd'.repeat(64) },
+      } as Partial<ForeignObject>)
+      mount(linkOf(SIGNAL))
+      expect(screen.getByText(/^Deleted by /)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+      await waitFor(() => expect(writes.restoreSignal).toHaveBeenCalledWith({ address: SIGNAL, team: FOLDER, prev: 'd'.repeat(64) }))
     })
 
     it('a topic — Peek’s own file — is unchanged: no chip and no "Open"', () => {

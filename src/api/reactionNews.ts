@@ -78,14 +78,27 @@ export function reactionNews(
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reaction-is-seen-once-in-its-conversation.md
  */
 export function unreadToneOf(items: readonly RowNewsItem[] | undefined): UnreadDotTone {
-  return items && items.length > 0 && items.every((item) => item.reaction) ? 'reaction' : 'blue'
+  return items && items.length > 0 && items.every((item) => item.reaction || item.told) ? 'reaction' : 'blue'
 }
 
-/** What showing these lines writes: per conversation, its `reactions:` key at the newest reaction shown (never the clock). */
-export function reactionsSeenOf(items: readonly RowNewsItem[]): { context: string; atMs: number }[] {
-  return reactionsSeenWrites(
-    items.flatMap((item) =>
-      item.reaction ? [{ reaction: { id: item.id, by: item.by, at: item.at, emoji: item.reaction.emoji, target: item.reaction.target }, contexts: item.reaction.contexts }] : [],
+/**
+ * What showing these lines writes: per conversation, its `reactions:` key at the newest reaction shown (never the
+ * clock); and for a deleted signal of yours (HIGH-9), your marker on the signal at the delete, never later than now.
+ */
+export function reactionsSeenOf(items: readonly RowNewsItem[], nowMs = Date.now()): { context: string; atMs: number }[] {
+  const told = new Map<string, number>()
+  for (const item of items) {
+    if (!item.told) continue
+    const atMs = Math.min(item.at * 1000, nowMs)
+    for (const context of item.told.contexts) if ((told.get(context) ?? -1) < atMs) told.set(context, atMs)
+  }
+  return [
+    ...reactionsSeenWrites(
+      items.flatMap((item) =>
+        item.reaction ? [{ reaction: { id: item.id, by: item.by, at: item.at, emoji: item.reaction.emoji, target: item.reaction.target }, contexts: item.reaction.contexts }] : [],
+      ),
+      nowMs,
     ),
-  )
+    ...[...told].map(([context, atMs]) => ({ context, atMs })),
+  ]
 }

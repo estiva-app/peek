@@ -81,6 +81,9 @@ import { resetReactionsToMeForTests, useReactionsToMe } from '@/api/useReactions
 import { reactionNews } from '@/api/reactionNews'
 import { useReactionsSeenOnClose } from '@/api/reactionsSeen'
 import { useMarkFileRead, useMarkFilesRead } from '@/lib/useMarkRead'
+import { highlightChangeEvent, markHighlightEvent } from '@estiva-app/protocol'
+import { resetToldMeForTests, useToldMe } from '@/api/useToldMe'
+import { toldNews } from '@/api/toldNews'
 
 const KATERINA = 'b'.repeat(64)
 const MIKY = 'a'.repeat(64)
@@ -344,5 +347,59 @@ describe('seeing a reaction to you (ACT-7)', () => {
 
     await act(() => flushReadState())
     expect(blobOf(slots().at(-1)!).contexts[`reactions:file:${FILE_ID}`]).toBe(katerina.created_at)
+  })
+})
+
+describe('your signal deleted by someone else lights its page’s row (HIGH-9)', () => {
+  const PAGE = 'a78e60b1-0000-4000-8000-000000000002'
+  const PAGE_ADDRESS = `30842:${MIKY}:${PAGE}`
+  const SIGNAL = 'f1a00000-0000-4000-8000-000000000001'
+  const SAVE = '63b4ae0c5ac75a748c4602727a01e468b6abfa84dfddd1535b58ec20dc682dda'
+  const marked = signed(
+    markHighlightEvent({ d: SIGNAL, team: TEAM, title: 'Ship the Desk', word: 'concern', sources: { file: PAGE, passages: [{ blocks: ['b1'], pin: SAVE }] } }, (NOW - 3600) * 1000),
+    ME,
+  )
+  const deleted = (by: string, ago: number, value = 'true', tell?: string[]) =>
+    signed(highlightChangeEvent({ address: `30852:${ME}:${SIGNAL}`, d: SIGNAL, team: TEAM, field: 'deleted', value, prev: SAVE, ...(tell ? { tell } : {}) }, (NOW - ago) * 1000), by)
+
+  function usePageRow() {
+    const told = useToldMe()
+    const { merged } = useReadFrontier()
+    const lines = toldNews(told, PAGE_ADDRESS, merged)
+    return { lines, card: useReactionsSeenOnClose(lines) }
+  }
+  beforeEach(() => resetToldMeForTests())
+
+  it('reads what tells you by #p and #t only, then the signals named; leaving the card writes your marker on the signal', async () => {
+    const katerinas = deleted(KATERINA, 600, 'true', [ME])
+    relay.seed(marked, katerinas)
+    const { result } = renderHook(() => usePageRow(), { wrapper })
+    await waitFor(() => expect(result.current.lines.map((line) => [line.by, line.words])).toEqual([[KATERINA, 'Ship the Desk']]))
+
+    const reads = socket.asked.filter((filters) => filters.some((f) => '#t' in f || '#a' in f))
+    expect(reads[0]).toEqual([{ kinds: [1851, 30852], '#p': [ME], '#t': ['told'], limit: 100 }])
+    expect(reads[1]).toEqual([
+      { kinds: [30852], authors: [ME], '#d': [SIGNAL], limit: 2 },
+      { kinds: [1851], '#a': [`30852:${ME}:${SIGNAL}`], limit: 500 },
+    ])
+    expect(live(30852)[0].filters[0]).toMatchObject({ kinds: [1851, 30852], '#p': [ME], '#t': ['told'] })
+
+    act(() => result.current.card.onPreviewOpenChange(true))
+    act(() => result.current.card.onPreviewOpenChange(false))
+    await act(() => flushReadState())
+    expect(blobOf(slots().at(-1)!).contexts[`file:${SIGNAL}`]).toBe(katerinas.created_at)
+    expect(result.current.lines).toHaveLength(0)
+  })
+
+  it('a delete heard live lights the row with no refresh', async () => {
+    relay.seed(marked)
+    const { result } = renderHook(() => usePageRow(), { wrapper })
+    await waitFor(() => expect(live(30852)).toHaveLength(1))
+    expect(result.current.lines).toHaveLength(0)
+
+    const katerinas = deleted(KATERINA, 60, 'true', [ME])
+    relay.seed(katerinas)
+    await act(async () => live(30852)[0].onEvent(katerinas))
+    await waitFor(() => expect(result.current.lines.map((line) => line.id)).toEqual([katerinas.id]))
   })
 })
