@@ -84,6 +84,7 @@ import { useMarkFileRead, useMarkFilesRead } from '@/lib/useMarkRead'
 import { highlightChangeEvent, markHighlightEvent } from '@estiva-app/protocol'
 import { resetToldMeForTests, useToldMe } from '@/api/useToldMe'
 import { toldNews } from '@/api/toldNews'
+import { planListInTopic } from '@estiva-app/interop'
 
 const KATERINA = 'b'.repeat(64)
 const MIKY = 'a'.repeat(64)
@@ -401,5 +402,29 @@ describe('your signal deleted by someone else lights its page’s row (HIGH-9)',
     relay.seed(katerinas)
     await act(async () => live(30852)[0].onEvent(katerinas))
     await waitFor(() => expect(result.current.lines.map((line) => line.id)).toEqual([katerinas.id]))
+  })
+
+  describe('your signal added to a project by someone else lights the row too (HIGH-8)', () => {
+    it('on the first read, the relay refusing a read that mixes fields', async () => {
+      const PROJECT = 'c0de0000-0000-4000-8000-000000000001'
+      const address = `30850:${KATERINA}:${PROJECT}`
+      const project = signed({ kind: 30850, created_at: NOW - 7200, tags: [['d', PROJECT], ['title', 'Launch'], ['h', TEAM]] }, KATERINA)
+      const [entry] = planListInTopic(KATERINA, (NOW - 300) * 1000, { topic: { address, folder: TEAM }, file: SIGNAL, prev: project.id })
+      const add = signed({ ...entry!, tags: [...entry!.tags, ['p', ME], ['t', 'told']] }, KATERINA)
+      relay.seed(marked, project, add)
+      const { result } = renderHook(() => usePageRow(), { wrapper })
+      await waitFor(() => expect(result.current.lines.map((line) => [line.by, line.words])).toEqual([[KATERINA, 'Ship the Desk']]))
+    })
+
+    it('names each project, when your signal is on two projects one person made', async () => {
+      const lists = ['c0de0000-0000-4000-8000-000000000001', 'c0de0000-0000-4000-8000-000000000002'].map((d, i) => {
+        const project = signed({ kind: 30850, created_at: NOW - 7200, tags: [['d', d], ['title', ['Launch', 'Pricing'][i]!], ['h', TEAM]] }, KATERINA)
+        const [entry] = planListInTopic(KATERINA, (NOW - 300 + i) * 1000, { topic: { address: `30850:${KATERINA}:${d}`, folder: TEAM }, file: SIGNAL, prev: project.id })
+        return [project, signed({ ...entry!, tags: [...entry!.tags, ['p', ME], ['t', 'told']] }, KATERINA)]
+      })
+      relay.seed(marked, ...lists.flat())
+      const { result } = renderHook(() => usePageRow(), { wrapper })
+      await waitFor(() => expect(result.current.lines.map((line) => line.told?.into?.title).sort()).toEqual(['Launch', 'Pricing']))
+    })
   })
 })

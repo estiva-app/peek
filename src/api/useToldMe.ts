@@ -93,7 +93,8 @@ function addsOf(events: Iterable<SignedEvent>): { lists: string[]; ds: string[] 
 }
 
 /**
- * What the told events name, in one request: for a delete, the signal's first record and every change on it; for an
+ * What the told events name, in two reads side by side (the list read apart: the relay refuses a read whose filters
+ * ask different `fields`): for a delete, the signal's first record and every change on it; for an
  * add (HIGH-8), the signals it lists (by id: the entry names no marker) and their changes, every entry naming them on
  * those files (to know it is still the newest), and the files' first records with their newest changes (the list
  * read, for each one's team and title).
@@ -103,6 +104,9 @@ async function readSignals(at: NonNullable<ReturnType<typeof viewer>>, mine: Hel
   const adds = addsOf(mine.told.values())
   if (signals.length === 0 && adds.ds.length === 0) return
   const filters: Record<string, unknown>[] = []
+  // The lists' own records go in a read of their own: the relay refuses a read whose filters ask different `fields`
+  // (SPEC §6.13), and Peek's copy answered them only on a second read, so a cold Desk lost every add (HIGH-8).
+  const listReads: Record<string, unknown>[] = []
   if (signals.length > 0) {
     const authors = [...new Set(signals.map((signal) => signal.split(':')[1]))]
     const ds = [...new Set(signals.map((signal) => signal.split(':')[2]))]
@@ -121,16 +125,24 @@ async function readSignals(at: NonNullable<ReturnType<typeof viewer>>, mine: Hel
       group.ds.push(d)
       byKindAuthor.set(`${kind}:${pubkey}`, group)
     }
-    for (const { kind, pubkey, ds } of byKindAuthor.values()) filters.push({ kinds: [kind], authors: [pubkey], '#d': ds, limit: ds.length, fields: 'newest' })
+    for (const { kind, pubkey, ds } of byKindAuthor.values()) listReads.push({ kinds: [kind], authors: [pubkey], '#d': ds, limit: ds.length, fields: 'newest' })
   }
-  const events = await viewerQuery(at.relayUrl, at.token)(filters)
+  const query = viewerQuery(at.relayUrl, at.token)
+  const [named, lists] = await Promise.allSettled([query(filters), listReads.length ? query(listReads) : Promise.resolve([])])
+  if (named.status === 'rejected') throw named.reason
   if (held !== mine) return
+  // A refused list read keeps the lists already held, so a busy relay does not drop the deletes the other read found.
+  const kept = lists.status === 'fulfilled' ? [] : [...mine.roots.values()].filter((event) => LIST_KINDS.has(event.kind))
+  if (lists.status === 'rejected') console.warn('[told] could not read the lists your signals are on:', lists.reason)
   // Each read asks for everything the told events name, so it replaces the last: a project or issue deleted since (the
   // list read leaves it out) or no longer readable stops naming anything (§6.14).
   mine.roots.clear()
   mine.changes.clear()
-  for (const event of events) (event.kind === 1851 ? mine.changes : mine.roots).set(event.id, event)
+  for (const event of [...named.value, ...(lists.status === 'fulfilled' ? lists.value : kept)]) (event.kind === 1851 ? mine.changes : mine.roots).set(event.id, event)
 }
+
+/** The files a signal is listed on: a project or an issue (§6.14). */
+const LIST_KINDS = new Set([30850, 30851])
 
 /** An add heard live is read again a little later: Ship titles an issue made from a To-do just after it lists it. */
 const ADD_REREAD_MS = 5_000
