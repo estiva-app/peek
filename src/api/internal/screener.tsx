@@ -356,8 +356,8 @@ export function ScreenerProvider({ children }: { children: ReactNode }) {
   // A reply that names the viewer screens its file too (REA-10), from what the membership read holds: no read of its own.
   const viewer = heldToken()?.pubkey
   const namingReplies = useMemo(
-    () => namingRepliesByFile(membership.namedComments, viewer, rootOf),
-    [membership.namedComments, viewer],
+    () => namingRepliesByFile(membership.namedComments, viewer, rootOf, membership.mine),
+    [membership.namedComments, viewer, membership.mine],
   )
   const files = useMemo(() => heldFiles.map((file) => withNamingReplies(file, namingReplies)), [heldFiles, namingReplies])
 

@@ -185,7 +185,7 @@ function unreadOnListed(file: string, events: readonly SignedEvent[], under: boo
 export function listedNews(news: ListedNews, judge: ListedJudgeArgs): RowNewsItem[] {
   if (!judge.following.in) return []
   return news.flatMap(({ file, events, under }) =>
-    explainUnread(events, unreadOnListed(file, events, under, judge), judge.me, (event) => ({ root: rootOf(event), words: event.content, file })),
+    explainUnread(events, unreadOnListed(file, events, under, judge), judge.me, (event) => ({ root: rootOf(event), words: event.content, file }), { mine: judge.mine }),
   )
 }
 

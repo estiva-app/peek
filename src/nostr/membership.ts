@@ -45,8 +45,10 @@ export function foldMemberships(pubkey: string, events: readonly SignedEvent[], 
   const changes = new Map<string, SignedEvent[]>()
   const named = new Map<string, SignedEvent>()
   for (const event of events) {
-    if (isTaggedUrgentFor(event, pubkey)) urgent.add(event.id)
-    if (event.kind === KIND_COMMENT && (event.pubkey === pubkey || event.tags.some((t) => t[0] === 'p' && t[1] === pubkey))) named.set(event.id, event)
+    // A name of the viewer's own agent is a name of them, urgent included; what their agent wrote is theirs (NOA-4).
+    const isViewer = (key: string) => key === pubkey || !!agents?.has(key)
+    if (isTaggedUrgentFor(event, pubkey) || [...(agents ?? [])].some((agent) => isTaggedUrgentFor(event, agent))) urgent.add(event.id)
+    if (event.kind === KIND_COMMENT && (isViewer(event.pubkey) || event.tags.some((t) => t[0] === 'p' && isViewer(t[1])))) named.set(event.id, event)
     if (event.kind !== KIND_CHANGE) continue
     const place = event.tags.find((t) => t[0] === 'a')?.[1]
     if (!place) continue

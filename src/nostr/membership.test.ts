@@ -109,6 +109,18 @@ describe('foldMemberships — what the viewer\'s own agent created is theirs (TH
     const theirs = comment(AGENTS_FILE, THEM, { tags: [['A', AGENTS_FILE], ['P', AGENT], ['a', AGENTS_FILE], ['p', AGENT]] })
     expect(foldMemberships(ME, [theirs], NOW, new Set([AGENT])).files.get(AGENTS_FILE)?.member).toBe(true)
   })
+  it('holds a reply to the viewer\'s agent and the agent\'s own comment among what names the viewer, for the Screener (NOA-4)', () => {
+    const byAgent = comment(THEIRS, AGENT, { tags: [['A', THEIRS], ['a', THEIRS], ['p', THEM]] })
+    const reply = comment(THEIRS, THEM, { tags: [['A', THEIRS], ['a', THEIRS], ['e', byAgent.id], ['p', AGENT]] })
+    const ids = foldMemberships(ME, [byAgent, reply], NOW, new Set([AGENT])).named.map((e) => e.id)
+    expect(ids.sort()).toEqual([byAgent.id, reply.id].sort())
+  })
+
+  it('an urgent name of the viewer\'s agent is urgent for the viewer (NOA-4)', () => {
+    const urgent = comment(THEIRS, THEM, { tags: [['A', THEIRS], ['p', AGENT], ['urgent', AGENT]], content: `now nostr:${encodeNpub(AGENT)}` })
+    expect(foldMemberships(ME, [urgent], NOW, new Set([AGENT])).urgent).toEqual(new Set([urgent.id]))
+  })
+
   it('the same comment makes nobody a member when the agent is not the viewer\'s', () => {
     const theirs = comment(AGENTS_FILE, THEM, { tags: [['A', AGENTS_FILE], ['P', AGENT], ['a', AGENTS_FILE], ['p', AGENT]] })
     expect(foldMemberships(ME, [theirs], NOW, new Set()).files.get(AGENTS_FILE)?.member).toBe(false)

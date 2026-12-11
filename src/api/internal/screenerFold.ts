@@ -84,12 +84,15 @@ export function namingRepliesByFile<E extends { id: string; pubkey: string; kind
   named: readonly E[],
   me: string | undefined,
   rootOf: (event: E) => string,
+  mine?: ReadonlySet<string>,
 ): ReadonlyMap<string, ScreenerComment[]> {
   const byFile = new Map<string, ScreenerComment[]>()
   if (!me) return byFile
+  // The viewer's own agents stand for them: a reply to their agent's comment, or a name of it, is to them (NOA-4).
+  const isViewer = (key: string | undefined) => key === me || (!!key && !!mine?.has(key))
   for (const event of named) {
-    if (event.kind !== 1111 || event.pubkey === me) continue
-    if (!event.tags.some((t) => t[0] === 'p' && t[1] === me)) continue
+    if (event.kind !== 1111 || isViewer(event.pubkey)) continue
+    if (!event.tags.some((t) => t[0] === 'p' && isViewer(t[1]))) continue
     const root = rootOf(event)
     if (root === event.id) continue
     const file = event.tags.find((t) => t[0] === 'A' && t[1])?.[1]

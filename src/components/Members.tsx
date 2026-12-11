@@ -47,7 +47,8 @@ export function Members({ members, me, directory, people, roles, note, readOnly,
 
   // You first, then by name; then whoever holds a part but has left, so a missed message has its reason on screen.
   const keys = [...members.keys()].sort((a, b) => Number(b === me) - Number(a === me) || named(a).localeCompare(named(b)))
-  const left = [...new Set(roles.map((r) => r.pubkey))].filter((pubkey) => !members.has(pubkey)).sort((a, b) => named(a).localeCompare(named(b)))
+  // An agent holding a part is never a row: its person stands for it in Members (NOA-4).
+  const left = [...new Set(roles.map((r) => r.pubkey))].filter((pubkey) => !members.has(pubkey) && !bot(pubkey)).sort((a, b) => named(a).localeCompare(named(b)))
   const rows: MembersDialogMember[] = [
     ...keys.map((pubkey) => ({ id: pubkey, name: named(pubkey), picture: person(pubkey).picture, bot: bot(pubkey), caption: rolesOf(pubkey).join(' · ') || undefined })),
     // Their own id, so the picker (which leaves out rows by id) still offers them: anyone may add back somebody who left (Miky, 2026-10-07).
