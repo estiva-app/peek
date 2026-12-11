@@ -16,7 +16,7 @@ export interface RowNewsItem {
   /** When, unix seconds. */
   at: number
   /** Why it is unread for the viewer: what the message is to them, never which level lit it; or a reaction to their message (ACT-7). */
-  reason: UnreadReason | 'reaction'
+  reason: UnreadReason | 'reaction' | 'told'
   /** Its conversation's root: what a click opens (`?thread=`). */
   root: string
   /** The words, when the dot's read held them; a card that opens asks for the rest. */
@@ -31,6 +31,11 @@ export interface RowNewsItem {
    * message's.
    */
   reaction?: { emoji: string; target: string; contexts: readonly string[] }
+  /**
+   * Your signal someone else deleted (HIGH-9): the signal (where the line opens, with Restore), its word, and the
+   * signal's own marker, where seeing it is written. The line's `id`, `by` and `at` are the delete's; `words` the title.
+   */
+  told?: { signal: string; word?: string; contexts: readonly string[] }
 }
 
 /** The most a card lists; the rest are its "N more". */

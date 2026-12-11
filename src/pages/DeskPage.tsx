@@ -405,10 +405,11 @@ export function DeskPage() {
   */
   const openFileLine = (address: string, title: string, section: SectionKey) => (item: RowNewsItem | undefined) => {
     if (!item) return openFile(address, title, section)
-    const at = item.file ?? address
+    // Your deleted signal opens itself, as it was, with Restore (HIGH-9).
+    const at = item.told?.signal ?? item.file ?? address
     setSelected(null)
     setOpenedFrom({ section, title: at === address ? title : '' })
-    setSearchParams({ open: at, thread: item.root })
+    setSearchParams(item.told ? { open: at } : { open: at, thread: item.root })
   }
   // A DM's line opens the DM, and a reply its thread once the DM is the one open.
   const pendingDmThread = useRef<{ dmId: string; root: string } | null>(null)

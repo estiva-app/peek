@@ -81,7 +81,7 @@ export function useReactionsSeenOn({ places = NO_PLACES, thread, drawn = true, d
 const shownReactions = (items: readonly RowNewsItem[] | undefined, drawn: number): RowNewsItem[] =>
   newestFirst(items ?? [])
     .slice(0, drawn)
-    .filter((item) => item.reaction)
+    .filter((item) => item.reaction || item.told)
 
 /** Whether this screen cannot rest a pointer on a row: a touch screen, where a tap opens the row. */
 function cannotHover(): boolean {

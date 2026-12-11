@@ -11,6 +11,8 @@ import { listedNews, placeNews, streamNews, topicFollowingOf, type ListedFill, t
 import { newestFirst, type RowNewsItem } from './rowNews'
 import { reactionNews } from './reactionNews'
 import { useReactionsToMe } from './useReactionsToMe'
+import { toldNews } from './toldNews'
+import { useToldMe } from './useToldMe'
 import type { UnreadDotTone } from '@estiva-app/ui'
 import { listingOf, teamFactsOf, useTeams } from './useTeams'
 import { createListingCache } from '@/platform/listingCache'
@@ -180,6 +182,8 @@ export function useConversationBadges(
   const live = useHeldChannelEvents()
   const reactionsSource = useReactionsToMe(withReactions)
   const reacted = withReactions ? reactionsSource : undefined
+  // Your signal someone else deleted lights its page's row as a reaction does (HIGH-9), on the same rows.
+  const told = useToldMe(withReactions)
   // A space lights by its team's default: the teams read, one per tab, shared with the Teams column (TEA-6).
   const hasTopic = (files ?? []).some((file) => Number(file.address?.split(':')[0]) === KIND_BARE_FILE)
   const { teams, failed: teamsFailed } = useTeams({ read: hasTopic })
@@ -402,10 +406,13 @@ export function useConversationBadges(
       }
       // Any other file (the Desk's): a reaction to your message there, when you are a member of it (ACT-7).
       const terms = reacted ? membership.termsOf(context) : undefined
-      const reactions =
-        reacted && terms?.member
+      const reactions = [
+        ...(reacted && terms?.member
           ? reactionNews(reacted, file?.address, frontier.merged, { following: null, muted: terms.muted, ...(terms.since !== undefined ? { since: terms.since } : {}) })
-          : []
+          : []),
+        // A page your deleted signal was marked on, wherever it has a row for you (HIGH-9).
+        ...(reacted ? toldNews(told, file?.address, frontier.merged) : []),
+      ]
       // A reply from before the thread rule's cut-over never lit a row, and
       // stays dark (CON-34's Done-when: lit rows the same before and after).
       const judged = messages.filter((m) => m.root === m.id || m.at >= THREAD_RULE_FROM)
@@ -437,7 +444,10 @@ export function useConversationBadges(
         // A reaction to your message on a file the topic lists, or one a level under, at either level (ACT-7): the
         // same files the listed rule walks, each its own conversation.
         const reactions = reacted
-          ? held.flatMap(({ file: listedFile }) => reactionNews(reacted, listedFile, frontier.merged, { following: judge.following, muted: judge.muted }, listedFile))
+          ? held.flatMap(({ file: listedFile }) => [
+              ...reactionNews(reacted, listedFile, frontier.merged, { following: judge.following, muted: judge.muted }, listedFile),
+              ...toldNews(told, listedFile, frontier.merged, listedFile),
+            ])
           : []
         if (lines.length === 0 && reactions.length === 0) continue
         unread[file.ref] = true
@@ -454,7 +464,7 @@ export function useConversationBadges(
     return { counts, unread, news, fills, judges, tones }
     // `files` only supplies each ref's address; `key` is its identity, as above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, frontier, membership.state, membership.termsOf, membership.isMentioned, membership.changesOf, membership.floor, teams, teamsKnown, key, listed, reacted])
+  }, [current, frontier, membership.state, membership.termsOf, membership.isMentioned, membership.changesOf, membership.floor, teams, teamsKnown, key, listed, reacted, told])
 }
 
 /**
