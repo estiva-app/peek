@@ -696,6 +696,8 @@ export interface DeskRow {
    */
   href: string
   onClick: () => void
+  /** Concept only (HIGH-9/HIGH-12 prototype): the lit row's hover card, drawn by the story. */
+  conceptPreview?: ReactNode
   /**
    * What lit the row, for the card resting on a lit row opens (ACT-9): the sidebar's card, with its lines opening
    * here. No dot, or nothing listed, no card. A topic's `fileRef` reads the rest of its listed files' news.
@@ -791,9 +793,9 @@ export function DeskRowItem({ row }: { row: DeskRow }) {
       }
       active={row.isSelected}
       preview={
-        lines && row.card ? (
+        row.conceptPreview ?? (lines && row.card ? (
           <RowNewsCard items={lines} fileRef={row.card.fileRef} placeHref={row.href} place={row.card.place} openHere={row.card.open} />
-        ) : undefined
+        ) : undefined)
       }
       unread={row.isUnread}
       urgent={row.isUrgent}
@@ -839,12 +841,9 @@ export function DeskPageView({
   urgent,
   openWork,
   starred,
-  activity,
   rightPanel,
   threadPanel,
 }: {
-  /** Concept only (HIGH-9/HIGH-12 prototype): what was done to you, a section after Urgent. */
-  activity?: ReactNode
   /** The first read, still in flight. Not the same as an empty Desk. */
   loading: boolean
   /** Empty hides the section entirely. */
@@ -893,13 +892,6 @@ export function DeskPageView({
                     <SectionHeader title="Urgent" hover="none" />
                     <DeskRows rows={urgent} />
                   </div>
-                  <Divider className="my-2" />
-                </>
-              )}
-
-              {activity && (
-                <>
-                  {activity}
                   <Divider className="my-2" />
                 </>
               )}

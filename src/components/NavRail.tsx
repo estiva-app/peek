@@ -8,8 +8,7 @@ import {
 import { KindIcon, Rail, RailItem, isPlainClick } from '@estiva-app/ui'
 import { FreshnessIndicator } from './FreshnessIndicator'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useContext, type MouseEvent } from 'react'
-import { ConceptRailEntry } from '@/concept/personal-activity/conceptRail'
+import type { MouseEvent } from 'react'
 import type { ListColumnName } from '@/lib/openedFrom'
 import { useLastSelection } from '@/lib/lastSelection'
 import { fileRouteFromPath } from '@/lib/objectUrl'
@@ -24,7 +23,6 @@ export function NavRail() {
   const { dmId, topicsPath, foldersPath, fileColumn, desk } = useLastSelection()
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const concept = useContext(ConceptRailEntry)
   /*
     Initiatives and Teams each go back to the page they last showed, in their own
     column: a file can be shown under either, so the address alone could open it
@@ -87,20 +85,8 @@ export function NavRail() {
     <Rail>
       {navItems.map(({ to, icon, label, active, onClick }) => (
         // The click goes through Peek's router by itself (`AppProvider`, PeekSetup), or by `onClick` with the column.
-        <RailItem key={label} href={to} icon={icon} label={label} active={concept?.active ? false : active} {...(onClick ? { onClick } : {})} />
+        <RailItem key={label} href={to} icon={icon} label={label} active={active} {...(onClick ? { onClick } : {})} />
       ))}
-      {concept && (
-        <RailItem
-          href="#"
-          icon={concept.icon}
-          label={concept.label}
-          active={concept.active}
-          onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-            event.preventDefault()
-            concept.onClick()
-          }}
-        />
-      )}
       {/* Once, in the persistent chrome — see FreshnessIndicator's header for
           why this is not a badge per panel and not part of AuthGate. */}
       <FreshnessIndicator />
