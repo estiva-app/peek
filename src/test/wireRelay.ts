@@ -162,6 +162,10 @@ export function installWireRelay(): WireRelay {
       if (path === '/query') {
         const filters = JSON.parse(body) as Filter[]
         asked.push(...filters)
+        // As production refuses it: one read mixes filters asking different `fields` (HIGH-8's told read did, and every
+        // cold Desk lost its told lines).
+        if (new Set(filters.map((filter) => filter.fields ?? '')).size > 1) {          return json(400, { error: 'fields: every filter must ask for the same "fields", "newest" or "times"' })
+        }
         // The times read (SPEC §6.13) answers an object of rows, deleted files included.
         if (filters.length && filters.every((filter) => filter.fields === 'times')) {
           return json(200, { times: relayTimes(held, filters, (e, f) => matches(f, e)) })

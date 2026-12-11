@@ -103,6 +103,9 @@ async function readSignals(at: NonNullable<ReturnType<typeof viewer>>, mine: Hel
   const adds = addsOf(mine.told.values())
   if (signals.length === 0 && adds.ds.length === 0) return
   const filters: Record<string, unknown>[] = []
+  // The lists' own records go in a read of their own: the relay refuses a read whose filters ask different `fields`
+  // (SPEC §6.13), and Peek's copy answered them only on a second read, so a cold Desk lost every add (HIGH-8).
+  const listReads: Record<string, unknown>[] = []
   if (signals.length > 0) {
     const authors = [...new Set(signals.map((signal) => signal.split(':')[1]))]
     const ds = [...new Set(signals.map((signal) => signal.split(':')[2]))]
@@ -121,9 +124,11 @@ async function readSignals(at: NonNullable<ReturnType<typeof viewer>>, mine: Hel
       group.ds.push(d)
       byKindAuthor.set(`${kind}:${pubkey}`, group)
     }
-    for (const { kind, pubkey, ds } of byKindAuthor.values()) filters.push({ kinds: [kind], authors: [pubkey], '#d': ds, limit: ds.length, fields: 'newest' })
+    for (const { kind, pubkey, ds } of byKindAuthor.values()) listReads.push({ kinds: [kind], authors: [pubkey], '#d': ds, limit: ds.length, fields: 'newest' })
   }
-  const events = await viewerQuery(at.relayUrl, at.token)(filters)
+  const query = viewerQuery(at.relayUrl, at.token)
+  const [named, lists] = await Promise.all([query(filters), listReads.length ? query(listReads) : Promise.resolve([])])
+  const events = [...named, ...lists]
   if (held !== mine) return
   // Each read asks for everything the told events name, so it replaces the last: a project or issue deleted since (the
   // list read leaves it out) or no longer readable stops naming anything (§6.14).
