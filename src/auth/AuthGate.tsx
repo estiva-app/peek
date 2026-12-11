@@ -65,7 +65,7 @@ export function KeyGate({ children }: { children: ReactNode }) {
   return (
     <AuthShell
       state={{ phase: 'authenticating', reason: 'no_session' }}
-      onContinue={() => window.open(lockedUrl, '_blank', 'noopener')}
+      onContinue={() => window.open(lockedUrl, '_blank')}
       {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
     />
   )
