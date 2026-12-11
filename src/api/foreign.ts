@@ -598,9 +598,9 @@ export function useForeignObjects() {
   const viewer = useRelayViewer()
 
   const resolveObject = useCallback(
-    async (naddr: string, options?: ArchiveReadOptions): Promise<ForeignObject | null> => {
+    async (naddr: string, options?: ArchiveReadOptions, outages?: 'null' | 'throw'): Promise<ForeignObject | null> => {
       const v = viewer()
-      return v ? resolveObjectAsViewer(naddr, v.relayUrl, v.token, options) : null
+      return v ? resolveObjectAsViewer(naddr, v.relayUrl, v.token, options, 'click', outages) : null
     },
     [viewer],
   )

@@ -19,7 +19,7 @@ export function kindNoun(kind: number, words: RouteWords = currentRouteWords()):
  * itself when a manifest declares it, and a file otherwise, as {@link kindNoun} names a kind nobody gave a word.
  */
 export function wordNoun(word: string, words: RouteWords = currentRouteWords()): string {
-  return words.byWord[word] ? word : 'file'
+  return Object.hasOwn(words.byWord, word) ? word : 'file'
 }
 
 /**

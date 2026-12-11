@@ -482,6 +482,12 @@ export async function resolveObjectAsViewer(
    * answering `null`: held, a `null` would draw the click as "not found".
    */
   lane: ReadLane = 'click',
+  /**
+   * `throw` for a file's own page (PRI-15): a read the relay never answered (`unreachable`, `silent`) throws, so the
+   * page says it could not be read and reports it, and only a refusal or nothing found answers `null`, which the page
+   * draws as a file you cannot open. A widget keeps `null` for both.
+   */
+  outages: 'null' | 'throw' = 'null',
 ): Promise<ForeignObject | null> {
   const query = viewerQuery(relayUrl, token, lane)
   try {
@@ -535,6 +541,8 @@ export async function resolveObjectAsViewer(
   } catch (error) {
     // A busy server or the limit is not "nothing there": it goes on, so a file opened then says to wait, not that it
     // could not be read, and draws by itself once a read answers (Miky, 8 Dec; Ship issue 37b768b1).
+    const unanswered = error instanceof RelayReadError && (error.kind === 'unreachable' || error.kind === 'silent')
+    if (outages === 'throw' && unanswered) throw error
     if (error instanceof RelayReadError && lane !== 'ahead' && error.kind !== 'busy' && error.kind !== 'rate_limited') return null
     throw error
   }
