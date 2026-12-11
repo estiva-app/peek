@@ -445,7 +445,7 @@ export function chatNews(team: Team, stream: readonly StreamMessage[], merged: R
   const messages = chat.map(asPlaceMessage)
   const unread = unreadOnPlace(messages, merged, { stream: team.id, me: viewer, mine, following: team.chat })
   const byId = new Map(chat.map((m) => [m.id, m]))
-  return newestFirst(explainUnread(messages, unread, viewer, (m) => ({ root: byId.get(m.id)?.root ?? m.id, words: m.content })))
+  return newestFirst(explainUnread(messages, unread, viewer, (m) => ({ root: byId.get(m.id)?.root ?? m.id, words: m.content }), { mine }))
 }
 
 /**
