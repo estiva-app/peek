@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repo": "peek",
-  "generatedAt": "2026-11-23T17:24:08.730Z",
+  "generatedAt": "2026-12-11T08:31:45.195Z",
   "rules": {
     "estiva/no-raw-element": {
       "errors": 0,
@@ -35,7 +35,7 @@
     },
     "estiva/no-copied-look": {
       "errors": 0,
-      "warnings": 0,
+      "warnings": 1,
       "escapes": 1
     },
     "estiva/no-field-outside-a-form": {
