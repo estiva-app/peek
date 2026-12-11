@@ -415,5 +415,16 @@ describe('your signal deleted by someone else lights its page’s row (HIGH-9)',
       const { result } = renderHook(() => usePageRow(), { wrapper })
       await waitFor(() => expect(result.current.lines.map((line) => [line.by, line.words])).toEqual([[KATERINA, 'Ship the Desk']]))
     })
+
+    it('names each project, when your signal is on two projects one person made', async () => {
+      const lists = ['c0de0000-0000-4000-8000-000000000001', 'c0de0000-0000-4000-8000-000000000002'].map((d, i) => {
+        const project = signed({ kind: 30850, created_at: NOW - 7200, tags: [['d', d], ['title', ['Launch', 'Pricing'][i]!], ['h', TEAM]] }, KATERINA)
+        const [entry] = planListInTopic(KATERINA, (NOW - 300 + i) * 1000, { topic: { address: `30850:${KATERINA}:${d}`, folder: TEAM }, file: SIGNAL, prev: project.id })
+        return [project, signed({ ...entry!, tags: [...entry!.tags, ['p', ME], ['t', 'told']] }, KATERINA)]
+      })
+      relay.seed(marked, ...lists.flat())
+      const { result } = renderHook(() => usePageRow(), { wrapper })
+      await waitFor(() => expect(result.current.lines.map((line) => line.told?.into?.title).sort()).toEqual(['Launch', 'Pricing']))
+    })
   })
 })
