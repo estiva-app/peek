@@ -17,7 +17,7 @@ import { useSyncExternalStore } from 'react'
 import { deviceFirst, deviceSigner, frameTransport, type DeviceFirst, type DeviceSigner } from '@estiva-app/identity'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { waitingOn } from '@estiva-app/platform'
-import { ESTIVA_ID_ORIGIN } from '@/auth/estivaId'
+import { ESTIVA_ID_ORIGIN, storedToken } from '@/auth/estivaId'
 
 /** Registered apps' addresses: the only pages the signer answers (SPEC §4.3). Everything else signs through Estiva ID. */
 const SIGNER_ANSWERS_HOSTS = ['peek.estiva.app']
@@ -95,6 +95,8 @@ const keys = (): DeviceFirst =>
   (keysMade ??= deviceFirst({
     base: ESTIVA_ID_ORIGIN,
     signer: signerHere,
+    // Whose sign-in this page holds: the signer's person is compared with it before anything is signed or decrypted.
+    pubkey: () => storedToken()?.pubkey,
     signViaEstivaId: (unsigned, token, expectedPubkey) => legacySign(unsigned, token, expectedPubkey),
     // A wait on Estiva ID in the page-open timing: only the requests that go there, never the device's.
     waiting: () => waitingOn('id'),

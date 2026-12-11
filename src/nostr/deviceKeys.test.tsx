@@ -22,7 +22,12 @@ const signer = vi.hoisted(() => ({
 vi.mock('@estiva-app/identity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@estiva-app/identity')>()),
   frameTransport: () => ({
-    send: (request: Request) => signer.sent.push(request),
+    send: (request: Request) => {
+      signer.sent.push(request)
+      // Who is signed in is answered whether or not the key is open.
+      if (request.method === 'get_public_key')
+        queueMicrotask(() => signer.deliver({ id: request.id, result: 'a1'.repeat(32) }))
+    },
     listen: (onReply: (reply: Reply) => void) => {
       signer.deliver = onReply
       return () => {}
@@ -30,7 +35,10 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
     close: () => {},
   }),
 }))
-vi.mock('@/auth/estivaId', () => ({ ESTIVA_ID_ORIGIN: 'https://id.estiva.app' }))
+vi.mock('@/auth/estivaId', () => ({
+  ESTIVA_ID_ORIGIN: 'https://id.estiva.app',
+  storedToken: () => ({ accessToken: 'token', pubkey: 'a1'.repeat(32) }),
+}))
 
 import { KeyGate } from '@/auth/AuthGate'
 import { decryptOnDevice, signOnDevice } from './deviceKeys'
@@ -62,9 +70,7 @@ describe('Peek on a browser whose key is not open yet', () => {
     expect(screen.getByText('Desk')).toBeTruthy()
 
     const decrypting = decryptOnDevice('ciphertext', 'token')
-    // Who is signed in is answered whether or not the key is open; the decrypt itself meets the lock.
-    await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('get_public_key'))
-    await act(async () => signer.deliver({ id: (signer.sent.at(-1) as Request).id, result: ME }))
+    // The decrypt itself meets the lock.
     await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('nip44_decrypt'))
     const asked = signer.sent.at(-1) as Request
     await act(async () => {
@@ -96,8 +102,6 @@ describe('Peek on Safari, whose frame keeps its own copy of the key', () => {
       </KeyGate>,
     )
     void decryptOnDevice('ciphertext', 'token').catch(() => {})
-    await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('get_public_key'))
-    await act(async () => signer.deliver({ id: (signer.sent.at(-1) as Request).id, result: ME }))
     await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('nip44_decrypt'))
     await act(async () => {
       signer.deliver({
@@ -120,9 +124,6 @@ describe('Peek signing on the device', () => {
     const fetched = vi.fn()
     vi.stubGlobal('fetch', fetched)
     const signing = signOnDevice(unsigned, 'token', ME)
-    // The signer is asked who is signed in, then to sign.
-    await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('get_public_key'))
-    await act(async () => signer.deliver({ id: (signer.sent.at(-1) as Request).id, result: ME }))
     await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('sign_event'))
     const request = signer.sent.at(-1) as Request
     expect(JSON.parse(request.params[0] ?? '{}')).toEqual({ kind: 1, created_at: 1765400000, tags: [], content: 'hi' })
