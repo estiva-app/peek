@@ -4,6 +4,7 @@ import { useEstivaIdSession } from './useEstivaIdSession'
 import { AuthShell } from './shell/AuthShell'
 import { markEntered, useAuthShell } from './shell/useAuthShell'
 import { revealLivePage } from '@/lib/pagePicture'
+import { keyOpensInFrame, tapFrameUrl, useLockedKeyUrl } from '@/nostr/deviceKeys'
 
 /**
  * Router-level auth gate.
@@ -47,7 +48,54 @@ function SessionGate({ children }: { children: ReactNode }) {
   // saved Desk) stays, rather than the shell flashing over it (AUT-3).
   if (renewing) return null
   if (!isAuthenticated) return <AuthShellHost />
-  return <>{children}</>
+  return <KeyGate>{children}</KeyGate>
+}
+
+const CARD_KEY = 'estiva.peek.cardAt'
+
+/** The Continue card, told where to send the person once the key is open. */
+const cardUrl = (locked: string) =>
+  `${locked}${locked.includes('?') ? '&' : '?'}return=${encodeURIComponent(window.location.href)}`
+
+/**
+ * Signed in, but no key is open on this browser, so a request waits on the
+ * device's signer (PEEKS-6). Chrome and Edge send the tab to Estiva ID's one
+ * Continue card, which sends the person back after the tap (Miky, 11 Dec).
+ * Safari keeps each app its own copy: there the tap is today's sign-in screen
+ * with the passkey button inside the app's frame, see `deviceKeys.ts`.
+ */
+
+export function KeyGate({ children }: { children: ReactNode }) {
+  const lockedUrl = useLockedKeyUrl()
+  useEffect(() => (lockedUrl ? revealLivePage() : undefined), [lockedUrl])
+  const toCard = lockedUrl ? cardUrl(lockedUrl) : undefined
+  // Chrome and Edge: one Continue card in this tab, which sends the person back here after the tap.
+  useEffect(() => {
+    if (!toCard || keyOpensInFrame()) return
+    // Back from the card within the minute and still locked: show the sign-in screen, not another trip.
+    // Where the browser keeps no site data the stamp cannot be kept either: the person taps instead.
+    try {
+      const last = Number(sessionStorage.getItem(CARD_KEY) ?? 0)
+      if (Date.now() - last < 60_000) return
+      sessionStorage.setItem(CARD_KEY, String(Date.now()))
+    } catch {
+      return
+    }
+    window.location.assign(toCard)
+  }, [toCard])
+  // The app stays mounted under the sign-in screen, so a draft or scroll position survives a lock that opens again.
+  return (
+    <>
+      <div style={{ display: lockedUrl ? 'none' : 'contents' }}>{children}</div>
+      {lockedUrl && (
+        <AuthShell
+          state={{ phase: 'authenticating', reason: 'no_session' }}
+          onContinue={() => window.location.assign(cardUrl(lockedUrl))}
+          {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
+        />
+      )}
+    </>
+  )
 }
 
 /** Mounted only when there is no usable identity — see `useAuthShell`. */

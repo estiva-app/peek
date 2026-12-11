@@ -31,10 +31,10 @@
  * clicking again. NIP-RS pays for slots because a lost read marker is invisible;
  * a lost star is not.
  */
-import { waitingOn } from '@estiva-app/platform'
-import { ESTIVA_ID_ORIGIN } from '@/auth/estivaId'
+import { Nip44Refused } from '@estiva-app/identity'
 import { heardFailure } from '@/lib/heardFailures'
 import { keepPlaintext, plaintextFromCopy } from './deviceCopy'
+import { decryptOnDevice, encryptOnDevice } from './deviceKeys'
 
 /**
  * Peek's Estiva ID `client_id`, which SPEC §12.2 makes the `d`-tag prefix so two
@@ -76,44 +76,18 @@ export function assertNotReadState(d: string): void {
   }
 }
 
-async function nip44(op: 'encrypt' | 'decrypt', body: object, token: string): Promise<unknown> {
+/**
+ * Encrypts or decrypts on the person's device, and through Estiva ID's
+ * `/nip44/*` where the device cannot (PEEKS-6, `deviceKeys.ts`).
+ */
+async function nip44(run: () => Promise<string>): Promise<string> {
   try {
-    return await asked(op, body, token)
+    return await run()
   } catch (error) {
     // Why, for the report of the failure a screen draws next (34396209): Estiva ID's own limit, or a sign-in that
     // ended. Its 400 is a blob that will never decrypt, which is no failure, and is not said.
-    if (!(error instanceof Nip44Error) || error.status !== 400) heardFailure(error, 'id')
+    if (!(error instanceof Nip44Refused) || error.status !== 400) heardFailure(error, 'id')
     throw error
-  }
-}
-
-async function asked(op: 'encrypt' | 'decrypt', body: object, token: string): Promise<unknown> {
-  // A wait on Estiva ID in the page-open timing, from before the request until its answer is read, refused or lost.
-  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
-  const waited = waitingOn('id')
-  try {
-    const response = await fetch(`${ESTIVA_ID_ORIGIN}/nip44/${op}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
-    })
-    if (!response.ok) {
-      // 429 is a real case: the endpoint allows 120 operations per minute per app
-      // per person, and a person toggling stars quickly can reach it.
-      throw new Nip44Error(`POST /nip44/${op} failed: ${response.status} ${await response.text()}`, response.status)
-    }
-    return await response.json()
-  } finally {
-    waited()
-  }
-}
-
-/** `/nip44/*` answered, and not with 200. */
-class Nip44Error extends Error {
-  readonly status: number
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
   }
 }
 
@@ -123,7 +97,7 @@ class Nip44Error extends Error {
  * else is a ciphertext that will never decrypt — a rotated key.
  */
 function refusedForNow(error: unknown): boolean {
-  if (!(error instanceof Nip44Error)) return true
+  if (!(error instanceof Nip44Refused)) return true
   // 422 is a policy refusal for the whole app, not for this ciphertext.
   return [401, 403, 408, 422, 429].includes(error.status) || error.status >= 500
 }
@@ -142,7 +116,7 @@ export async function encryptBlob(plaintext: string, token: string): Promise<str
       `app-data blob is ${bytes} bytes, over the ${MAX_PLAINTEXT_BYTES}-byte plaintext limit /nip44/encrypt enforces. A blob is not a table (SPEC §12.3).`,
     )
   }
-  const { ciphertext } = (await nip44('encrypt', { plaintext }, token)) as { ciphertext: string }
+  const ciphertext = await nip44(() => encryptOnDevice(plaintext, token))
   // What this tab publishes it never needs to ask to decrypt (PEE-2).
   keepPlaintext(ciphertext, plaintext)
   return ciphertext
@@ -156,7 +130,7 @@ export async function encryptBlob(plaintext: string, token: string): Promise<str
 async function decryptViaCopy(ciphertext: string, token: string): Promise<string> {
   const kept = plaintextFromCopy(ciphertext)
   if (kept !== undefined) return kept
-  const { plaintext } = (await nip44('decrypt', { ciphertext }, token)) as { plaintext: string }
+  const plaintext = await nip44(() => decryptOnDevice(ciphertext, token))
   keepPlaintext(ciphertext, plaintext)
   return plaintext
 }

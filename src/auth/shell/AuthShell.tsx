@@ -15,14 +15,40 @@ export interface AuthShellProps {
   state: ShellState
   /** Start the passkey flow. Must run from the tap — WebAuthn needs the gesture. */
   onContinue: () => void
+  /**
+   * Safari keeps each app's frame apart, so the passkey tap has to run in the
+   * frame Estiva ID's signer draws (PEEKS-6): this address, shown where the
+   * button would be. `onContinue` is then not used.
+   */
+  tapFrameSrc?: string
 }
 
 /**
  * What shows while nobody is signed in: Peek's badge, one line saying why, and
  * at most one button, which starts the passkey sign-in.
  */
-export function AuthShell({ state, onContinue }: AuthShellProps) {
+export function AuthShell({ state, onContinue, tapFrameSrc }: AuthShellProps) {
   const logo = <PeekLogoBadge size={40} />
+
+  if (tapFrameSrc) {
+    return (
+      <EntryShell
+        logo={logo}
+        message={
+          <>
+            {SHELL_COPY.no_session}
+            {/* @estiva-escape(no-raw-element): the passkey tap must run inside Estiva ID's own page, which draws the button */}
+            <iframe
+              aria-label={CONTINUE_LABEL}
+              src={tapFrameSrc}
+              allow="publickey-credentials-get"
+              className="mx-auto mt-4 block h-10 w-60 border-0"
+            />
+          </>
+        }
+      />
+    )
+  }
 
   // Waiting states show the badge and nothing else. In Signal the badge shimmers
   // and shows at once (`.signal .animate-pulse` overrides the 150 ms reveal), as

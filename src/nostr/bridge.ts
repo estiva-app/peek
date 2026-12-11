@@ -59,6 +59,7 @@ import {
 } from '@estiva-app/protocol'
 import { quickable, waitingOn, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
+import { bindLegacySign, signOnDevice } from './deviceKeys'
 import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
 import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 
@@ -104,7 +105,24 @@ import { recordRelayRequest, refusalOf } from './relayMeter'
  */
 export type { PublishResult }
 
-export async function signViaEstivaId(
+/**
+ * Signs on the person's device when the signer there answers, and asks Estiva
+ * ID's `/sign` as below when it cannot (PEEKS-6, `deviceKeys.ts`). The
+ * positional signature is the one thirteen files call.
+ */
+export function signViaEstivaId(unsigned: UnsignedEvent, token: string, expectedPubkey?: string): Promise<SignedEvent> {
+  return signOnDevice(unsigned, token, expectedPubkey).catch(async (error: unknown) => {
+    if (!(error instanceof SignerTokenExpired)) throw error
+    // The device says the person is signed out (another tab): the same ending as a refused token, once.
+    const after = await tokenAfterExpiry(token, expectedPubkey ?? subjectOf(token))
+    if (after === 'unreachable')
+      throw new TypeError('Failed to fetch: Estiva ID could not be reached', { cause: error })
+    if (after === null) throw error
+    return signOnDevice(unsigned, after, expectedPubkey)
+  })
+}
+
+async function signThroughEstivaId(
   unsigned: UnsignedEvent,
   token: string,
   expectedPubkey?: string,
@@ -128,6 +146,8 @@ export async function signViaEstivaId(
     return await once(after)
   }
 }
+
+bindLegacySign(signThroughEstivaId)
 
 /** Whose a token is: its `sub`, the pubkey Estiva ID issued it for; undefined when it cannot be read. */
 function subjectOf(token: string): string | undefined {
@@ -232,7 +252,9 @@ async function bridgePostOnce(
     } catch (error) {
       if (!abort?.signal.aborted) throw error
       recordReadFailure('silent')
-      throw new RelayReadError(`${NO_ANSWER} the relay took the read and did not answer in ${READ_ANSWER_TIMEOUT_MS / 1000}s`)
+      throw new RelayReadError(
+        `${NO_ANSWER} the relay took the read and did not answer in ${READ_ANSWER_TIMEOUT_MS / 1000}s`,
+      )
     } finally {
       if (timer) clearTimeout(timer)
     }
@@ -261,11 +283,18 @@ async function bridgePostOnce(
  * authoritative and the status code alone would read rejections as successes.
  * Same parsing as the server client, and for the same measured reasons.
  */
-export function publishSigned(relayUrl: string, event: SignedEvent, token: string, pubkey?: string): Promise<PublishResult> {
+export function publishSigned(
+  relayUrl: string,
+  event: SignedEvent,
+  token: string,
+  pubkey?: string,
+): Promise<PublishResult> {
   // A write made while another waits out the limit goes after it, so the relay takes them in the order they were made:
   // a message and its edit, a star and its removal, a member added then removed (53433afe; protocol's `Relay` lane).
   const ahead = lane
-  const run = ahead ? ahead.then(() => publishNow(relayUrl, event, token, pubkey)) : publishNow(relayUrl, event, token, pubkey)
+  const run = ahead
+    ? ahead.then(() => publishNow(relayUrl, event, token, pubkey))
+    : publishNow(relayUrl, event, token, pubkey)
   if (ahead) holdLane(run)
   if (isPersonsChange(event)) holdUntilAnswered(run)
   return run
@@ -286,7 +315,12 @@ function holdLane(run: Promise<unknown>): void {
 }
 
 /** Sent once; a refusal for the per-minute limit is waited out ({@link waitedOut}), and only the last answer is reported. */
-async function publishNow(relayUrl: string, event: SignedEvent, token: string, pubkey?: string): Promise<PublishResult> {
+async function publishNow(
+  relayUrl: string,
+  event: SignedEvent,
+  token: string,
+  pubkey?: string,
+): Promise<PublishResult> {
   const first = await publishOnce(relayUrl, event, token, pubkey)
   const result = isRateLimitedRefusal(first) ? await waitedOut(relayUrl, event, token, pubkey, first) : first
   // Every refused write is reported by its reason code, busy answers included, never the relay's sentence (PROD-5).
@@ -301,7 +335,12 @@ async function publishNow(relayUrl: string, event: SignedEvent, token: string, p
   return result
 }
 
-async function publishOnce(relayUrl: string, event: SignedEvent, token: string, pubkey?: string): Promise<PublishResult> {
+async function publishOnce(
+  relayUrl: string,
+  event: SignedEvent,
+  token: string,
+  pubkey?: string,
+): Promise<PublishResult> {
   // A read asked from now on never joins one asked before this write: it must be able to see it (THE-19).
   // Counted again once the relay answered, so a read made after the write never joins one sent while it was on the way.
   writes += 1
@@ -312,7 +351,9 @@ async function publishOnce(relayUrl: string, event: SignedEvent, token: string, 
     writes += 1
   }
   const { status, text } = posted
-  return isRelayBusyResponse(status, text) ? { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status } : parsePublishResponse(status, text)
+  return isRelayBusyResponse(status, text)
+    ? { ok: false, reason: RELAY_BUSY_MESSAGE, httpStatus: status }
+    : parsePublishResponse(status, text)
 }
 
 /** The wait before a resend when the relay's refusal names none (its shared limiter's 503 carries no number). */
@@ -329,7 +370,13 @@ let waits: Promise<void> = Promise.resolve()
  * The relay refuses for the limit before it takes the event, so the same signed event sent again is the same write;
  * a copy that did land comes back `duplicate:`, which is saved. The last answer is returned as it came.
  */
-function waitedOut(relayUrl: string, event: SignedEvent, token: string, pubkey: string | undefined, refused: PublishResult): Promise<PublishResult> {
+function waitedOut(
+  relayUrl: string,
+  event: SignedEvent,
+  token: string,
+  pubkey: string | undefined,
+  refused: PublishResult,
+): Promise<PublishResult> {
   // Two writes on the way at once are both refused, and each wait has its own jitter: the later one is resent only
   // once every earlier wait has ended, so a star and its removal, or a message and its edit, keep their order.
   const earlier = waits
@@ -380,9 +427,9 @@ export function queryRelay(
   // The same question asked again while its answer is on the way joins it (THE-19): a team opened from the Desk asked
   // one file list five times within a second, from the screens that each draw a part of it.
   const asked = typeof lane === 'function' ? lane() : lane
-  return sharedWhileAsked(readsOnTheWay, [relayUrl, pubkey, asked], filters, () => askRelay(relayUrl, filters, token, pubkey, lane)).then(
-    (answer) => ({ ...answer, events: [...answer.events] }),
-  )
+  return sharedWhileAsked(readsOnTheWay, [relayUrl, pubkey, asked], filters, () =>
+    askRelay(relayUrl, filters, token, pubkey, lane),
+  ).then((answer) => ({ ...answer, events: [...answer.events] }))
 }
 
 /** Writes published from this tab, so a read asked after one never joins a read asked before it. */
@@ -437,7 +484,8 @@ function sharedWhileAsked<T>(
   const joined = onTheWay.get(key)
   if (joined && joined.until > now) return joined.answer
   // Answers that stopped standing, and those from before a write, go once there are more than a page asks.
-  if (onTheWay.size > 500) for (const [old, entry] of onTheWay) if (entry.until <= now || !old.startsWith(`[${writes},`)) onTheWay.delete(old)
+  if (onTheWay.size > 500)
+    for (const [old, entry] of onTheWay) if (entry.until <= now || !old.startsWith(`[${writes},`)) onTheWay.delete(old)
   const entry: Shared<T> = { answer: ask(), until: Infinity }
   onTheWay.set(key, entry)
   const forget = () => {
@@ -451,7 +499,8 @@ function sharedWhileAsked<T>(
 }
 
 type Answered = { ok: boolean; events: SignedEvent[]; reason?: string }
-const byIds = (filters: Record<string, unknown>[]) => filters.every((filter) => Object.keys(filter).every((key) => key === 'ids'))
+const byIds = (filters: Record<string, unknown>[]) =>
+  filters.every((filter) => Object.keys(filter).every((key) => key === 'ids'))
 const readsOnTheWay = new Map<string, Shared<Answered>>()
 const timesOnTheWay = new Map<string, Shared<FileTimes[]>>()
 /** The plain reads a read asks the relay, a catch-up's fetches among them: shared apart from whole reads' answers. */
@@ -491,7 +540,13 @@ async function askRelay(
   let kept = false
   // A catch-up's own reads too: two catch-ups at once fetched the same 19 events by id, 37 KB twice (THE-19).
   const ask = (asking: Record<string, unknown>[]) =>
-    sharedWhileAsked(plainOnTheWay, [relayUrl, pubkey, asked], asking, () => askOnce(asking), (answer) => answer.ok && byIds(asking)).then((answer) => ({
+    sharedWhileAsked(
+      plainOnTheWay,
+      [relayUrl, pubkey, asked],
+      asking,
+      () => askOnce(asking),
+      (answer) => answer.ok && byIds(asking),
+    ).then((answer) => ({
       ...answer,
       events: [...answer.events],
     }))
@@ -538,7 +593,14 @@ async function askRelay(
               const once = () => reader.reconcile!(relayUrl, filter, held, pubkey, { lane })
               if (!('fields' in filter)) return once()
               const versions = held.map((event) => `${event.id}@${event.created_at}`).sort()
-              return sharedWhileAsked(listReconcilesOnTheWay, [relayUrl, pubkey, lane, versions], [filter], once, (outcome) => outcome.ok, LIST_RECONCILE_STANDS_MS)
+              return sharedWhileAsked(
+                listReconcilesOnTheWay,
+                [relayUrl, pubkey, lane, versions],
+                [filter],
+                once,
+                (outcome) => outcome.ok,
+                LIST_RECONCILE_STANDS_MS,
+              )
             },
             ask,
             keep: (asking, events) => keepRelayAnswer(relayUrl, asking, pubkey, events),
@@ -546,7 +608,10 @@ async function askRelay(
             quickSince: (filter) => caughtUpAt.lastCaughtUp(relayUrl, pubkey, filter),
             member: pubkey,
             later: (answered) =>
-              void setTimeout(() => void askRelay(relayUrl, answered, token, pubkey, 'ahead').catch(() => {}), COMPARE_AFTER_MS),
+              void setTimeout(
+                () => void askRelay(relayUrl, answered, token, pubkey, 'ahead').catch(() => {}),
+                COMPARE_AFTER_MS,
+              ),
           })
         : null
     if (answer) kept = true
@@ -632,7 +697,12 @@ async function askPlain(
   return parseQueryResponse(status, text)
 }
 
-async function askTimes(relayUrl: string, filters: Record<string, unknown>[], token: string, pubkey?: string): Promise<FileTimes[]> {
+async function askTimes(
+  relayUrl: string,
+  filters: Record<string, unknown>[],
+  token: string,
+  pubkey?: string,
+): Promise<FileTimes[]> {
   const { status, text } = await bridgePost(relayUrl, '/query', filters, token, pubkey)
   if (isRelayBusyResponse(status, text)) throw new RelayReadError(RELAY_BUSY_MESSAGE)
   try {
