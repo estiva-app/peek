@@ -839,9 +839,12 @@ export function DeskPageView({
   urgent,
   openWork,
   starred,
+  activity,
   rightPanel,
   threadPanel,
 }: {
+  /** Concept only (HIGH-9/HIGH-12 prototype): what was done to you, a section after Urgent. */
+  activity?: ReactNode
   /** The first read, still in flight. Not the same as an empty Desk. */
   loading: boolean
   /** Empty hides the section entirely. */
@@ -890,6 +893,13 @@ export function DeskPageView({
                     <SectionHeader title="Urgent" hover="none" />
                     <DeskRows rows={urgent} />
                   </div>
+                  <Divider className="my-2" />
+                </>
+              )}
+
+              {activity && (
+                <>
+                  {activity}
                   <Divider className="my-2" />
                 </>
               )}
