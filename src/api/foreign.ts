@@ -36,6 +36,7 @@ import {
   createFolderAsViewer,
   deleteFileAsViewer,
   restoreFileAsViewer,
+  restoreSignalAsViewer,
   deletedProjectsAsViewer,
   deleteFolderAsViewer,
   folderDeletableAsViewer,
@@ -858,6 +859,16 @@ export function useForeignObjects() {
     [viewer],
   )
 
+  /** Restore a deleted signal, which no app's manifest declares a Delete for (HIGH-9); see `restoreSignalAsViewer`. */
+  const restoreSignal = useCallback(
+    async (args: { address: string; team: string; prev?: string }) => {
+      const v = viewer()
+      if (!v) return { ok: false as const, reason: 'Sign in to restore it.' }
+      return restoreSignalAsViewer(args, v.relayUrl, v.token)
+    },
+    [viewer],
+  )
+
   /** Every deleted project the viewer can see, newest deleted first — Archive's Deleted tab; see `deletedProjectsAsViewer`. */
   const deletedProjects = useCallback(async (): Promise<ForeignObject[]> => {
     const v = viewer()
@@ -1050,6 +1061,7 @@ export function useForeignObjects() {
     renameFile,
     deleteFile,
     restoreFile,
+    restoreSignal,
     deletedProjects,
     archiveFile,
     archiveFolder,

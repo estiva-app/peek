@@ -18,7 +18,7 @@ import { PageDot, type PageLine } from '@/components/PageListDot'
 import { useToast } from '@/lib/toast'
 import { archivedLineOf, kindNoun } from '@/lib/archiveWords'
 import { ClosedBox } from '@/components/ui/ConversationBox'
-import { canMove, fileControlsOf, hasFileControls, restoreActionOf } from '@/lib/fileControls'
+import { canMove, DELETED_FIELD, fileControlsOf, hasFileControls, restoreActionOf } from '@/lib/fileControls'
 import { copyFileLink, filePath } from '@/lib/objectUrl'
 import { elsewhereAppName, openInAppUrl } from '@/lib/appName'
 import { formatDateLabel } from '@/api'
@@ -54,7 +54,7 @@ export function useFilePane(
 ) {
   const { file, title, reload: reloadConversation } = view
   const navigate = useNavigate()
-  const { restoreFile } = useForeignObjects()
+  const { restoreFile, restoreSignal } = useForeignObjects()
 
   /*
     Rename and Delete, from the manifest and not from the kind (FOL-33) — the
@@ -248,6 +248,14 @@ export function useFilePane(
   const deleted = file?.deleted
   // The same action the Deleted list's row restores with: a topic's or a page's Delete is declared with no field.
   const restore = restoreActionOf(file)
+  // A signal has no app's Delete to restore with: its own `deleted` change, as Leaf writes it (HIGH-9).
+  const signal = file?.kind === KIND_NAMED_FILE && file.address && file.folder
+      ? { address: file.address, team: file.folder, ...(file.prevs?.[DELETED_FIELD] ? { prev: file.prevs[DELETED_FIELD] } : {}) }
+      : undefined
+  const restored = (result: { ok: true } | { ok: false; reason: string }) => {
+    if (!result.ok) showToast({ label: result.reason, type: 'error', failure: 'not-restored' })
+    return Promise.all([reloadConversation(), onListingChanged?.()])
+  }
   const notice =
     file && deleted ? (
       <DeletedNotice
@@ -255,13 +263,13 @@ export function useFilePane(
         by={people?.[deleted.by]?.displayName ?? file.people?.[deleted.by]?.displayName ?? '—'}
         when={formatDateLabel(deleted.at * 1000)}
         onRestore={
-          restore && file.naddr && changes
-            ? () =>
-                restoreFile({ naddr: file.naddr!, actionId: restore.id }).then((result) => {
-                  if (!result.ok) showToast({ label: result.reason, type: 'error', failure: 'not-restored' })
-                  return Promise.all([reloadConversation(), onListingChanged?.()])
-                })
-            : undefined
+          !changes
+            ? undefined
+            : restore && file.naddr
+              ? () => restoreFile({ naddr: file.naddr!, actionId: restore.id }).then(restored)
+              : signal
+                ? () => restoreSignal(signal).then(restored)
+                : undefined
         }
       />
     ) : file && archive ? (

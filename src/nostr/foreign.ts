@@ -25,7 +25,7 @@ import { declaredKinds, rememberRouteWords, routeWordsOf, type RouteWords } from
 import { DELETED_FIELD } from '@/lib/fileControls'
 import { listsFile } from '@/lib/listing'
 import { isStartConversation, type CreatableKindRead } from '@/lib/liveAction'
-import { BLOCK_ANCHOR_TAG, KIND, parseProfile, QUOTE_TAG, type SignedEvent } from '@estiva-app/protocol'
+import { BLOCK_ANCHOR_TAG, KIND, highlightChangeEvent, parseProfile, QUOTE_TAG, type SignedEvent } from '@estiva-app/protocol'
 
 /** NIP-29 channel metadata — Peek's Topic. Its `d` is the channel uuid. */
 export const KIND_TOPIC = 39000
@@ -1168,6 +1168,40 @@ export async function setTopicFileAsViewer(
   }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
   if (written.ok) return { ok: true }
   return { ok: false, reason: 'refused' in written ? written.refused : 'The topic changed at the same time. Try again.' }
+}
+
+/**
+ * Restore a deleted signal (HIGH-9): its `deleted` change set back to empty, after the field's current change, as Leaf
+ * writes it (SPEC §6.1, §6.5). No app's manifest claims a signal, so there is no declared action to restore it with;
+ * the foundation's builder is the shape every app writes. A restore names nobody: the line that told its marker is
+ * read back from the signal itself.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-change-that-tells-someone-carries-the-word-told.md
+ */
+export async function restoreSignalAsViewer(
+  args: { address: string; team: string; prev?: string },
+  relayUrl: string,
+  token: StoredToken,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const query = viewerQuery(relayUrl, token)
+  const pointer = pointerOf(args.address)
+  // The delete as the pane read it, as Leaf restores (its `prevs`): a fresh open answers when the pane had none.
+  const prev = args.prev ?? (await currentPrev(query, pointer, DELETED_FIELD))
+  if (!prev) return { ok: false, reason: 'The signal could not be read just now, so nothing was changed. Try again.' }
+  const written = await writeChange({
+    field: DELETED_FIELD,
+    value: '',
+    prev,
+    build: (input) => ({
+      pubkey: token.pubkey,
+      ...highlightChangeEvent({ address: args.address, d: pointer.d, team: args.team, field: DELETED_FIELD, value: input.value, prev: input.prev }, input.createdAtMs),
+    }),
+    sign: (event) => signViaEstivaId(event, token.accessToken, token.pubkey),
+    publish: (event) => publishSigned(relayUrl, event, token.accessToken, token.pubkey),
+    query,
+    current: async (asked) => (await openFile(query, pointer, { text: false }))?.fields[asked]?.event,
+  }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
+  if (written.ok) return { ok: true }
+  return { ok: false, reason: 'refused' in written ? written.refused : 'The signal changed at the same time. Try again.' }
 }
 
 /** `<kind>:<pubkey>:<d>` as the pointer interop opens a file by. */
