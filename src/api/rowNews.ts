@@ -35,7 +35,7 @@ export interface RowNewsItem {
    * Your signal someone else deleted (HIGH-9): the signal (where the line opens, with Restore), its word, and the
    * signal's own marker, where seeing it is written. The line's `id`, `by` and `at` are the delete's; `words` the title.
    */
-  told?: { signal: string; word?: string; contexts: readonly string[] }
+  told?: { signal: string; word?: string; contexts: readonly string[]; team?: string }
 }
 
 /** The most a card lists; the rest are its "N more". */

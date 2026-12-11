@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { highlightChangeEvent, markHighlightEvent } from '@estiva-app/protocol'
 import { signed } from '@/test/wireRelay'
 import { reactionsSeenOf, unreadToneOf } from './reactionNews'
-import { toldDeletes, toldNews } from './toldNews'
+import { forgetPrivateTeams, forgetRouteWords, rememberPrivateTeams, rememberRouteWords } from '@/lib/objectUrl'
+import { toldDeletes, toldNews, toldPath } from './toldNews'
 
 const ME = 'c'.repeat(64)
 const KATERINA = 'b'.repeat(64)
@@ -37,7 +38,7 @@ describe('which deletes tell you (HIGH-9)', () => {
     const renamed = change(KATERINA, mine, 'title', 'One relay per company', 900)
     const del = change(KATERINA, mine, 'deleted', 'true', 600, [ME])
     const out = toldDeletes([del], [mine], [renamed, del], ME, isMine)
-    expect(out).toEqual([{ id: del.id, by: KATERINA, at: del.created_at, signal: addressOf(mine), title: 'One relay per company', word: 'concern', page: PAGE }])
+    expect(out).toEqual([{ id: del.id, by: KATERINA, at: del.created_at, signal: addressOf(mine), title: 'One relay per company', word: 'concern', page: PAGE, team: TEAM }])
   })
 
   it('drops a delete restored since, and an older delete once the signal was deleted again', () => {
@@ -74,6 +75,22 @@ describe('the line on the page’s row (HIGH-9)', () => {
     expect(lines.map((line) => [line.by, line.words, line.told?.word, line.told?.signal])).toEqual([[KATERINA, 'The relay may not hold a thousand teams', 'concern', addressOf(mine)]])
     expect(unreadToneOf(lines)).toBe('reaction')
     expect(toldNews(deletes, OTHER_PAGE, {})).toEqual([])
+  })
+
+  it('its link names the signal by its title, except inside a private team, where it carries no title', () => {
+    const [line] = toldNews(deletes, PAGE_ADDRESS, {})
+    try {
+      // A signal's link word, as an app's manifest would declare it: the title goes in the link only with one.
+      rememberRouteWords({ byWord: { signal: [30852] }, byKind: { 30852: 'signal' } })
+      rememberPrivateTeams([])
+      expect(toldPath(line)).toContain('the-relay-may-not-hold')
+      rememberPrivateTeams([TEAM])
+      expect(toldPath(line)).not.toContain('relay')
+      expect(toldPath(line)).toContain(addressOf(mine).split(':')[2])
+    } finally {
+      forgetPrivateTeams()
+      forgetRouteWords()
+    }
   })
 
   it('seeing it writes your marker on the signal at the delete, after which it is gone; one made later lights again', () => {

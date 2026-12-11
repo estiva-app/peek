@@ -3,7 +3,7 @@ import { ActivityLine, Button, MenuSection, isPlainClick } from '@estiva-app/ui'
 import { IconArrowBackUp, IconAt, IconMessage, IconMoodSmile, IconTrash } from '@tabler/icons-react'
 import type { UnreadReason } from '@estiva-app/conversation'
 import { useMemo, type MouseEvent, type ReactNode } from 'react'
-import { CARD_LINES, formatActive, newestFirst, useListedFill, useListedFillOf, type RowNewsItem } from '@/api'
+import { CARD_LINES, formatActive, newestFirst, toldPath, useListedFill, useListedFillOf, type RowNewsItem } from '@/api'
 import { useNewsLineDetails } from '@/components/newsLineDetails'
 import { filePath } from '@/lib/objectUrl'
 import { previewText } from '@/lib/textParsing'
@@ -98,7 +98,7 @@ export function RowNewsCard({ items: held, fileRef, placeHref, place, onOpen, op
   // Your deleted signal opens as it was, with Restore (HIGH-9).
   const hrefOf = (item: RowNewsItem) =>
     item.told
-      ? (filePath(item.told.signal, item.words) ?? placeHref)
+      ? (toldPath(item) ?? placeHref)
       : item.file && filePath(item.file)
       ? `${filePath(item.file)}${thread(item)}`
       : place === 'topic' || item.root !== (item.reaction?.target ?? item.id)

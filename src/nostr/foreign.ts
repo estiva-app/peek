@@ -1186,7 +1186,7 @@ export async function restoreSignalAsViewer(
   const pointer = pointerOf(args.address)
   // The delete as the pane read it, as Leaf restores (its `prevs`): a fresh open answers when the pane had none.
   const prev = args.prev ?? (await currentPrev(query, pointer, DELETED_FIELD))
-  if (!prev) return { ok: false, reason: 'The signal could not be read just now, so nothing was changed. Try again.' }
+  if (!prev) return { ok: false, reason: 'Couldn’t restore it. Try again.' }
   const written = await writeChange({
     field: DELETED_FIELD,
     value: '',
@@ -1201,7 +1201,7 @@ export async function restoreSignalAsViewer(
     current: async (asked) => (await openFile(query, pointer, { text: false }))?.fields[asked]?.event,
   }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
   if (written.ok) return { ok: true }
-  return { ok: false, reason: 'refused' in written ? written.refused : 'The signal changed at the same time. Try again.' }
+  return { ok: false, reason: 'refused' in written ? written.refused : 'Couldn’t restore it. Try again.' }
 }
 
 /** `<kind>:<pubkey>:<d>` as the pointer interop opens a file by. */

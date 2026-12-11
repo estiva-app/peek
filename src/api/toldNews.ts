@@ -13,6 +13,7 @@
  */
 import { fileIdContext } from '@estiva-app/conversation'
 import { HIGHLIGHT_SOURCE_TYPE, highlightSourceOf } from '@estiva-app/protocol'
+import { filePath } from '@/lib/objectUrl'
 import type { RowNewsItem } from './rowNews'
 import { streamContextsOf } from './reactionNews'
 
@@ -32,6 +33,8 @@ export interface ToldDelete {
   word?: string
   /** The id of the page it was marked on. */
   page: string
+  /** The signal's team (its `h`): a link into a private team carries no title (SPEC §7.7). */
+  team?: string
 }
 
 const tagOf = (event: { tags: string[][] }, name: string) => event.tags.find((tag) => tag[0] === name)?.[1]
@@ -77,9 +80,16 @@ export function toldDeletes(
     const set = (field: string) => root.tags.find((tag) => tag[0] === 'set' && tag[1] === field)?.[2]
     const title = newest('title') ? tagOf(newest('title')!, 'value') : set('title')
     const word = newest('word') ? tagOf(newest('word')!, 'value') : set('word')
-    out.push({ id: event.id, by: event.pubkey, at: event.created_at, signal, title: title ?? '', ...(word ? { word } : {}), page })
+    const team = tagOf(root, 'h')
+    out.push({ id: event.id, by: event.pubkey, at: event.created_at, signal, title: title ?? '', ...(word ? { word } : {}), page, ...(team ? { team } : {}) })
   }
   return out.sort((a, b) => b.at - a.at)
+}
+
+/** Where a told line opens: the signal, with its title in the link only outside a private team (SPEC §7.7). */
+export function toldPath(item: Pick<RowNewsItem, 'told' | 'words'>): string | null {
+  if (!item.told) return null
+  return filePath(item.told.signal, item.words, item.told.team ? { team: item.told.team } : {})
 }
 
 /** Where seeing a delete is written: the signal's own marker, `file:<d>`. */
@@ -107,7 +117,12 @@ export function toldNews(deletes: readonly ToldDelete[], place: string | null | 
       reason: 'told' as const,
       root: delete_.signal,
       words: delete_.title,
-      told: { signal: delete_.signal, ...(delete_.word ? { word: delete_.word } : {}), contexts: signalContextOf(delete_.signal) },
+      told: {
+        signal: delete_.signal,
+        ...(delete_.word ? { word: delete_.word } : {}),
+        contexts: signalContextOf(delete_.signal),
+        ...(delete_.team ? { team: delete_.team } : {}),
+      },
       ...(file ? { file } : {}),
     }))
 }
