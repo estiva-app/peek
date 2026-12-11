@@ -46,12 +46,14 @@ function reactedWords(content: string): string {
   return emoji ? `reacted ${emoji} to your message` : 'reacted to your message'
 }
 
-/** What a deleted-signal line says (HIGH-9): "deleted your Concern", its word as a name; "your signal" with none. */
-/** The signal's word as a name, "Decision", or "signal" when it has none. */
+/** The signal's word as a name, "Decision" or "To-do" (stored `todo`, as Leaf labels it), or "signal" with none. */
 function signalWord(word: string | undefined): string {
   const name = word?.trim()
+  if (name?.toLowerCase() === 'todo') return 'To-do'
   return name ? name.charAt(0).toUpperCase() + name.slice(1) : 'signal'
 }
+
+/** What a deleted-signal line says (HIGH-9): "deleted your Concern", its word as a name; "your signal" with none. */
 
 function deletedWords(word: string | undefined): string {
   return `deleted your ${signalWord(word)}`

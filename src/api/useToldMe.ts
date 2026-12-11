@@ -75,6 +75,8 @@ function publish(): void {
 const signalsOf = (events: Iterable<SignedEvent>) =>
   [...new Set([...events].flatMap((event) => (event.kind === 1851 ? event.tags.filter((tag) => tag[0] === 'a' && tag[1]?.startsWith('30852:')).map((tag) => tag[1]) : [])))]
 
+const LIST_ADDRESS = /^3085[01]:[0-9a-f]{64}:[^:]+$/
+
 /** The files told adds list a signal on (a project, an issue; §6.14), and the signal ids they list. */
 function addsOf(events: Iterable<SignedEvent>): { lists: string[]; ds: string[] } {
   const lists = new Set<string>()
@@ -82,7 +84,8 @@ function addsOf(events: Iterable<SignedEvent>): { lists: string[]; ds: string[] 
   for (const event of events) {
     const listed = event.kind === 1851 ? listedSignals(event) : []
     const list = event.tags.find((tag) => tag[0] === 'a')?.[1]
-    if (listed.length === 0 || !list || list.startsWith('30852:')) continue
+    // Only a file's address is asked for: one malformed `a` must not spoil the one request every told line waits on.
+    if (listed.length === 0 || !list || !LIST_ADDRESS.test(list)) continue
     lists.add(list)
     for (const d of listed) ds.add(d)
   }
@@ -122,8 +125,15 @@ async function readSignals(at: NonNullable<ReturnType<typeof viewer>>, mine: Hel
   }
   const events = await viewerQuery(at.relayUrl, at.token)(filters)
   if (held !== mine) return
+  // Each read asks for everything the told events name, so it replaces the last: a project or issue deleted since (the
+  // list read leaves it out) or no longer readable stops naming anything (§6.14).
+  mine.roots.clear()
+  mine.changes.clear()
   for (const event of events) (event.kind === 1851 ? mine.changes : mine.roots).set(event.id, event)
 }
+
+/** An add heard live is read again a little later: Ship titles an issue made from a To-do just after it lists it. */
+const ADD_REREAD_MS = 5_000
 
 function read(): Promise<void> {
   const at = viewer()
@@ -178,6 +188,12 @@ async function watchLive(): Promise<void> {
     mine.told.set(event.id, event)
     const now = viewer()
     if (now) void readSignals(now, mine).then(publish, () => publish())
+    if (addsOf([event]).ds.length > 0) {
+      setTimeout(() => {
+        const later = viewer()
+        if (later && held === mine) void readSignals(later, mine).then(publish, () => publish())
+      }, ADD_REREAD_MS)
+    }
   })
   live = { pubkey, close: () => sub.close() }
 }

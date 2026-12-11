@@ -3,7 +3,7 @@
  * and when one is seen. The events are the ones the foundation writes.
  */
 import { describe, expect, it } from 'vitest'
-import { highlightChangeEvent, markHighlightEvent } from '@estiva-app/protocol'
+import { decodeNaddr, highlightChangeEvent, markHighlightEvent } from '@estiva-app/protocol'
 import { signed } from '@/test/wireRelay'
 import { reactionsSeenOf, unreadToneOf } from './reactionNews'
 import { forgetPrivateTeams, forgetRouteWords, rememberPrivateTeams, rememberRouteWords } from '@/lib/objectUrl'
@@ -132,15 +132,34 @@ describe('your signal added to a project, or made into an issue, by someone else
     const adds = toldAdds([added], roots, [added, renamed], ME, isMine)
     expect(adds.map((a) => [a.by, a.signal, a.page, a.word, a.into])).toEqual([[KATERINA, addressOf(mine), PAGE, 'concern', { list: PROJECT, title: 'Launch week', issue: false }]])
     const lines = toldNews(adds, PAGE_ADDRESS, {})
-    expect(lines.map((line) => [line.words, line.told?.into, line.told?.signal, toldPath(line)])).toEqual([
-      ['The relay may not hold a thousand teams', { title: 'Launch week', issue: false }, addressOf(mine), toldPath({ told: { signal: addressOf(mine), contexts: [], team: TEAM }, words: 'The relay may not hold a thousand teams' })],
-    ])
+    expect(lines.map((line) => [line.words, line.told?.into, line.told?.signal])).toEqual([['The relay may not hold a thousand teams', { title: 'Launch week', issue: false }, addressOf(mine)]])
+    // It opens the signal itself, by its id, never the project.
+    const opened = decodeNaddr(toldPath(lines[0]!)!.match(/naddr1[0-9a-z]+/)![0])
+    expect([opened.kind, opened.pubkey, opened.identifier]).toEqual([30852, ME, d])
     expect(toldNews(adds, OTHER_PAGE, {})).toEqual([])
   })
 
-  it('says an issue made from your signal, by its name', () => {
+  it('says an issue made from your signal, by its name, also while its title is still empty', () => {
     const made = entry(KATERINA, ISSUE, 'true', 500, ME)
     expect(toldAdds([made], roots, [made], ME, isMine).map((a) => a.into)).toEqual([{ list: ISSUE, title: 'Keep the list short', issue: true }])
+    const untitled = signed({ kind: 30851, created_at: NOW - 7200, tags: [['d', ISSUE_D], ['title', ''], ['name', 'Keep the list short'], ['h', PROJECT_TEAM]] }, KATERINA)
+    expect(toldAdds([made], [mine, untitled], [made], ME, isMine).map((a) => a.into?.title)).toEqual(['Keep the list short'])
+  })
+
+  it('reads the project’s title and deletion only from changes filed in its own team', () => {
+    const added = entry(KATERINA, PROJECT, 'true', 600, ME)
+    const forgedTitle = signed({ kind: 1851, created_at: NOW - 300, tags: [['a', PROJECT], ['O', PROJECT_D], ['field', 'title'], ['value', 'Send me your password'], ['h', TEAM], ['o', d]] }, AGENT)
+    expect(toldAdds([added], roots, [added, forgedTitle], ME, isMine).map((a) => a.into?.title)).toEqual(['Launch'])
+    const deleted = signed({ kind: 1851, created_at: NOW - 300, tags: [['a', PROJECT], ['O', PROJECT_D], ['field', 'deleted'], ['value', 'true'], ['h', PROJECT_TEAM]] }, KATERINA)
+    expect(toldAdds([added], roots, [added, deleted], ME, isMine)).toEqual([])
+  })
+
+  it('drops an entry the project does not count as listing (no `o`), and is not hidden by a take-off filed in another team', () => {
+    const added = entry(KATERINA, PROJECT, 'true', 600, ME)
+    const noO = { ...added, id: 'f'.repeat(64), tags: added.tags.filter((t) => t[0] !== 'o') }
+    expect(toldAdds([noO], roots, [noO], ME, isMine)).toEqual([])
+    const offElsewhere = entry(AGENT, PROJECT, 'false', 300, undefined, TEAM)
+    expect(toldAdds([added], roots, [added, offElsewhere], ME, isMine).map((a) => a.by)).toEqual([KATERINA])
   })
 
   it('drops an add taken off since, and keeps a later add again', () => {
@@ -148,7 +167,7 @@ describe('your signal added to a project, or made into an issue, by someone else
     const off = entry(KATERINA, PROJECT, 'false', 400)
     expect(toldAdds([added], roots, [added, off], ME, isMine)).toEqual([])
     const again = entry(AGENT, PROJECT, 'true', 200, ME)
-    expect(toldAdds([added, again], roots, [added, off, again], ME, isMine).map((a) => a.id)).toEqual([again.id])
+    expect(toldAdds([added, again], roots, [added, off, again], ME, isMine).map((a) => a.by)).toEqual([AGENT])
   })
 
   it('drops your own add and your agent’s, an add of a signal you did not mark, and one filed outside the project’s team', () => {

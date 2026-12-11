@@ -13,7 +13,8 @@
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-change-that-tells-someone-carries-the-word-told.md
  */
 import { fileIdContext } from '@estiva-app/conversation'
-import { HIGHLIGHT_SOURCE_TYPE, highlightSourceOf } from '@estiva-app/protocol'
+import { listEntries } from '@estiva-app/interop'
+import { HIGHLIGHT_SOURCE_TYPE, highlightSourceOf, type SignedEvent } from '@estiva-app/protocol'
 import { filePath } from '@/lib/objectUrl'
 import type { RowNewsItem } from './rowNews'
 import { streamContextsOf } from './reactionNews'
@@ -105,10 +106,6 @@ export function listedSignals(event: { tags: string[][] }): string[] {
   return [...new Set(out.filter(Boolean))]
 }
 
-/** Whether an entry names `lists:<d>`, by `field` or by `set`, whatever its value. */
-const namesListing = (event: { tags: string[][] }, d: string) =>
-  tagOf(event, 'field') === `lists:${d}` || event.tags.some((tag) => tag[0] === 'set' && tag[1] === `lists:${d}`)
-
 /**
  * The adds that tell `me` and still stand (HIGH-8, SPEC §6.14 "An entry that lists someone else's signal tells
  * them"): an entry listing a signal `me` marked, or `me`'s agent did, on a project or issue, signed by someone else
@@ -133,36 +130,42 @@ export function toldAdds(
     if (!list.some((held) => held.id === change.id)) list.push(change)
     onFile.set(address, list)
   }
-  const newestOn = (address: string, test: (change: Event) => boolean) => (onFile.get(address) ?? []).filter(test).sort(newestFirst)[0]
+  const teamOf = (root: Event) => tagOf(root, 'h') ?? tagOf(root, 'buzz-channel')
+  // A file's own value: its newest change filed in its team (§6.2), else its first record's. A change filed anywhere
+  // else, by anyone, never renames or deletes it.
   const valueOf = (root: Event, address: string, field: string) => {
-    const change = newestOn(address, (c) => tagOf(c, 'field') === field)
+    const team = teamOf(root)
+    const change = (onFile.get(address) ?? []).filter((c) => tagOf(c, 'field') === field && tagOf(c, 'h') === team).sort(newestFirst)[0]
     return change ? tagOf(change, 'value') : root.tags.find((tag) => tag[0] === 'set' && tag[1] === field)?.[2]
   }
+  const tellsMe = new Set(told.filter((e) => !isMine(e.pubkey) && e.tags.some((tag) => tag[0] === 'p' && tag[1] === me)).map((e) => e.id))
+  // The §6.14 fold, as Ship and Leaf read it: per list and signal, the newest entry filed in the list's own team, so an
+  // entry filed anywhere else neither lists nor hides one. Taken off since, or added again: only the newest tells.
+  const entries = listEntries([...onFile.values()].flat() as unknown as SignedEvent[], (list) => {
+    const root = byAddress.get(list)
+    return root ? (teamOf(root) ?? null) : null
+  })
   const out: ToldDelete[] = []
-  for (const event of told) {
-    const list = tagOf(event, 'a')
-    if (event.kind !== 1851 || !list || isMine(event.pubkey)) continue
-    if (!event.tags.some((tag) => tag[0] === 'p' && tag[1] === me)) continue
+  for (const entry of entries) {
+    if (!entry.listed || !tellsMe.has(entry.event.id)) continue
+    const { event, list, file: d } = entry
     const listRoot = byAddress.get(list)
-    // Filed in the listing file's own team (§6.2): an entry filed anywhere else lists nothing.
-    if (!listRoot || (tagOf(listRoot, 'h') ?? tagOf(listRoot, 'buzz-channel')) !== tagOf(event, 'h')) continue
-    for (const d of listedSignals(event)) {
-      const root = roots.find((r) => r.kind === 30852 && tagOf(r, 'd') === d && isMine(r.pubkey))
-      if (!root) continue
-      const page = highlightSourceOf(root)?.file
-      if (!page) continue
-      const signal = `30852:${root.pubkey}:${d}`
-      if (valueOf(root, signal, 'deleted') === 'true') continue
-      // Taken off since, or added again: only the newest entry for it on this file tells.
-      if (newestOn(list, (c) => namesListing(c, d))?.id !== event.id) continue
-      const title = valueOf(root, signal, 'title')
-      const word = valueOf(root, signal, 'word')
-      const team = tagOf(root, 'h')
-      // A project's or issue's first record names it by `name` (or `title`); a later `title` change renames it.
-      const listTitle = valueOf(listRoot, list, 'title') ?? tagOf(listRoot, 'title') ?? tagOf(listRoot, 'name') ?? ''
-      const into = { list, title: listTitle, issue: list.startsWith('30851:') }
-      out.push({ id: event.id, by: event.pubkey, at: event.created_at, signal, title: title ?? '', ...(word ? { word } : {}), page, ...(team ? { team } : {}), into })
-    }
+    if (!listRoot || valueOf(listRoot, list, 'deleted') === 'true') continue
+    const root = roots.find((r) => r.kind === 30852 && tagOf(r, 'd') === d && isMine(r.pubkey))
+    if (!root) continue
+    const page = highlightSourceOf(root)?.file
+    if (!page) continue
+    const signal = `30852:${root.pubkey}:${d}`
+    if (valueOf(root, signal, 'deleted') === 'true') continue
+    const title = valueOf(root, signal, 'title')
+    const word = valueOf(root, signal, 'word')
+    const team = tagOf(root, 'h')
+    // A project's or issue's first record names it by `name` (or `title`); a later `title` change renames it.
+    // An empty title (an issue Ship has not titled yet) falls through to the next name, then to "an issue".
+    const listTitle = valueOf(listRoot, list, 'title') || tagOf(listRoot, 'title') || tagOf(listRoot, 'name') || ''
+    const into = { list, title: listTitle, issue: list.startsWith('30851:') }
+    // One change may list several of your signals: one line each.
+    out.push({ id: `${event.id}:${d}`, by: event.pubkey, at: event.created_at, signal, title: title ?? '', ...(word ? { word } : {}), page, ...(team ? { team } : {}), into })
   }
   return out.sort((a, b) => b.at - a.at)
 }
