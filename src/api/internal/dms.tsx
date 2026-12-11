@@ -65,7 +65,7 @@ const DmsContext = createContext<{ channels: DmChannelsValue; visibility: DmVisi
 
 export function DmsProvider({ children }: { children: ReactNode }) {
   const relayUrl = RELAY_URL
-  const { hidden, state: visibilityState, seam, applyHidden } = useDmVisibilitySync(relayUrl)
+  const { hidden, state: visibilityState, seam, applyHidden, refresh } = useDmVisibilitySync(relayUrl)
   const [byPartner, setByPartner] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [channelsState, setChannelsState] = useState<'unknown' | 'present'>('unknown')
   /** A read that lands after a channel was minted here must not drop it. */
@@ -108,7 +108,14 @@ export function DmsProvider({ children }: { children: ReactNode }) {
     frequency is the right price for that, and a 30 s poll across every open
     tab is not (PER-13's budget).
   */
-  useRefreshTriggers(() => void read(), { enabled: !!relayUrl, interval: false })
+  useRefreshTriggers(
+    () => {
+      void read()
+      // A DM somebody else wrote in is no longer hidden on the relay (BUZ-3).
+      void refresh()
+    },
+    { enabled: !!relayUrl, interval: false },
+  )
 
   const record = useCallback((pubkey: string, channelUuid: string) => {
     minted.current.set(pubkey, channelUuid)
