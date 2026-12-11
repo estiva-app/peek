@@ -28,6 +28,14 @@ const listeners = new Set<() => void>()
 
 function setLocked(url: string | null): void {
   if (lockedUrl === url) return
+  // The card is Estiva ID's own page: any other address in a frame's reply is not followed.
+  if (url !== null) {
+    try {
+      if (new URL(url).origin !== ESTIVA_ID_ORIGIN) return
+    } catch {
+      return
+    }
+  }
   lockedUrl = url
   for (const listener of listeners) listener()
 }
@@ -87,7 +95,7 @@ export function bindLegacySign(sign: LegacySign): void {
 }
 
 /** The key opened, or a request was answered: nothing waits on the Continue card any more. */
-const opened = <T>(answer: Promise<T>): Promise<T> => answer.then((value) => (setLocked(null), value))
+const opened = <T>(answer: Promise<T>): Promise<T> => answer.finally(() => setLocked(null))
 
 let keysMade: DeviceFirst | undefined
 /** Made on first use, so importing this reads no configuration. */

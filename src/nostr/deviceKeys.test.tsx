@@ -80,7 +80,7 @@ describe('Peek on a browser whose key is not open yet', () => {
       signer.deliver({ id: asked.id, result: 'auth_url', error: 'https://id.estiva.app/unlock?app=Peek' })
     })
 
-    expect(screen.queryByText('Desk')).toBeNull()
+    expect(screen.getByText('Continue with your passkey to enter.')).toBeTruthy()
     const toCard = `https://id.estiva.app/unlock?app=Peek&return=${encodeURIComponent('https://peek.estiva.app/#desk')}`
     await vi.waitFor(() => expect(location.assign).toHaveBeenCalledWith(toCard))
 
@@ -89,7 +89,57 @@ describe('Peek on a browser whose key is not open yet', () => {
       signer.deliver({ id: asked.id, result: 'the plaintext' })
     })
     expect(await decrypting).toBe('the plaintext')
-    expect(await screen.findByText('Desk')).toBeTruthy()
+    await vi.waitFor(() => expect(screen.queryByText('Continue with your passkey to enter.')).toBeNull())
+  })
+})
+
+describe('Peek when the key opens but the held request is refused', () => {
+  it('brings the app back, not the sign-in screen for good, and says the sign-in ended', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (X11; Linux x86_64) Chrome/161.0 Safari/537.36',
+    )
+    render(
+      <KeyGate>
+        <p>Desk</p>
+      </KeyGate>,
+    )
+    const decrypting = decryptOnDevice('ciphertext', 'token')
+    decrypting.catch(() => {})
+    await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('nip44_decrypt'))
+    const asked = signer.sent.at(-1) as Request
+    await act(async () => {
+      signer.deliver({ id: asked.id, result: 'auth_url', error: 'https://id.estiva.app/unlock?app=Peek' })
+    })
+    expect(screen.getByText('Continue with your passkey to enter.')).toBeTruthy()
+
+    // Signed out in another tab meanwhile: the held request ends with an error, not a plaintext.
+    await act(async () => {
+      signer.deliver({ id: asked.id, error: 'not_signed_in' })
+    })
+    await expect(decrypting).rejects.toMatchObject({ status: 401 })
+    await vi.waitFor(() => expect(screen.queryByText('Continue with your passkey to enter.')).toBeNull())
+  })
+
+  it('ignores a locked address that is not Estiva ID’s own page', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (X11; Linux x86_64) Chrome/161.0 Safari/537.36',
+    )
+    render(
+      <KeyGate>
+        <p>Desk</p>
+      </KeyGate>,
+    )
+    void decryptOnDevice('ciphertext', 'token').catch(() => {})
+    await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('nip44_decrypt'))
+    await act(async () => {
+      signer.deliver({
+        id: (signer.sent.at(-1) as Request).id,
+        result: 'auth_url',
+        error: 'https://evil.example/unlock',
+      })
+    })
+    expect(screen.queryByText('Continue with your passkey to enter.')).toBeNull()
+    expect(assign).not.toHaveBeenCalled()
   })
 })
 

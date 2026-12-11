@@ -73,18 +73,28 @@ export function KeyGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!toCard || keyOpensInFrame()) return
     // Back from the card within the minute and still locked: show the sign-in screen, not another trip.
-    const last = Number(sessionStorage.getItem(CARD_KEY) ?? 0)
-    if (Date.now() - last < 60_000) return
-    sessionStorage.setItem(CARD_KEY, String(Date.now()))
+    // Where the browser keeps no site data the stamp cannot be kept either: the person taps instead.
+    try {
+      const last = Number(sessionStorage.getItem(CARD_KEY) ?? 0)
+      if (Date.now() - last < 60_000) return
+      sessionStorage.setItem(CARD_KEY, String(Date.now()))
+    } catch {
+      return
+    }
     window.location.assign(toCard)
   }, [toCard])
-  if (!lockedUrl) return <>{children}</>
+  // The app stays mounted under the sign-in screen, so a draft or scroll position survives a lock that opens again.
   return (
-    <AuthShell
-      state={{ phase: 'authenticating', reason: 'no_session' }}
-      onContinue={() => window.location.assign(cardUrl(lockedUrl))}
-      {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
-    />
+    <>
+      <div style={{ display: lockedUrl ? 'none' : 'contents' }}>{children}</div>
+      {lockedUrl && (
+        <AuthShell
+          state={{ phase: 'authenticating', reason: 'no_session' }}
+          onContinue={() => window.location.assign(cardUrl(lockedUrl))}
+          {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
+        />
+      )}
+    </>
   )
 }
 
