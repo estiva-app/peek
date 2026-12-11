@@ -10,6 +10,7 @@ import { useFileView } from '@/components/views/useFileView'
 import { identifierFromRef, KIND_BARE_FILE } from '@estiva-app/interop'
 import { useFileAddress, rememberFileAddress, spaceTeamOf, useFolderContents, useReferenceFolder, useRememberFile, useRouteWords, useTeams } from '@/api'
 import { filePath, isNaddrPath } from '@/lib/objectUrl'
+import { wordNoun } from '@/lib/archiveWords'
 import { showConversationItemWhenDrawn } from '@/lib/messageAnchor'
 import { channelDestination, legacyTopicByChannel } from '@/lib/legacyTopicLinks'
 import { useLastSelection } from '@/lib/lastSelection'
@@ -75,7 +76,7 @@ import { fileTabTitle, useTabTitle } from '@/lib/useTabTitle'
 export function FilePage({ address: drawnAt }: { address?: string } = {}) {
   const { word = 'topic', ref } = useParams<{ word: string; ref: string }>()
   // Drawn again when the manifests' words arrive, so the page can move to its short link.
-  useRouteWords()
+  const routeWords = useRouteWords()
   // An address only ever comes from `ObjectPage` (`/o/<naddr>`): a path's ref is a `<slug>-<d>` (LIN-8).
   const address = drawnAt ?? null
   /*
@@ -130,7 +131,8 @@ export function FilePage({ address: drawnAt }: { address?: string } = {}) {
       shortForm === 'unresolved' || (typeof shortForm === 'object' && 'failed' in shortForm) ? shortForm : undefined,
     openThreadId,
     onOpenThread: setOpenThread,
-    topicLink: word === 'topic' && !address,
+    // A short link that names nothing you can read says what it would have opened (PRI-6, PRI-15).
+    linkNoun: address ? undefined : wordNoun(word, routeWords),
   })
   const { conversation, file, previous, rootIds } = view
   // The file's own title, not the one the sidebar keeps showing while the next file resolves.

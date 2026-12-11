@@ -33,7 +33,7 @@ const COMMENTS = 'flex flex-col gap-1 p-4'
  */
 export function ForeignConversationView({
   state,
-  unreadableTopic = false,
+  unreadableAs,
   people,
   onOpenThread,
   openThreadId,
@@ -42,8 +42,11 @@ export function ForeignConversationView({
   deletedRoots,
 }: {
   state: ForeignConversationState
-  /** The address is a topic's: one that does not resolve says "You can't open this topic." rather than a failure. */
-  unreadableTopic?: boolean
+  /**
+   * What the link names, in a sentence: "topic", "issue", "project", "document". Given, a link that resolves to
+   * nothing says "You can't open this issue" rather than a failure (PRI-6 for a topic, PRI-15 for every kind).
+   */
+  unreadableAs?: string
   /** Names and avatars for comment authors. Absent renders shortened keys. */
   people?: People
   /**
@@ -75,14 +78,15 @@ export function ForeignConversationView({
   deletedRoots?: readonly { id: string; createdAt: number; unseen?: true }[]
 }) {
   /*
-    A topic the relay answers nothing for is one you may not read (inside a private team you are not in) or one that is
-    gone: no access, in the kit's words for a link you cannot open, and not a failure to report (PRI-6). The relay never
-    says which, so neither does this.
+    A file the relay answers nothing for is one you may not read (inside a private team you are not in) or one that is
+    gone: no access, in the kit's words for a link you cannot open, and not a failure to report (PRI-6 for a topic,
+    PRI-15 for an issue, a project or a page). The relay never says which, so neither does this. A read that failed
+    arrives as `{ failed }` and is still said and reported below.
   */
-  const noAccess = state === 'unresolved' && !!unreadableTopic
+  const noAccess = state === 'unresolved' && !!unreadableAs
   useReportFailure(!noAccess && (state === 'unresolved' || (typeof state === 'object' && 'failed' in state)) ? 'not-loaded' : undefined)
   // The kit's notice, as Ship and Leaf open a link to a file you can't read (no title: the link tells nothing).
-  if (noAccess) return <NoAccessNotice what="topic" />
+  if (noAccess) return <NoAccessNotice what={unreadableAs} />
 
   if (state === 'loading') {
     return (

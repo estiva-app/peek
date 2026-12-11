@@ -30,7 +30,7 @@ import {
 } from '@/api'
 import { useFileMentions } from '@/api/useFileMentions'
 import { referenceLink } from '@/lib/referenceLink'
-import { archivedLineOf } from '@/lib/archiveWords'
+import { archivedLineOf, kindNoun } from '@/lib/archiveWords'
 import { useSidePanel } from '@/lib/sidePanel'
 import { newestMessageAt, useMarkFileRead, useMarkThreadRead } from '@/lib/useMarkRead'
 
@@ -50,14 +50,17 @@ export function useFileView({
   openThreadId,
   onOpenThread,
   titleHint,
-  topicLink = false,
+  linkNoun,
 }: {
   /** The file's `kind:pubkey:d`, or null while there is none to read. */
   address: string | null
   /** Drawn instead of the resolve — a short link that named no file. */
   override?: ForeignConversationState
-  /** Reached at a topic's short link (`/topic/<slug>-<d>`): one that names nothing is a topic you cannot open (PRI-6). */
-  topicLink?: boolean
+  /**
+   * Reached at a short link (`/issue/<slug>-<d>`): what its word names. One that names nothing is an issue, a topic,
+   * a project you cannot open (PRI-6, PRI-15). Reached by address, the address's kind names it.
+   */
+  linkNoun?: string
   /** The title the row that opened it showed, drawn while the file resolves and no Folder listing holds it. */
   titleHint?: string
   openThreadId: string | undefined
@@ -253,7 +256,7 @@ export function useFileView({
           children: (
             <ForeignConversationView
               state={conversation}
-              unreadableTopic={address ? Number(address.split(':')[0]) === KIND_BARE_FILE : topicLink}
+              unreadableAs={address ? kindNoun(Number(address.split(':')[0])) : linkNoun}
               people={people}
               onOpenThread={onOpenThread}
               openThreadId={openThreadId}

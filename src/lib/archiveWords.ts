@@ -15,6 +15,14 @@ export function kindNoun(kind: number, words: RouteWords = currentRouteWords()):
 }
 
 /**
+ * What a short link's word names, in a sentence — `/issue/` an issue, `/document/` a document (PRI-15): the word
+ * itself when a manifest declares it, and a file otherwise, as {@link kindNoun} names a kind nobody gave a word.
+ */
+export function wordNoun(word: string, words: RouteWords = currentRouteWords()): string {
+  return words.byWord[word] ? word : 'file'
+}
+
+/**
  * The line in the comment box's place on an archived file, the same in every
  * app: "Archived. Unarchive it to comment.", or the closest archived file
  * above it named by its kind — "Unarchive the project to comment."

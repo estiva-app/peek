@@ -749,6 +749,16 @@ describe('FilePage opens a topic in a Folder at its short form', () => {
     expect(screen.queryByText('That link does not point at anything Peek can open.')).toBeNull()
   })
 
+  it('an issue or project link the relay answers nothing for says you cannot open that issue or project, not a failed read (PRI-15)', async () => {
+    rememberRouteWords(routeWordsOf([PEEK_MANIFEST, SHIP_MANIFEST]))
+    for (const word of ['issue', 'project']) {
+      const { unmount } = mount(`/${word}/nothing-here-00000000-0000-4000-8000-000000000000`)
+      expect(await screen.findByText(`You can't open this ${word}`)).toBeInTheDocument()
+      expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+      unmount()
+    }
+  })
+
   it('sends an old /topic/<slug>-<channel-uuid> link — a retired topic — to its file', () => {
     // FOLDER is "Claude on Estiva / Estiva Steer", whose conversation is on the
     // Ship project in its channel (FOL-26's table). Convex's topic list is
