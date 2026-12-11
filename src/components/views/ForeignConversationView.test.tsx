@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ForeignObject, People } from '@estiva-app/interop'
 import { ForeignConversationView } from './ForeignConversationView'
+import { reportDrawnFailuresTo } from '@/lib/failureReports'
 
 /**
  * Peek draws another app's conversation — RFC 0.5 §10.
@@ -98,9 +99,38 @@ describe('ForeignConversationView', () => {
   })
 
   it('a topic that does not resolve (inside a private team you are not in) says you cannot open it, not that the read failed (PRI-6)', () => {
-    render(<ForeignConversationView state="unresolved" unreadableTopic />)
+    render(<ForeignConversationView state="unresolved" unreadableAs="topic" />)
     expect(screen.getByText("You can't open this topic")).toBeInTheDocument()
     expect(screen.queryByText('This conversation could not be read.')).not.toBeInTheDocument()
+  })
+
+  it('an issue, a project or a document that does not resolve says you cannot open it, and reports no failure (PRI-15)', () => {
+    const reported = vi.fn()
+    reportDrawnFailuresTo(reported)
+    try {
+      for (const noun of ['issue', 'project', 'document']) {
+        const { unmount } = render(<ForeignConversationView state="unresolved" unreadableAs={noun} />)
+        expect(screen.getByText(`You can't open this ${noun}`)).toBeInTheDocument()
+        expect(screen.queryByText('This conversation could not be read.')).not.toBeInTheDocument()
+        unmount()
+      }
+      expect(reported).not.toHaveBeenCalled()
+    } finally {
+      reportDrawnFailuresTo(null)
+    }
+  })
+
+  it('a link whose read failed still says it could not be read, and reports it, whatever it names (PRI-15)', () => {
+    const reported = vi.fn()
+    reportDrawnFailuresTo(reported)
+    try {
+      render(<ForeignConversationView state={{ failed: 'unreachable' }} unreadableAs="issue" />)
+      expect(screen.getByText('This conversation could not be read.')).toBeInTheDocument()
+      expect(screen.queryByText("You can't open this issue")).not.toBeInTheDocument()
+      expect(reported).toHaveBeenCalledWith('not-loaded')
+    } finally {
+      reportDrawnFailuresTo(null)
+    }
   })
 
   it('says "Wait a moment…" while a busy server or a spent minute holds the read back, never that it could not be read', () => {

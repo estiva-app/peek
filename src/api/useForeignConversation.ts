@@ -96,7 +96,8 @@ function useResolvedForeign(naddr: string | null | undefined): {
         archived child is already left out of `children` (interop 0.38.0), so
         the tree's expanded project lists no archived issue.
       */
-      return resolveObject(target, { archivedWith: true })
+      // A relay that never answered is a failure the page says and reports; nothing found is a file you can't open (PRI-15).
+      return resolveObject(target, { archivedWith: true }, 'throw')
         // A Ship project placed by `buzz-channel` resolves with its Folder too (interop 0.61, PEE-33).
         .then((object) => ({ ok: true as const, value: object }))
         .catch((error: unknown) => {

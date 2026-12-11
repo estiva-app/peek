@@ -18,6 +18,7 @@ readFromCopy.mockResolvedValue(null)
 
 import { encodeNevent } from '@estiva-app/protocol'
 import { isEventReference, relaySigningKeyAsViewer, resolveObjectAsViewer } from './foreign'
+import { NO_ANSWER } from './relayRead'
 
 const RELAY = 'f3a38fa6c6a1e5d2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081920'
 const VIEWER = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46'
@@ -91,5 +92,19 @@ describe('opening a file while the server cannot answer (Ship issue 37b768b1)', 
   it('a read refused for membership still finds nothing', async () => {
     queryRelay.mockResolvedValue({ ok: false, reason: 'relay_membership_required' })
     await expect(resolveObjectAsViewer(FILE, 'https://relay.test', token)).resolves.toBeNull()
+  })
+
+  it("for a file's own page, a relay that never answered throws, so it is said and reported, not taken for a file you can't open (PRI-15)", async () => {
+    for (const reason of ['fetch failed', `${NO_ANSWER} 15 s`]) {
+      queryRelay.mockResolvedValue({ ok: false, reason })
+      await expect(resolveObjectAsViewer(FILE, 'https://relay.test', token, undefined, 'click', 'throw')).rejects.toMatchObject({ name: 'RelayReadError' })
+    }
+  })
+
+  it("for a file's own page, a refusal or a read for someone outside a private team still finds nothing (PRI-15)", async () => {
+    for (const reason of ['restricted: not-member', 'relay_membership_required']) {
+      queryRelay.mockResolvedValue({ ok: false, reason })
+      await expect(resolveObjectAsViewer(FILE, 'https://relay.test', token, undefined, 'click', 'throw')).resolves.toBeNull()
+    }
   })
 })
