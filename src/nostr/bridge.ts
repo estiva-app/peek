@@ -59,6 +59,7 @@ import {
 } from '@estiva-app/protocol'
 import { quickable, waitingOn, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
+import { bindLegacySign, signOnDevice } from './deviceKeys'
 import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
 import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 
@@ -104,7 +105,20 @@ import { recordRelayRequest, refusalOf } from './relayMeter'
  */
 export type { PublishResult }
 
-export async function signViaEstivaId(
+/**
+ * Signs on the person's device when the signer there answers, and asks Estiva
+ * ID's `/sign` as below when it cannot (PEEKS-6, `deviceKeys.ts`). The
+ * positional signature is the one thirteen files call.
+ */
+export function signViaEstivaId(
+  unsigned: UnsignedEvent,
+  token: string,
+  expectedPubkey?: string,
+): Promise<SignedEvent> {
+  return signOnDevice(unsigned, token, expectedPubkey)
+}
+
+async function signThroughEstivaId(
   unsigned: UnsignedEvent,
   token: string,
   expectedPubkey?: string,
@@ -128,6 +142,8 @@ export async function signViaEstivaId(
     return await once(after)
   }
 }
+
+bindLegacySign(signThroughEstivaId)
 
 /** Whose a token is: its `sub`, the pubkey Estiva ID issued it for; undefined when it cannot be read. */
 function subjectOf(token: string): string | undefined {

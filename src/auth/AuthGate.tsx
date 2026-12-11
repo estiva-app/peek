@@ -4,6 +4,7 @@ import { useEstivaIdSession } from './useEstivaIdSession'
 import { AuthShell } from './shell/AuthShell'
 import { markEntered, useAuthShell } from './shell/useAuthShell'
 import { revealLivePage } from '@/lib/pagePicture'
+import { keyOpensInFrame, tapFrameUrl, useLockedKeyUrl } from '@/nostr/deviceKeys'
 
 /**
  * Router-level auth gate.
@@ -47,7 +48,27 @@ function SessionGate({ children }: { children: ReactNode }) {
   // saved Desk) stays, rather than the shell flashing over it (AUT-3).
   if (renewing) return null
   if (!isAuthenticated) return <AuthShellHost />
-  return <>{children}</>
+  return <KeyGate>{children}</KeyGate>
+}
+
+/**
+ * Signed in, but no key is open on this browser, so a request waits on the
+ * device's signer (PEEKS-6). Today's sign-in screen, word for word; its button
+ * opens Estiva ID's Continue card in another tab, and the held request is
+ * answered once the key opens there. Safari keeps each app its own copy: there
+ * the tap is inside the app's frame, see `deviceKeys.ts`.
+ */
+export function KeyGate({ children }: { children: ReactNode }) {
+  const lockedUrl = useLockedKeyUrl()
+  useEffect(() => (lockedUrl ? revealLivePage() : undefined), [lockedUrl])
+  if (!lockedUrl) return <>{children}</>
+  return (
+    <AuthShell
+      state={{ phase: 'authenticating', reason: 'no_session' }}
+      onContinue={() => window.open(lockedUrl, '_blank', 'noopener')}
+      {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
+    />
+  )
 }
 
 /** Mounted only when there is no usable identity — see `useAuthShell`. */
