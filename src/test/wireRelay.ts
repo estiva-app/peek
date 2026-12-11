@@ -36,6 +36,8 @@ export const TOKEN = { accessToken: 'wire-token', pubkey: ME }
 const CIPHER = 'fake-nip44:'
 
 type Filter = Record<string, unknown>
+/** The kinds the relay answers a `fields` read for (SPEC §6.13): folder, document, project, issue, signal. */
+const FILE_KINDS = new Set<unknown>([30840, 30842, 30850, 30851, 30852])
 export interface Refusal {
   /** Which sent event to refuse. */
   when: (event: SignedEvent) => boolean
@@ -162,9 +164,19 @@ export function installWireRelay(): WireRelay {
       if (path === '/query') {
         const filters = JSON.parse(body) as Filter[]
         asked.push(...filters)
-        // As production refuses it: one read mixes filters asking different `fields` (HIGH-8's told read did, and every
-        // cold Desk lost its told lines).
-        if (new Set(filters.map((filter) => filter.fields ?? '')).size > 1) {          return json(400, { error: 'fields: every filter must ask for the same "fields", "newest" or "times"' })
+        // As production refuses it (buzz `api/bridge/fields.rs`): once one filter asks for `fields`, every filter asks
+        // for the same one, `newest` or `times`, of file kinds only. HIGH-8's told read mixed them, and every cold Desk
+        // lost its told lines.
+        if (filters.some((filter) => 'fields' in filter)) {
+          const asked = filters[0]!.fields
+          const refused = filters.some(
+            (filter) =>
+              filter.fields !== asked ||
+              (asked !== 'newest' && asked !== 'times') ||
+              !Array.isArray(filter.kinds) ||
+              filter.kinds.some((kind) => !FILE_KINDS.has(kind)),
+          )
+          if (refused) return json(400, { error: 'fields: every filter must ask for the same "fields", "newest" or "times"' })
         }
         // The times read (SPEC §6.13) answers an object of rows, deleted files included.
         if (filters.length && filters.every((filter) => filter.fields === 'times')) {

@@ -404,14 +404,16 @@ describe('your signal deleted by someone else lights its page’s row (HIGH-9)',
     await waitFor(() => expect(result.current.lines.map((line) => line.id)).toEqual([katerinas.id]))
   })
 
-  it('an add of your signal to a project lights the row on the first read, the relay refusing a read that mixes fields (HIGH-8)', async () => {
-    const PROJECT = 'c0de0000-0000-4000-8000-000000000001'
-    const address = `30850:${KATERINA}:${PROJECT}`
-    const project = signed({ kind: 30850, created_at: NOW - 7200, tags: [['d', PROJECT], ['title', 'Launch'], ['h', TEAM]] }, KATERINA)
-    const [entry] = planListInTopic(KATERINA, (NOW - 300) * 1000, { topic: { address, folder: TEAM }, file: SIGNAL, prev: project.id })
-    const add = signed({ ...entry!, tags: [...entry!.tags, ['p', ME], ['t', 'told']] }, KATERINA)
-    relay.seed(marked, project, add)
-    const { result } = renderHook(() => usePageRow(), { wrapper })
-    await waitFor(() => expect(result.current.lines.map((line) => [line.by, line.words])).toEqual([[KATERINA, 'Ship the Desk']]))
+  describe('your signal added to a project by someone else lights the row too (HIGH-8)', () => {
+    it('on the first read, the relay refusing a read that mixes fields', async () => {
+      const PROJECT = 'c0de0000-0000-4000-8000-000000000001'
+      const address = `30850:${KATERINA}:${PROJECT}`
+      const project = signed({ kind: 30850, created_at: NOW - 7200, tags: [['d', PROJECT], ['title', 'Launch'], ['h', TEAM]] }, KATERINA)
+      const [entry] = planListInTopic(KATERINA, (NOW - 300) * 1000, { topic: { address, folder: TEAM }, file: SIGNAL, prev: project.id })
+      const add = signed({ ...entry!, tags: [...entry!.tags, ['p', ME], ['t', 'told']] }, KATERINA)
+      relay.seed(marked, project, add)
+      const { result } = renderHook(() => usePageRow(), { wrapper })
+      await waitFor(() => expect(result.current.lines.map((line) => [line.by, line.words])).toEqual([[KATERINA, 'Ship the Desk']]))
+    })
   })
 })
