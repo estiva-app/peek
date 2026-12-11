@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { ActivityLine, Button, MenuSection, isPlainClick } from '@estiva-app/ui'
-import { IconArrowBackUp, IconAt, IconMessage, IconMoodSmile, IconTrash } from '@tabler/icons-react'
+import { IconArrowBackUp, IconAt, IconMessage, IconMoodSmile, IconPlaylistAdd, IconTrash } from '@tabler/icons-react'
 import type { UnreadReason } from '@estiva-app/conversation'
 import { useMemo, type MouseEvent, type ReactNode } from 'react'
 import { CARD_LINES, formatActive, newestFirst, toldPath, useListedFill, useListedFillOf, type RowNewsItem } from '@/api'
@@ -24,6 +24,7 @@ const MARK_ICON = { size: 16, stroke: 1.5, 'aria-hidden': true } as const
  */
 function markOf(item: RowNewsItem, seen: boolean): ReactNode {
   if (item.reaction) return <IconMoodSmile {...MARK_ICON} className={seen ? undefined : 'text-warning-default'} />
+  if (item.told?.into) return <IconPlaylistAdd {...MARK_ICON} className={seen ? undefined : 'text-warning-default'} />
   if (item.told) return <IconTrash {...MARK_ICON} className={seen ? undefined : 'text-warning-default'} />
   if (item.reason === 'mention') return <IconAt {...MARK_ICON} className="text-accent-text" />
   if (item.reason === 'reply-in-yours') return <IconArrowBackUp {...MARK_ICON} />
@@ -46,9 +47,22 @@ function reactedWords(content: string): string {
 }
 
 /** What a deleted-signal line says (HIGH-9): "deleted your Concern", its word as a name; "your signal" with none. */
-function deletedWords(word: string | undefined): string {
+/** The signal's word as a name, "Decision", or "signal" when it has none. */
+function signalWord(word: string | undefined): string {
   const name = word?.trim()
-  return `deleted your ${name ? name.charAt(0).toUpperCase() + name.slice(1) : 'signal'}`
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : 'signal'
+}
+
+function deletedWords(word: string | undefined): string {
+  return `deleted your ${signalWord(word)}`
+}
+
+/** What an add line says (HIGH-8): "added your Decision to Launch", "made your To-do into Keep the list short". */
+function addedWords(word: string | undefined, into: { title: string; issue: boolean }): string {
+  const title = into.title.trim()
+  return into.issue
+    ? `made your ${signalWord(word)} into ${title || 'an issue'}`
+    : `added your ${signalWord(word)} to ${title || 'a project'}`
 }
 
 /** One emoji: a single grapheme, a pictograph with only its presentation, skin-tone and joiner marks, or a flag. */
@@ -173,7 +187,7 @@ export function NewsLine({ item, details, href, onClick, where, seen = false }: 
       {...(onClick ? { onClick } : {})}
       mark={markOf(item, seen)}
       person={{ name, ...(picture ? { picture } : {}), ...(shown.agent ? { agent: shown.agent } : person?.bot ? { bot: true } : {}) }}
-      did={item.reaction ? reactedWords(item.reaction.emoji) : item.told ? deletedWords(item.told.word) : VERB[item.reason as UnreadReason]}
+      did={item.reaction ? reactedWords(item.reaction.emoji) : item.told ? (item.told.into ? addedWords(item.told.word, item.told.into) : deletedWords(item.told.word)) : VERB[item.reason as UnreadReason]}
       time={formatActive(item.at * 1000)}
       {...(place ? { where: place } : {})}
       {...(words ? { words: previewText(words) } : {})}

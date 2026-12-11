@@ -1,5 +1,6 @@
 /**
- * Your signal deleted by someone else, as a line on the row of the page it was marked on (HIGH-9; SPEC §6.1, §11.8).
+ * Your signal deleted by someone else, or added by someone else to a project or made into an issue (HIGH-8), as a line
+ * on the row of the page it was marked on (HIGH-9; SPEC §6.1, §6.14, §11.8).
  * Pure: the events come in from `useToldMe`, the markers from the read frontier.
  *
  * - **Told** is the delete's own word (`["t","told"]`) and its `p` naming you; this checks the name is right: you
@@ -35,6 +36,15 @@ export interface ToldDelete {
   page: string
   /** The signal's team (its `h`): a link into a private team carries no title (SPEC §7.7). */
   team?: string
+  /** Set when the line is an add, not a delete: the project or issue that listed the signal (HIGH-8, SPEC §6.14). */
+  into?: ToldInto
+}
+
+/** The file an add listed your signal on: its title as the reader reads it, and whether it is an issue made from it. */
+export interface ToldInto {
+  list: string
+  title: string
+  issue: boolean
 }
 
 const tagOf = (event: { tags: string[][] }, name: string) => event.tags.find((tag) => tag[0] === name)?.[1]
@@ -86,6 +96,77 @@ export function toldDeletes(
   return out.sort((a, b) => b.at - a.at)
 }
 
+/** The signal ids an entry lists, by `field` or by `set`, with the value `true` (SPEC §6.14). */
+export function listedSignals(event: { tags: string[][] }): string[] {
+  const out: string[] = []
+  const field = tagOf(event, 'field')
+  if (field?.startsWith('lists:') && tagOf(event, 'value') === 'true') out.push(field.slice('lists:'.length))
+  for (const tag of event.tags) if (tag[0] === 'set' && tag[1]?.startsWith('lists:') && tag[2] === 'true') out.push(tag[1].slice('lists:'.length))
+  return [...new Set(out.filter(Boolean))]
+}
+
+/** Whether an entry names `lists:<d>`, by `field` or by `set`, whatever its value. */
+const namesListing = (event: { tags: string[][] }, d: string) =>
+  tagOf(event, 'field') === `lists:${d}` || event.tags.some((tag) => tag[0] === 'set' && tag[1] === `lists:${d}`)
+
+/**
+ * The adds that tell `me` and still stand (HIGH-8, SPEC §6.14 "An entry that lists someone else's signal tells
+ * them"): an entry listing a signal `me` marked, or `me`'s agent did, on a project or issue, signed by someone else
+ * (never `me` or `me`'s agent), filed in that file's own team, the newest entry for that signal on that file, on a
+ * signal not deleted since. `roots` hold the signals' first records and the lists' (as the list read gives them);
+ * `changes` the signals' changes, every entry naming the signals on those lists, and the lists' newest changes.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-change-that-tells-someone-carries-the-word-told.md
+ */
+export function toldAdds(
+  told: readonly Event[],
+  roots: readonly Event[],
+  changes: readonly Event[],
+  me: string,
+  isMine: (pubkey: string) => boolean,
+): ToldDelete[] {
+  const byAddress = new Map(roots.map((root) => [`${root.kind}:${root.pubkey}:${tagOf(root, 'd') ?? ''}`, root]))
+  const onFile = new Map<string, Event[]>()
+  for (const change of [...changes, ...told]) {
+    const address = tagOf(change, 'a')
+    if (change.kind !== 1851 || !address) continue
+    const list = onFile.get(address) ?? []
+    if (!list.some((held) => held.id === change.id)) list.push(change)
+    onFile.set(address, list)
+  }
+  const newestOn = (address: string, test: (change: Event) => boolean) => (onFile.get(address) ?? []).filter(test).sort(newestFirst)[0]
+  const valueOf = (root: Event, address: string, field: string) => {
+    const change = newestOn(address, (c) => tagOf(c, 'field') === field)
+    return change ? tagOf(change, 'value') : root.tags.find((tag) => tag[0] === 'set' && tag[1] === field)?.[2]
+  }
+  const out: ToldDelete[] = []
+  for (const event of told) {
+    const list = tagOf(event, 'a')
+    if (event.kind !== 1851 || !list || isMine(event.pubkey)) continue
+    if (!event.tags.some((tag) => tag[0] === 'p' && tag[1] === me)) continue
+    const listRoot = byAddress.get(list)
+    // Filed in the listing file's own team (§6.2): an entry filed anywhere else lists nothing.
+    if (!listRoot || (tagOf(listRoot, 'h') ?? tagOf(listRoot, 'buzz-channel')) !== tagOf(event, 'h')) continue
+    for (const d of listedSignals(event)) {
+      const root = roots.find((r) => r.kind === 30852 && tagOf(r, 'd') === d && isMine(r.pubkey))
+      if (!root) continue
+      const page = highlightSourceOf(root)?.file
+      if (!page) continue
+      const signal = `30852:${root.pubkey}:${d}`
+      if (valueOf(root, signal, 'deleted') === 'true') continue
+      // Taken off since, or added again: only the newest entry for it on this file tells.
+      if (newestOn(list, (c) => namesListing(c, d))?.id !== event.id) continue
+      const title = valueOf(root, signal, 'title')
+      const word = valueOf(root, signal, 'word')
+      const team = tagOf(root, 'h')
+      // A project's or issue's first record names it by `name` (or `title`); a later `title` change renames it.
+      const listTitle = valueOf(listRoot, list, 'title') ?? tagOf(listRoot, 'title') ?? tagOf(listRoot, 'name') ?? ''
+      const into = { list, title: listTitle, issue: list.startsWith('30851:') }
+      out.push({ id: event.id, by: event.pubkey, at: event.created_at, signal, title: title ?? '', ...(word ? { word } : {}), page, ...(team ? { team } : {}), into })
+    }
+  }
+  return out.sort((a, b) => b.at - a.at)
+}
+
 /** Where a told line opens: the signal, with its title in the link only outside a private team (SPEC §7.7). */
 export function toldPath(item: Pick<RowNewsItem, 'told' | 'words'>): string | null {
   if (!item.told) return null
@@ -122,6 +203,7 @@ export function toldNews(deletes: readonly ToldDelete[], place: string | null | 
         ...(delete_.word ? { word: delete_.word } : {}),
         contexts: signalContextOf(delete_.signal),
         ...(delete_.team ? { team: delete_.team } : {}),
+        ...(delete_.into ? { into: { title: delete_.into.title, issue: delete_.into.issue } } : {}),
       },
       ...(file ? { file } : {}),
     }))

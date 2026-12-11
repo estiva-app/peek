@@ -24,7 +24,7 @@ import { getLiveClient } from '@/nostr/liveTopics'
 import { peekRelay } from '@/nostr/relayInfo'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { useWorkspaceProfiles } from './people'
-import { toldDeletes, type ToldDelete } from './toldNews'
+import { listedSignals, toldAdds, toldDeletes, type ToldDelete } from './toldNews'
 import { heldFolderIds } from './useFolderContents'
 import { RELAY_URL, hasRelay } from './relayUrl'
 
@@ -75,18 +75,54 @@ function publish(): void {
 const signalsOf = (events: Iterable<SignedEvent>) =>
   [...new Set([...events].flatMap((event) => (event.kind === 1851 ? event.tags.filter((tag) => tag[0] === 'a' && tag[1]?.startsWith('30852:')).map((tag) => tag[1]) : [])))]
 
-/** The signals the told deletes name: their first records and every change on them, in one request. */
+/** The files told adds list a signal on (a project, an issue; §6.14), and the signal ids they list. */
+function addsOf(events: Iterable<SignedEvent>): { lists: string[]; ds: string[] } {
+  const lists = new Set<string>()
+  const ds = new Set<string>()
+  for (const event of events) {
+    const listed = event.kind === 1851 ? listedSignals(event) : []
+    const list = event.tags.find((tag) => tag[0] === 'a')?.[1]
+    if (listed.length === 0 || !list || list.startsWith('30852:')) continue
+    lists.add(list)
+    for (const d of listed) ds.add(d)
+  }
+  return { lists: [...lists], ds: [...ds] }
+}
+
+/**
+ * What the told events name, in one request: for a delete, the signal's first record and every change on it; for an
+ * add (HIGH-8), the signals it lists (by id: the entry names no marker) and their changes, every entry naming them on
+ * those files (to know it is still the newest), and the files' first records with their newest changes (the list
+ * read, for each one's team and title).
+ */
 async function readSignals(at: NonNullable<ReturnType<typeof viewer>>, mine: Held): Promise<void> {
   const signals = signalsOf(mine.told.values())
-  if (signals.length === 0) return
-  const authors = [...new Set(signals.map((signal) => signal.split(':')[1]))]
-  const ds = [...new Set(signals.map((signal) => signal.split(':')[2]))]
-  const events = await viewerQuery(at.relayUrl, at.token)([
-    { kinds: [30852], authors, '#d': ds, limit: signals.length * 2 },
-    { kinds: [1851], '#a': signals, limit: 500 },
-  ])
+  const adds = addsOf(mine.told.values())
+  if (signals.length === 0 && adds.ds.length === 0) return
+  const filters: Record<string, unknown>[] = []
+  if (signals.length > 0) {
+    const authors = [...new Set(signals.map((signal) => signal.split(':')[1]))]
+    const ds = [...new Set(signals.map((signal) => signal.split(':')[2]))]
+    filters.push({ kinds: [30852], authors, '#d': ds, limit: signals.length * 2 }, { kinds: [1851], '#a': signals, limit: 500 })
+  }
+  if (adds.ds.length > 0) {
+    filters.push(
+      { kinds: [30852], '#d': adds.ds, limit: adds.ds.length * 4 },
+      { kinds: [1851], '#O': adds.ds, limit: 500 },
+      { kinds: [1851], '#a': adds.lists, '#o': adds.ds, limit: 500 },
+    )
+    const byKindAuthor = new Map<string, { kind: number; pubkey: string; ds: string[] }>()
+    for (const list of adds.lists) {
+      const [kind, pubkey, d] = list.split(':')
+      const group = byKindAuthor.get(`${kind}:${pubkey}`) ?? { kind: Number(kind), pubkey, ds: [] }
+      group.ds.push(d)
+      byKindAuthor.set(`${kind}:${pubkey}`, group)
+    }
+    for (const { kind, pubkey, ds } of byKindAuthor.values()) filters.push({ kinds: [kind], authors: [pubkey], '#d': ds, limit: ds.length, fields: 'newest' })
+  }
+  const events = await viewerQuery(at.relayUrl, at.token)(filters)
   if (held !== mine) return
-  for (const event of events) (event.kind === 30852 ? mine.roots : mine.changes).set(event.id, event)
+  for (const event of events) (event.kind === 1851 ? mine.changes : mine.roots).set(event.id, event)
 }
 
 function read(): Promise<void> {
@@ -173,8 +209,8 @@ const nothing = () => EMPTY
 const NONE: readonly ToldDelete[] = []
 
 /**
- * Your signals someone else deleted that are still deleted, newest first, each with the page it was marked on. Not
- * `enabled`, it reads nothing.
+ * Your signals someone else deleted that are still deleted, and those someone else added to a project or made into an
+ * issue (HIGH-8), newest first, each with the page it was marked on. Not `enabled`, it reads nothing.
  */
 export function useToldMe(enabled = true): readonly ToldDelete[] {
   useEffect(() => (enabled ? start() : undefined), [enabled])
@@ -186,7 +222,10 @@ export function useToldMe(enabled = true): readonly ToldDelete[] {
     if (!source.ready || !me || source.told.length === 0) return NONE
     // You marked it, or your agent did: its profile names you as its owner.
     const ownerOf = new Map((profiles ?? []).map((profile) => [profile.pubkey, profile.owner] as const))
-    return toldDeletes(source.told, source.roots, source.changes, me, (marker) => marker === me || ownerOf.get(marker) === me)
+    const isMine = (pubkey: string) => pubkey === me || ownerOf.get(pubkey) === me
+    return [...toldDeletes(source.told, source.roots, source.changes, me, isMine), ...toldAdds(source.told, source.roots, source.changes, me, isMine)].sort(
+      (a, b) => b.at - a.at,
+    )
   }, [source, profiles])
 }
 
