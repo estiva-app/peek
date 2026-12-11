@@ -51,21 +51,38 @@ function SessionGate({ children }: { children: ReactNode }) {
   return <KeyGate>{children}</KeyGate>
 }
 
+const CARD_KEY = 'estiva.peek.cardAt'
+
+/** The Continue card, told where to send the person once the key is open. */
+const cardUrl = (locked: string) =>
+  `${locked}${locked.includes('?') ? '&' : '?'}return=${encodeURIComponent(window.location.href)}`
+
 /**
  * Signed in, but no key is open on this browser, so a request waits on the
- * device's signer (PEEKS-6). Today's sign-in screen, word for word; its button
- * opens Estiva ID's Continue card in another tab, and the held request is
- * answered once the key opens there. Safari keeps each app its own copy: there
- * the tap is inside the app's frame, see `deviceKeys.ts`.
+ * device's signer (PEEKS-6). Chrome and Edge send the tab to Estiva ID's one
+ * Continue card, which sends the person back after the tap (Miky, 11 Dec).
+ * Safari keeps each app its own copy: there the tap is today's sign-in screen
+ * with the passkey button inside the app's frame, see `deviceKeys.ts`.
  */
+
 export function KeyGate({ children }: { children: ReactNode }) {
   const lockedUrl = useLockedKeyUrl()
   useEffect(() => (lockedUrl ? revealLivePage() : undefined), [lockedUrl])
+  const toCard = lockedUrl ? cardUrl(lockedUrl) : undefined
+  // Chrome and Edge: one Continue card in this tab, which sends the person back here after the tap.
+  useEffect(() => {
+    if (!toCard || keyOpensInFrame()) return
+    // Back from the card within the minute and still locked: show the sign-in screen, not another trip.
+    const last = Number(sessionStorage.getItem(CARD_KEY) ?? 0)
+    if (Date.now() - last < 60_000) return
+    sessionStorage.setItem(CARD_KEY, String(Date.now()))
+    window.location.assign(toCard)
+  }, [toCard])
   if (!lockedUrl) return <>{children}</>
   return (
     <AuthShell
       state={{ phase: 'authenticating', reason: 'no_session' }}
-      onContinue={() => window.open(lockedUrl, '_blank')}
+      onContinue={() => window.location.assign(cardUrl(lockedUrl))}
       {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
     />
   )

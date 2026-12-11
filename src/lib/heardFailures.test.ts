@@ -12,6 +12,7 @@ const signIn = vi.hoisted(() => ({ ended: false }))
 vi.mock('@/auth/estivaId', () => ({
   ESTIVA_ID_ORIGIN: 'https://id.estiva.app',
   currentEstivaToken: () => 'qa-1-token',
+  storedToken: () => undefined,
 }))
 // Signed here, not by Estiva ID: its answer to a sign-in that ended is the one thing taken from it.
 vi.mock('@estiva-app/identity', async (original) => {

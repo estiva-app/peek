@@ -46,22 +46,25 @@ import { decryptOnDevice, signOnDevice } from './deviceKeys'
 const ME = 'a1'.repeat(32)
 const unsigned = { kind: 1, pubkey: ME, created_at: 1765400000, tags: [], content: 'hi' }
 
+const assign = vi.fn()
+
 beforeAll(() => {
   // The signer answers registered apps only: this page is Peek on its own address.
-  vi.stubGlobal('location', new URL('https://peek.estiva.app/'))
+  vi.stubGlobal('location', Object.assign(new URL('https://peek.estiva.app/#desk'), { assign }))
 })
 
 afterEach(() => {
   signer.sent.length = 0
+  sessionStorage.clear()
   vi.restoreAllMocks()
+  assign.mockClear()
 })
 
 describe('Peek on a browser whose key is not open yet', () => {
-  it('shows the sign-in screen, whose button opens the Continue card, and goes on when the key opens', async () => {
+  it('sends the tab to one Continue card that returns here, and goes on when the key opens', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (X11; Linux x86_64) Chrome/161.0 Safari/537.36',
     )
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
     render(
       <KeyGate>
         <p>Desk</p>
@@ -78,8 +81,8 @@ describe('Peek on a browser whose key is not open yet', () => {
     })
 
     expect(screen.queryByText('Desk')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Continue with passkey' }))
-    expect(open).toHaveBeenCalledWith('https://id.estiva.app/unlock?app=Peek', '_blank', 'noopener')
+    const toCard = `https://id.estiva.app/unlock?app=Peek&return=${encodeURIComponent('https://peek.estiva.app/#desk')}`
+    await vi.waitFor(() => expect(location.assign).toHaveBeenCalledWith(toCard))
 
     // The Continue card opened the key in another tab: the same request is answered with its own id.
     await act(async () => {
@@ -95,7 +98,6 @@ describe('Peek on Safari, whose frame keeps its own copy of the key', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
     )
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
     render(
       <KeyGate>
         <p>Desk</p>
@@ -115,7 +117,7 @@ describe('Peek on Safari, whose frame keeps its own copy of the key', () => {
     const frame = screen.getByLabelText('Continue with passkey') as HTMLIFrameElement
     expect(frame.getAttribute('src')).toBe('https://id.estiva.app/signer?tap=1')
     expect(frame.getAttribute('allow')).toBe('publickey-credentials-get')
-    expect(open).not.toHaveBeenCalled()
+    expect(location.assign).not.toHaveBeenCalled()
   })
 })
 
