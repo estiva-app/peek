@@ -20,9 +20,9 @@ const change = (signer: string, person: string, member: boolean, at: number): Si
 describe('fileMembers — an agent’s file lists its owner (THEJ-2)', () => {
   afterEach(() => setAgentOwners([]))
 
-  it('the person the author’s profile names as owner is a member, for whoever opens it', () => {
+  it('the person the author’s profile names as owner is a member, and the agent never is, for whoever opens it', () => {
     setAgentOwners([{ pubkey: AUTHOR, owner: CAL }])
-    expect([...foldFileMembers(FILE, []).keys()].sort()).toEqual([AUTHOR, CAL])
+    expect([...foldFileMembers(FILE, []).keys()]).toEqual([CAL])
   })
 
   it('an author with no owner on its profile adds nobody', () => {

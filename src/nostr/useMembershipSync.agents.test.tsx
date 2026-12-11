@@ -49,7 +49,7 @@ afterEach(() => {
 const asksForAgentFiles = (filters: Record<string, unknown>[]) => filters.some((f) => '#P' in f)
 
 describe('useMembershipSync — the viewer’s agents land after the first read (THEJ-2)', () => {
-  it('asks only for the comments on the agents’ files, and the agent’s entry is then one the viewer is in', async () => {
+  it('asks only for the agents’ legs and the viewer’s own changes, and the agent’s entry is then one the viewer is in', async () => {
     relay.held = [comment]
     const { result, rerender } = renderHook(({ agents }) => useMembershipSync('https://relay.test', agents), {
       initialProps: { agents: new Set<string>() as ReadonlySet<string> },
@@ -62,7 +62,17 @@ describe('useMembershipSync — the viewer’s agents land after the first read 
     rerender({ agents: new Set([AGENT]) })
     await waitFor(() => expect(result.current.files.get(ENTRY)?.member).toBe(true))
     expect(relay.asked).toHaveLength(2)
-    expect(relay.asked[1]).toEqual([expect.objectContaining({ kinds: [1111], '#P': [AGENT] })])
+    // What the agent wrote, what names or places it, the comments on its files (30 days), and the viewer's own
+    // changes to themselves, so an old leave still holds (NOA-4). Nothing the first read already asked.
+    const legs = relay.asked[1] as Record<string, unknown>[]
+    expect(legs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kinds: [1111], '#P': [AGENT] }),
+        expect.objectContaining({ kinds: [1111, 9], authors: [AGENT] }),
+        expect.objectContaining({ kinds: [1851], authors: [ME], '#p': [ME] }),
+      ]),
+    )
+    expect(legs.every((f) => JSON.stringify(f).includes(AGENT) || JSON.stringify(f).includes(`"authors":["${ME}"]`))).toBe(true)
   })
 
   it('a colleague’s agent adds nothing: the viewer is not in its entry', async () => {
