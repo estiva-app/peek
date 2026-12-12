@@ -8,7 +8,7 @@ import { teamNameRefusal } from './foreign'
 describe('a team name somebody already has', () => {
   it('says there is already a team called that', () => {
     expect(teamNameRefusal('invalid: an open channel named "Design" already exists')).toBe(
-      "There's already a team called Design.",
+      'Another team is called Design. Try another name.',
     )
   })
 

@@ -956,7 +956,7 @@ export async function createFolderAsViewer(
  */
 export function teamNameRefusal(reason: string | undefined): string | undefined {
   const taken = reason?.match(/named "(.+)" already exists/)
-  return taken ? `There's already a team called ${taken[1]}.` : reason
+  return taken ? `Another team is called ${taken[1]}. Try another name.` : reason
 }
 
 /**
