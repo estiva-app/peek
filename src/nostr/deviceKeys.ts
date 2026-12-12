@@ -82,7 +82,7 @@ function signerHere(): DeviceSigner | undefined {
     }),
     onLocked: lockedHere,
     // Only once every request that met the lock has its answer: another request finishing says nothing about the key.
-    onUnlocked: () => setLocked(null),
+    onUnlocked: () => unlockedHere(),
   })
   return made
 }
@@ -104,7 +104,7 @@ function noteAnswered(): void {
   }
 }
 
-/** Signed out: the key is expected to be gone, so a later lock is no loss. */
+/** Signed out from Peek: the key is expected to be gone, so a later lock is no loss. Only on that click, not on every sign-in screen (a refused renewal is no sign-out). */
 export function forgetKeyAnswered(): void {
   try {
     localStorage.removeItem(KEY_ANSWERED)
@@ -115,8 +115,25 @@ export function forgetKeyAnswered(): void {
 
 let lossReported = false
 
+/** Coarse enough to say nothing about the person, fine enough to tell a restart from Safari's 7-day limit. */
+function sinceAnswered(ms: number): string {
+  const minutes = ms / 60_000
+  if (minutes < 10) return 'within 10 minutes'
+  if (minutes < 24 * 60) return 'within a day'
+  if (minutes < 7 * 24 * 60) return 'within a week'
+  return 'after a week or more'
+}
+
+/** The key is open again: the card goes, and a later loss is a new one to report. */
+function unlockedHere(): void {
+  lossReported = false
+  setLocked(null)
+}
+
 function lockedHere(url: string): void {
   try {
+    // Only Estiva ID's own card is followed (setLocked), and only its reason is reported.
+    if (new URL(url).origin !== ESTIVA_ID_ORIGIN) return
     const at = Number(localStorage.getItem(KEY_ANSWERED))
     // The signer says why it has no key (`lost=` on the card's address): it reports nothing itself.
     const why = new URL(url).searchParams.get('lost')
@@ -125,11 +142,7 @@ function lockedHere(url: string): void {
       // Once per page: every held request meets the same lock.
       lossReported = true
       localStorage.removeItem(KEY_ANSWERED)
-      const since = !at
-        ? 'not answered here before'
-        : Date.now() - at < 86_400_000
-          ? 'within a day'
-          : 'after a day or more'
+      const since = !at ? 'not answered here before' : sinceAnswered(Date.now() - at)
       const lost = new Error(`device key lost (${known ?? 'gone'}), ${since}`)
       // Loaded here, not at the top: the reporter reads the page and the sign-in when it loads.
       void import('@/lib/errorReports').then(({ errorReporter }) => errorReporter.report(lost, 'error')).catch(() => {})
@@ -146,7 +159,9 @@ function lockedHere(url: string): void {
  * there (its first check hears the sign-in ended). Returns the cleanup.
  */
 export function checkKeyWhileSignedOut(): () => void {
-  if (typeof location === 'undefined' || !SIGNER_ANSWERS_HOSTS.includes(location.hostname)) return () => {}
+  // Elsewhere the key sits in Estiva ID's own storage, which its sign-out wipes itself: no extra load.
+  if (typeof location === 'undefined' || !SIGNER_ANSWERS_HOSTS.includes(location.hostname) || !keyOpensInFrame())
+    return () => {}
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.src = `${ESTIVA_ID_ORIGIN}/signer`
@@ -167,6 +182,9 @@ export function bindLegacySign(sign: LegacySign): void {
 const answered = <T>(answer: Promise<T>): Promise<T> =>
   answer.then((result) => {
     noteAnswered()
+    // An answer the key gave proves it open, even if the signer has not yet retried a held request (a frame
+    // that missed the tap's word does so at its next check): the card goes now. A refusal proves nothing.
+    if (!keys().viaEstivaId) unlockedHere()
     return result
   })
 

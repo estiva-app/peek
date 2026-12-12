@@ -47,7 +47,7 @@ vi.mock('@/lib/errorReports', () => ({
 }))
 
 import { KeyGate } from '@/auth/AuthGate'
-import { decryptOnDevice, signOnDevice } from './deviceKeys'
+import { decryptOnDevice, forgetKeyAnswered, signOnDevice } from './deviceKeys'
 
 const ME = 'a1'.repeat(32)
 const unsigned = { kind: 1, pubkey: ME, created_at: 1765400000, tags: [], content: 'hi' }
@@ -62,6 +62,8 @@ beforeAll(() => {
 afterEach(() => {
   signer.sent.length = 0
   sessionStorage.clear()
+  localStorage.clear()
+  reported.length = 0
   vi.restoreAllMocks()
   assign.mockClear()
 })
@@ -134,31 +136,94 @@ describe('Peek while a request waits on the key', () => {
     await vi.waitFor(() => expect(screen.queryByText('Continue with your passkey to enter.')).toBeNull())
   })
 
-  it('reports once when Safari loses a key that answered here, with no sign-out since', async () => {
+  it('takes the Continue card away when another request is answered by the key, before the held one is retried', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
     )
+    render(
+      <KeyGate>
+        <p>Desk</p>
+      </KeyGate>,
+    )
+    const held = await meetLock('https://id.estiva.app/unlock?app=Peek')
+    expect(screen.getByText('Continue with your passkey to enter.')).toBeTruthy()
+    // The person tapped; the hidden frame missed the word, so the held request waits for its next check,
+    // but the app's next read is answered by the key.
+    const before = signer.sent.length
+    const next = decryptOnDevice('other', 'token')
+    await vi.waitFor(() => expect(signer.sent.length).toBeGreaterThan(before))
+    await act(async () => {
+      signer.deliver({ id: (signer.sent.at(-1) as Request).id, result: 'other plain' })
+    })
+    expect(await next).toBe('other plain')
+    await vi.waitFor(() => expect(screen.queryByText('Continue with your passkey to enter.')).toBeNull())
+    signer.deliver({ id: held.id, result: 'plain' })
+  })
+})
+
+/** Answer one decrypt on the device, then lock the next one with this card; returns the held request. */
+async function meetLock(card: string): Promise<Request> {
+  const first = decryptOnDevice('ciphertext', 'token')
+  await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('nip44_decrypt'))
+  signer.deliver({ id: (signer.sent.at(-1) as Request).id, result: 'plain' })
+  expect(await first).toBe('plain')
+  const before = signer.sent.length
+  decryptOnDevice('ciphertext', 'token').catch(() => {})
+  await vi.waitFor(() => expect(signer.sent.slice(before).some((r) => r.method === 'nip44_decrypt')).toBe(true))
+  const locked = signer.sent.findLast((r) => r.method === 'nip44_decrypt') as Request
+  await act(async () => {
+    signer.deliver({ id: locked.id, result: 'auth_url', error: card })
+    signer.deliver({ id: locked.id, result: 'auth_url', error: card })
+  })
+  return locked
+}
+
+const SAFARI =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+const CHROME = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/161.0 Safari/537.36'
+
+describe('Peek when a key that answered here is lost', () => {
+  it('reports once the reason the signer gives on the card, on any browser', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(CHROME)
+    const held = await meetLock('https://id.estiva.app/unlock?app=Peek&lost=gone-mark-kept')
+    await vi.waitFor(() => expect(reported).toEqual(['device key lost (gone-mark-kept), within 10 minutes']))
+    signer.deliver({ id: held.id, result: 'plain' })
+  })
+
+  it('reports once on Safari when the frame lost everything and the signer gives no reason', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(SAFARI)
+    const held = await meetLock('https://id.estiva.app/unlock?app=Peek')
+    await vi.waitFor(() => expect(reported).toEqual(['device key lost (gone), within 10 minutes']))
+    signer.deliver({ id: held.id, result: 'plain' })
+  })
+
+  it('reports nothing on Chrome when the signer gives no reason (the key lives in Estiva ID’s own storage)', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(CHROME)
+    const held = await meetLock('https://id.estiva.app/unlock?app=Peek')
+    await act(async () => {
+      await import('@/lib/errorReports')
+    })
+    expect(reported).toEqual([])
+    signer.deliver({ id: held.id, result: 'plain' })
+  })
+
+  it('reports nothing on Safari after the person signed out of Peek', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(SAFARI)
     const first = decryptOnDevice('ciphertext', 'token')
     await vi.waitFor(() => expect(signer.sent.at(-1)?.method).toBe('nip44_decrypt'))
     signer.deliver({ id: (signer.sent.at(-1) as Request).id, result: 'plain' })
-    expect(await first).toBe('plain')
-    expect(reported).toEqual([])
-
-    // Safari restarted and the frame's copy is gone: the next request meets the lock.
+    await first
+    forgetKeyAnswered()
     const before = signer.sent.length
-    const again = decryptOnDevice('ciphertext', 'token')
-    again.catch(() => {})
+    decryptOnDevice('ciphertext', 'token').catch(() => {})
     await vi.waitFor(() => expect(signer.sent.slice(before).some((r) => r.method === 'nip44_decrypt')).toBe(true))
-    const locked = signer.sent.findLast((r) => r.method === 'nip44_decrypt') as Request
-    // The signer says why on the card's address; Peek reports it, the signer reports nothing.
-    const card = 'https://id.estiva.app/unlock?app=Peek&lost=gone-mark-kept'
-    signer.deliver({ id: locked.id, result: 'auth_url', error: card })
-    signer.deliver({ id: locked.id, result: 'auth_url', error: card })
-    await vi.waitFor(() => expect(reported).toEqual(['device key lost (gone-mark-kept), within a day']))
-    // The person taps; the held request is answered and the card goes.
-    signer.deliver({ id: locked.id, result: 'plain' })
-    expect(await again).toBe('plain')
-    localStorage.clear()
+    const held = signer.sent.findLast((r) => r.method === 'nip44_decrypt') as Request
+    await act(async () => {
+      signer.deliver({ id: held.id, result: 'auth_url', error: 'https://id.estiva.app/unlock?app=Peek' })
+      await import('@/lib/errorReports')
+    })
+    expect(reported).toEqual([])
+    signer.deliver({ id: held.id, result: 'plain' })
   })
 })
 
