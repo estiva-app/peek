@@ -23,9 +23,10 @@
  *
  * ## What this does not do
  *
- * It does not watch the relay. A second device that hid a DM is reflected on
- * the next load, which is the rule the starred set already lives by. Nothing
- * here is more urgent than a star.
+ * It does not watch the relay. Its provider reads it again when the person
+ * comes back to the tab (`refresh`), as it reads the DM list: a DM somebody
+ * else writes in comes back for everyone in it (the relay clears their
+ * `hidden_at`, BUZ-3), and a second device that hid one shows the same way.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { heldToken, useSessionResumed } from '@/auth/heldSession'
@@ -42,6 +43,8 @@ export interface DmVisibilitySync {
   seam: () => RelaySeam | null
   /** Apply a channel locally, then re-read the relay's snapshot. */
   applyHidden: (channelUuid: string, hidden: boolean) => Promise<void>
+  /** Read the relay's snapshot again (BUZ-3: another person's message brings a hidden DM back). */
+  refresh: () => Promise<void>
 }
 
 function seamFrom(relayUrl: string | null | undefined): RelaySeam | null {
@@ -101,5 +104,5 @@ export function useDmVisibilitySync(relayUrl: string | null | undefined): DmVisi
 
   const seam = useCallback(() => seamFrom(relayUrl), [relayUrl])
 
-  return { hidden, state, seam, applyHidden }
+  return { hidden, state, seam, applyHidden, refresh: read }
 }

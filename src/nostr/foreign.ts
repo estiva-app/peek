@@ -944,9 +944,19 @@ export async function createFolderAsViewer(
   const plan = planCreateFolder(token.pubkey, Date.now(), { folder: id, name, ...(visibility === 'private' ? { visibility } : {}) })
   const result = await publishInOrder(plan, relayUrl, token)
   if (result.ok) return { ok: true, id }
-  if (result.index === 0) return { ok: false, reason: result.reason ?? 'The server refused to create the team.' }
+  if (result.index === 0) return { ok: false, reason: teamNameRefusal(result.reason) ?? 'The server refused to create the team.' }
   // The channel exists and is reachable by its id; only the list will not show it.
   return { ok: false, reason: 'The team was created but the server refused to list it. Reload and rename it to try again.' }
+}
+
+/**
+ * A team's name is unique among teams, private ones included (BUZ-3); the
+ * relay refuses a taken one with `invalid: an open channel named "X" already
+ * exists`. Say that in the words a person sees; any other reason stays as sent.
+ */
+export function teamNameRefusal(reason: string | undefined): string | undefined {
+  const taken = reason?.match(/named "(.+)" already exists/)
+  return taken ? `Another team is called ${taken[1]}. Try another name.` : reason
 }
 
 /**
@@ -1014,7 +1024,7 @@ export async function renameFolderAsViewer(
   token: StoredToken,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const result = await publishInOrder(planRenameFolder(token.pubkey, Date.now(), { folder, name }), relayUrl, token)
-  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The server refused the rename.' }
+  return result.ok ? { ok: true } : { ok: false, reason: teamNameRefusal(result.reason) ?? 'The server refused the rename.' }
 }
 
 /**

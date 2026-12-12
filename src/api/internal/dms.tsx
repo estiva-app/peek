@@ -59,13 +59,15 @@ export interface DmVisibilityValue {
   hideDm: (pubkey: string) => Promise<void>
   /** Bring a hidden DM back. Never throws; a failure is logged. */
   reopenDm: (pubkey: string) => Promise<void>
+  /** Read what is hidden again: the other person writing in a hidden DM brings it back (BUZ-3). */
+  refreshHidden: () => Promise<void>
 }
 
 const DmsContext = createContext<{ channels: DmChannelsValue; visibility: DmVisibilityValue } | null>(null)
 
 export function DmsProvider({ children }: { children: ReactNode }) {
   const relayUrl = RELAY_URL
-  const { hidden, state: visibilityState, seam, applyHidden } = useDmVisibilitySync(relayUrl)
+  const { hidden, state: visibilityState, seam, applyHidden, refresh } = useDmVisibilitySync(relayUrl)
   const [byPartner, setByPartner] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [channelsState, setChannelsState] = useState<'unknown' | 'present'>('unknown')
   /** A read that lands after a channel was minted here must not drop it. */
@@ -108,7 +110,14 @@ export function DmsProvider({ children }: { children: ReactNode }) {
     frequency is the right price for that, and a 30 s poll across every open
     tab is not (PER-13's budget).
   */
-  useRefreshTriggers(() => void read(), { enabled: !!relayUrl, interval: false })
+  useRefreshTriggers(
+    () => {
+      void read()
+      // A DM somebody else wrote in is no longer hidden on the relay (BUZ-3).
+      void refresh()
+    },
+    { enabled: !!relayUrl, interval: false },
+  )
 
   const record = useCallback((pubkey: string, channelUuid: string) => {
     minted.current.set(pubkey, channelUuid)
@@ -191,9 +200,9 @@ export function DmsProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       channels: { state: channelsState, channelOf, partners, ensureChannel },
-      visibility: { state: visibilityState, isDmHidden, canHideDm, hideDm, reopenDm },
+      visibility: { state: visibilityState, isDmHidden, canHideDm, hideDm, reopenDm, refreshHidden: refresh },
     }),
-    [channelsState, channelOf, partners, ensureChannel, visibilityState, isDmHidden, canHideDm, hideDm, reopenDm],
+    [channelsState, channelOf, partners, ensureChannel, visibilityState, isDmHidden, canHideDm, hideDm, reopenDm, refresh],
   )
 
   return <DmsContext.Provider value={value}>{children}</DmsContext.Provider>

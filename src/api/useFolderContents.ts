@@ -18,6 +18,7 @@ import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { createListingCache, type ListingLoad } from '@/platform/listingCache'
 import { useListing } from '@/platform/useListing'
 import { listedNow, startedFilesIn, useStartedTopicsVersion } from './pendingTopics'
+import { watchTeamNames } from './liveTeamNames'
 
 /**
  * Navigation by Folder — RFC 0.4 §4 and §5.
@@ -498,6 +499,9 @@ export function useFolders({ read: reads = true }: {
   // The relay's answer, once there is one; until then, the copy's — unless the relay refused the person outright.
   const refused = snapshot.error !== undefined && ['not_a_member', 'refused'].includes(relayFailureKind(snapshot.error))
   const held = snapshot.value !== undefined ? snapshot.value : refused ? undefined : seeded
+  // Another person's rename comes in live (BUZ-3): only the relay's listing is watched, never the copy's.
+  const listed = reads ? snapshot.value : undefined
+  useEffect(() => (listed ? watchTeamNames(listed, reload) : undefined), [listed, reload])
   // A first read that failed draws as an empty workspace, as it always has; a signed-out answer is `null`.
   const folders = held !== undefined ? held : snapshot.error !== undefined ? [] : null
   return { folders, signedOut: held === null, failed: held === undefined && snapshot.error !== undefined, retrying: snapshot.retrying, reload }
