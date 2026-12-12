@@ -4,7 +4,13 @@ import { useEstivaIdSession } from './useEstivaIdSession'
 import { AuthShell } from './shell/AuthShell'
 import { markEntered, useAuthShell } from './shell/useAuthShell'
 import { revealLivePage } from '@/lib/pagePicture'
-import { keyOpensInFrame, tapFrameUrl, useLockedKeyUrl } from '@/nostr/deviceKeys'
+import {
+  checkKeyWhileSignedOut,
+  forgetKeyAnswered,
+  keyOpensInFrame,
+  tapFrameUrl,
+  useLockedKeyUrl,
+} from '@/nostr/deviceKeys'
 
 /**
  * Router-level auth gate.
@@ -103,5 +109,10 @@ function AuthShellHost() {
   const { state, onContinue } = useAuthShell()
   // A saved Desk a new tab showed must not stand over the sign-in screen.
   useEffect(() => revealLivePage(), [])
+  // Signed out: Safari's copy of the key in Peek's frame is wiped too, and its loss is no surprise later.
+  useEffect(() => {
+    forgetKeyAnswered()
+    return checkKeyWhileSignedOut()
+  }, [])
   return <AuthShell state={state} onContinue={onContinue} />
 }

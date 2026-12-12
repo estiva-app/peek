@@ -80,9 +80,78 @@ function signerHere(): DeviceSigner | undefined {
         return () => window.removeEventListener('message', listener)
       },
     }),
-    onLocked: setLocked,
+    onLocked: lockedHere,
+    // Only once every request that met the lock has its answer: another request finishing says nothing about the key.
+    onUnlocked: () => setLocked(null),
   })
   return made
+}
+
+/**
+ * A note in Peek's own storage that the key answered here (PEEKS-6). Safari
+ * keeps the key in Peek's frame storage, apart from Peek's own; a lock after
+ * the key answered here, with no sign-out since, means Safari lost it, and is
+ * reported once (Miky's iPhone asked again after a restart, 12 Dec).
+ */
+const KEY_ANSWERED = 'estiva.peek.keyAnsweredAt'
+
+function noteAnswered(): void {
+  try {
+    if (!keys().viaEstivaId && !localStorage.getItem(KEY_ANSWERED))
+      localStorage.setItem(KEY_ANSWERED, String(Date.now()))
+  } catch {
+    // No storage: nothing to compare with later.
+  }
+}
+
+/** Signed out: the key is expected to be gone, so a later lock is no loss. */
+export function forgetKeyAnswered(): void {
+  try {
+    localStorage.removeItem(KEY_ANSWERED)
+  } catch {
+    // No storage.
+  }
+}
+
+let lossReported = false
+
+function lockedHere(url: string): void {
+  try {
+    const at = Number(localStorage.getItem(KEY_ANSWERED))
+    // The signer says why it has no key (`lost=` on the card's address): it reports nothing itself.
+    const why = new URL(url).searchParams.get('lost')
+    const known = why && /^[a-z-]{1,24}$/.test(why) ? why : undefined
+    if (!lossReported && (known || (at && keyOpensInFrame()))) {
+      // Once per page: every held request meets the same lock.
+      lossReported = true
+      localStorage.removeItem(KEY_ANSWERED)
+      const since = !at
+        ? 'not answered here before'
+        : Date.now() - at < 86_400_000
+          ? 'within a day'
+          : 'after a day or more'
+      const lost = new Error(`device key lost (${known ?? 'gone'}), ${since}`)
+      // Loaded here, not at the top: the reporter reads the page and the sign-in when it loads.
+      void import('@/lib/errorReports').then(({ errorReporter }) => errorReporter.report(lost, 'error')).catch(() => {})
+    }
+  } catch {
+    // Reporting never stands between the person and the card.
+  }
+  setLocked(url)
+}
+
+/**
+ * On Peek's sign-in screen: load the signer once, so on Safari, where the key
+ * sits in Peek's own frame storage, a sign-out of Estiva ID also wipes it
+ * there (its first check hears the sign-in ended). Returns the cleanup.
+ */
+export function checkKeyWhileSignedOut(): () => void {
+  if (typeof location === 'undefined' || !SIGNER_ANSWERS_HOSTS.includes(location.hostname)) return () => {}
+  const frame = document.createElement('iframe')
+  frame.hidden = true
+  frame.src = `${ESTIVA_ID_ORIGIN}/signer`
+  document.body.appendChild(frame)
+  return () => frame.remove()
 }
 
 type LegacySign = (unsigned: UnsignedEvent, token: string, expectedPubkey?: string) => Promise<SignedEvent>
@@ -94,8 +163,12 @@ export function bindLegacySign(sign: LegacySign): void {
   legacySign = sign
 }
 
-/** The key opened, or a request was answered: nothing waits on the Continue card any more. */
-const opened = <T>(answer: Promise<T>): Promise<T> => answer.finally(() => setLocked(null))
+/** A request answered: note that the key answered on this browser (see {@link KEY_ANSWERED}). */
+const answered = <T>(answer: Promise<T>): Promise<T> =>
+  answer.then((result) => {
+    noteAnswered()
+    return result
+  })
 
 let keysMade: DeviceFirst | undefined
 /** Made on first use, so importing this reads no configuration. */
@@ -111,6 +184,6 @@ const keys = (): DeviceFirst =>
   }))
 
 export const signOnDevice = (unsigned: UnsignedEvent, token: string, expectedPubkey?: string) =>
-  opened(keys().sign(unsigned, token, expectedPubkey))
-export const encryptOnDevice = (plaintext: string, token: string) => opened(keys().encrypt(plaintext, token))
-export const decryptOnDevice = (ciphertext: string, token: string) => opened(keys().decrypt(ciphertext, token))
+  answered(keys().sign(unsigned, token, expectedPubkey))
+export const encryptOnDevice = (plaintext: string, token: string) => answered(keys().encrypt(plaintext, token))
+export const decryptOnDevice = (ciphertext: string, token: string) => answered(keys().decrypt(ciphertext, token))
