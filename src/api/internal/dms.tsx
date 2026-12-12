@@ -59,6 +59,8 @@ export interface DmVisibilityValue {
   hideDm: (pubkey: string) => Promise<void>
   /** Bring a hidden DM back. Never throws; a failure is logged. */
   reopenDm: (pubkey: string) => Promise<void>
+  /** Read what is hidden again: the other person writing in a hidden DM brings it back (BUZ-3). */
+  refreshHidden: () => Promise<void>
 }
 
 const DmsContext = createContext<{ channels: DmChannelsValue; visibility: DmVisibilityValue } | null>(null)
@@ -198,9 +200,9 @@ export function DmsProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       channels: { state: channelsState, channelOf, partners, ensureChannel },
-      visibility: { state: visibilityState, isDmHidden, canHideDm, hideDm, reopenDm },
+      visibility: { state: visibilityState, isDmHidden, canHideDm, hideDm, reopenDm, refreshHidden: refresh },
     }),
-    [channelsState, channelOf, partners, ensureChannel, visibilityState, isDmHidden, canHideDm, hideDm, reopenDm],
+    [channelsState, channelOf, partners, ensureChannel, visibilityState, isDmHidden, canHideDm, hideDm, reopenDm, refresh],
   )
 
   return <DmsContext.Provider value={value}>{children}</DmsContext.Provider>

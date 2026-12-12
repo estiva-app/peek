@@ -22,6 +22,7 @@ import { useDebug } from '@/lib/debug'
 import { useLastSelection } from '@/lib/lastSelection'
 import { rememberRecent } from '@/lib/recents'
 import { useTabTitle } from '@/lib/useTabTitle'
+import { useHiddenDmsComeBack } from './useHiddenDmsComeBack'
 
 /**
  * The People page: starred people and everyone in the workspace on the left,
@@ -33,8 +34,9 @@ export function PeoplePage() {
   const { dmId: lastDmId, setLastDmId } = useLastSelection()
   const { id: routeId } = useParams<{ id: string }>()
   const { entries: starredEntries, isLoading: starredLoading } = useStarred()
-  const { isDmHidden, canHideDm, hideDm: hideDmRemote } = useDmVisibility()
+  const { isDmHidden, canHideDm, hideDm: hideDmRemote, refreshHidden } = useDmVisibility()
   const { partners } = useDmChannels()
+  useHiddenDmsComeBack(partners, isDmHidden, dmHasUnread, refreshHidden)
   const { state: debug } = useDebug()
   const showUnreads = debug.unreads.people
 
