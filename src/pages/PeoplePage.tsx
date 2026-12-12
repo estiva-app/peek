@@ -36,7 +36,7 @@ export function PeoplePage() {
   const { entries: starredEntries, isLoading: starredLoading } = useStarred()
   const { isDmHidden, canHideDm, hideDm: hideDmRemote, refreshHidden } = useDmVisibility()
   const { partners } = useDmChannels()
-  useHiddenDmsComeBack(partners, isDmHidden, dmHasUnread, refreshHidden)
+  useHiddenDmsComeBack(partners, isDmHidden, dmHasUnread, dmNews, refreshHidden)
   const { state: debug } = useDebug()
   const showUnreads = debug.unreads.people
 
