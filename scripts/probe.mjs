@@ -136,12 +136,9 @@ if (keyed) {
   } catch (error) {
     fail(`the key profile for ${options.as}: ${String(error.message ?? error).split('\n')[0]}`)
   }
-  // A killed run removes its copy too: it holds the identity's key.
-  for (const signal of ['SIGINT', 'SIGTERM'])
-    process.once(signal, () => {
-      rmSync(profile, { recursive: true, force: true })
-      process.exit(130)
-    })
+  // Every way out removes the copy, `fail()`'s process.exit and a kill included: it holds the identity's key.
+  process.on('exit', () => rmSync(profile, { recursive: true, force: true }))
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
 }
 const browser = keyed ? null : await chromium.launch({ executablePath })
 // PROBE_CHROME_TRACE=<file>: a Chrome performance trace of every tab for the whole run, for a page's first bytes,

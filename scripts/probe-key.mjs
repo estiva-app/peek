@@ -72,12 +72,14 @@ export function forgetKeyProfile(as) {
   rmSync(join(KEYS, `key-${as}`), { recursive: true, force: true })
 }
 
-/** Remove run copies a killed process left over an hour ago: each holds a key. */
+/** Remove run copies, and half-made key profiles, that a killed process left over an hour ago: each holds a key. */
 function sweepCopies() {
   const hourAgo = Date.now() - 3_600_000
-  for (const name of readdirSync(tmpdir())) {
-    if (!name.startsWith('estiva-probe-')) continue
-    const path = join(tmpdir(), name)
+  const left = [
+    ...readdirSync(tmpdir()).filter((name) => name.startsWith('estiva-probe-')).map((name) => join(tmpdir(), name)),
+    ...readdirSync(KEYS).filter((name) => name.includes('.making-')).map((name) => join(KEYS, name)),
+  ]
+  for (const path of left) {
     try {
       if (statSync(path).mtimeMs < hourAgo) rmSync(path, { recursive: true, force: true })
     } catch {
