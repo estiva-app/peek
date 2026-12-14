@@ -36,6 +36,8 @@ const object = {
 let answers: Record<string, string> = {}
 /** What the resolver holds for files other than PAGE, by address: absent while it is still loading. */
 let held: Record<string, unknown> = {}
+/** Files whose answer has not come back yet. */
+let loading: Record<string, true> = {}
 const resolvedOf = (ref: string) => {
   const value = ref.replace(/^nostr:/, '')
   if (value === naddr) return [[ref, object]]
@@ -43,8 +45,6 @@ const resolvedOf = (ref: string) => {
   if (address) return [[ref, held[address]]]
   return Object.keys(loading).some((a) => addrToNaddr(a, []) === value) ? [] : [[ref, null]]
 }
-/** Files whose answer has not come back yet. */
-let loading: Record<string, true> = {}
 
 vi.mock('@/api', () => ({
   // Whether a file that came back as nothing was deleted, and the links in a message's words: neither asked here.
