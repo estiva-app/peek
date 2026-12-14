@@ -29,6 +29,12 @@ describe('fileMembers — an agent’s file lists its owner (THEJ-2)', () => {
     setAgentOwners([{ pubkey: AUTHOR }])
     expect([...foldFileMembers(FILE, []).keys()]).toEqual([AUTHOR])
   })
+
+  it('a bot whose profile names no person, such as the relay’s own, is nobody: its file lists no one for it, and its Add of somebody still stands (NOA-5)', () => {
+    setAgentOwners([{ pubkey: AUTHOR, bot: true }])
+    expect([...foldFileMembers(FILE, []).keys()]).toEqual([])
+    expect([...foldFileMembers(FILE, [change(AUTHOR, BEA, true, 10)]).keys()]).toEqual([BEA])
+  })
 })
 
 describe('fileMembers (REA-3)', () => {

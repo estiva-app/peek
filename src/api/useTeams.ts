@@ -16,6 +16,7 @@ import { explainUnread, newestFirst, type RowNewsItem } from './rowNews'
 import type { TeamFacts } from './placeDots'
 import { reactionNews } from './reactionNews'
 import { useReactionsToMe } from './useReactionsToMe'
+import { usePersonOf, type PersonOf } from './people'
 import type { UnreadDotTone } from '@estiva-app/ui'
 
 export { entryNames, type ListedEntry }
@@ -157,12 +158,18 @@ export function teamFolders(folders: readonly FolderSummary[]): FolderSummary[] 
 /** A team's chat's address: its Folder's channel. */
 const chatAddressOf = (folder: FolderSummary) => folder.channel ?? `39000::${folder.id}`
 
-/** A team from its Folder and the facts read for it. Pure, so the rules are tested without a relay. */
-export function teamOf(folder: FolderSummary, read: TeamsRead, viewer: string): Team {
+/**
+ * A team from its Folder and the facts read for it. Pure, so the rules are tested without a relay.
+ *
+ * Its members are people only, by the one shared question (NOA-5): a row the relay still lists for a person's agent, or
+ * for an agent that is nobody's, is no member and is not counted, wherever the team's list is drawn.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
+ */
+export function teamOf(folder: FolderSummary, read: TeamsRead, viewer: string, personOf?: PersonOf): Team {
   const roster = read.rosters[folder.id] ?? []
   const listing = read.listings[folder.id] ?? []
   const list: TeamsList | undefined = read.teamsList.state === 'present' ? read.teamsList.list : undefined
-  const members = teamMembersOf(folder.id, roster)
+  const members = teamMembersOf(folder.id, roster).filter((member) => !personOf || personOf(member.pubkey) === member.pubkey)
   const isMember = members.some((member) => member.pubkey === viewer)
   const archived = !!folder.archived
   const chatAddress = chatAddressOf(folder)
@@ -224,10 +231,11 @@ export function useTeams({ read = true }: {
     await load(key, ids, chats, true)
   }, [key, ids, chats])
 
+  const personOf = usePersonOf()
   const teams = useMemo(() => {
     if (!folderList || !viewer || !state.read) return null
     const read = state.read
-    if (state.key === key) return folderList.map((folder) => teamOf(folder, read, viewer))
+    if (state.key === key) return folderList.map((folder) => teamOf(folder, read, viewer, personOf))
     /*
       Another set of teams is being read (one was just made, or one went): the last read's teams stay drawn meanwhile,
       and a team that read did not cover waits for its own, rather than every list going back to a skeleton (Katerina,
@@ -237,8 +245,8 @@ export function useTeams({ read = true }: {
     const [whose, idsRead = ''] = state.key.split('|')
     if (whose !== viewer) return null
     const covered = new Set(idsRead.split(','))
-    return folderList.filter((folder) => covered.has(folder.id)).map((folder) => teamOf(folder, read, viewer))
-  }, [folderList, viewer, state, key])
+    return folderList.filter((folder) => covered.has(folder.id)).map((folder) => teamOf(folder, read, viewer, personOf))
+  }, [folderList, viewer, state, key, personOf])
 
   return { teams, failed: (state.key === key && state.failed) || (foldersFailed && !retrying), reload }
 }

@@ -3,7 +3,7 @@ import { IconBell, IconBellOff, IconBellRinging } from '@tabler/icons-react'
 import { MembersPill, Menu, MenuItem, MenuSection, ToolbarButton, WhoFollowsDialog, type MembersDialogCandidate, type MembersDialogMember } from '@estiva-app/ui'
 import type { SwitchChoice } from '@estiva-app/conversation'
 import type { People } from '@estiva-app/interop'
-import type { FollowTarget, PlaceFollow } from '@/api'
+import { personOfProfiles, type FollowTarget, type PlaceFollow } from '@/api'
 import { useToast } from '@/lib/toast'
 
 /** How many faces the pill draws; the count says the rest. */
@@ -85,7 +85,10 @@ export function usePlaceFollowControls({
   const person = (pubkey: string) => directory?.[pubkey] ?? people?.[pubkey] ?? {}
   // The em dash for an unnameable person, as `Person` renders — never the key (FEE-1).
   const named = (pubkey: string) => (pubkey === me ? 'You' : (person(pubkey).displayName ?? '—'))
-  const row = (pubkey: string): MembersDialogMember => ({ id: pubkey, name: named(pubkey), picture: person(pubkey).picture, bot: person(pubkey).bot === true })
+  // People only, by the one shared question (NOA-5): who follows lists none of an agent, and Add offers none.
+  const personOf = personOfProfiles(directory, people)
+  const isPerson = (pubkey: string) => personOf(pubkey) === pubkey
+  const row = (pubkey: string): MembersDialogMember => ({ id: pubkey, name: named(pubkey), picture: person(pubkey).picture })
 
   const listed = follow.listed ?? []
   const state = follow.state
@@ -167,7 +170,7 @@ export function usePlaceFollowControls({
   const pill =
     target && follow.listed ? (
       <MembersPill
-        members={listed.slice(0, PILL_FACES).map((l) => ({ name: named(l.pubkey), picture: person(l.pubkey).picture, bot: person(l.pubkey).bot === true }))}
+        members={listed.slice(0, PILL_FACES).map((l) => ({ name: named(l.pubkey), picture: person(l.pubkey).picture }))}
         count={listed.length}
         onClick={() => setOpen('list')}
       />
@@ -177,7 +180,7 @@ export function usePlaceFollowControls({
   // a member beside its person, and the relay refuses its Add (Miky, CLAU-7).
   // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
   const candidates: MembersDialogCandidate[] = Object.entries(directory ?? {})
-    .filter(([pubkey, profile]) => pubkey !== me && profile.bot !== true)
+    .filter(([pubkey]) => pubkey !== me && isPerson(pubkey))
     .map(([pubkey, profile]) => ({ id: pubkey, label: profile.displayName ?? '—', picture: profile.picture }))
 
   const dialog = open ? (

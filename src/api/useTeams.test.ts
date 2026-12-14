@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
-import { buildMembershipChange, serializeTeamsBlob, parseTeamsBlob, switchStateOf } from '@estiva-app/conversation'
+import { buildMembershipChange, personOfFrom, serializeTeamsBlob, parseTeamsBlob, switchStateOf } from '@estiva-app/conversation'
 import { encodeNpub, type SignedEvent } from '@estiva-app/protocol'
 import { signed } from '@/test/wireRelay'
 import { topicFollowingOf } from './placeDots'
@@ -39,6 +39,13 @@ describe('teamOf', () => {
     expect(team.members.map((m) => m.pubkey)).toEqual([MIKY, AGENT])
     expect(team.isMember).toBe(true)
     expect(teamOf(folder, read([MIKY, AGENT]), KATERINA).isMember).toBe(false)
+  })
+
+  it('asked whose key each row is, lists and counts people only: a person’s agent or a bot naming nobody still on the relay’s list is no member (NOA-5)', () => {
+    const SERVICE = 'f'.repeat(64)
+    const personOf = personOfFrom([{ pubkey: AGENT, bot: true, owner: MIKY }, { pubkey: SERVICE, bot: true }])
+    const team = teamOf(folder, read([MIKY, AGENT, SERVICE, KATERINA]), KATERINA, personOf)
+    expect(team.members.map((m) => m.pubkey)).toEqual([MIKY, KATERINA])
   })
 
   it('says which of what it lists are its spaces', () => {

@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SignedEvent } from '@estiva-app/protocol'
+import { personOfFrom, type PersonOf } from '@estiva-app/conversation'
 import { PEOPLE as MOCK_PEOPLE } from '@/data/peopleData'
 import { validToken, type StoredToken } from '@/auth/estivaId'
 import { heldToken } from '@/auth/heldSession'
@@ -193,6 +194,22 @@ export function useWorkspaceProfiles(): WorkspaceProfile[] | undefined {
   return useMemo(() => (hasRelay && events ? [...profilesFor(events).values()] : undefined), [events])
 }
 
+/** The same question from profiles in hand, for a list drawn from a directory passed as props. */
+export { personOfProfiles } from '@/nostr/agentOwners'
+export type { PersonOf }
+
+/**
+ * Whom each key stands for (§11.8): a person, a person's agent's person, or
+ * `null` for an agent that is nobody's. The one question every member list and
+ * Add picker asks; a list holds `k` only when `personOf(k) === k`.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
+ */
+export function usePersonOf(): PersonOf {
+  const profiles = useWorkspaceProfiles()
+  return useMemo(() => personOfFrom(profiles ?? []), [profiles])
+}
+
 /**
  * The signed-in pubkey and its profile, if it has one (REM-6).
  *
@@ -211,11 +228,11 @@ export function useViewerProfile(): { pubkey: string; profile?: WorkspaceProfile
 }
 
 /**
- * A person's face as a members pill draws it — their name, their picture, and whether they are an agent — by their key:
- * the team page's own, shared with Explore (Katerina, 17 November: "the members and their avatars is known already").
- * Someone Peek cannot name yet is a dash, as the team page drew them.
+ * A person's face as a members pill draws it — their name and their picture — by their key: the team page's own,
+ * shared with Explore (Katerina, 17 November: "the members and their avatars is known already"). Members are people
+ * only (NOA-5), so no face here is an agent's. Someone Peek cannot name yet is a dash, as the team page drew them.
  */
-export function useFaceOf(): (pubkey: string) => { name: string; picture?: string; bot?: boolean } {
+export function useFaceOf(): (pubkey: string) => { name: string; picture?: string } {
   const names = useMentionNames()
   const roster = usePeople()
   return useMemo(() => {
@@ -223,7 +240,7 @@ export function useFaceOf(): (pubkey: string) => { name: string; picture?: strin
     const pictured = new Map((roster ?? []).flatMap((person) => (person.pubkey && person.avatarSrc ? [[person.pubkey, person.avatarSrc] as const] : [])))
     return (pubkey: string) => {
       const picture = pictured.get(pubkey)
-      return { name: named.get(pubkey)?.name ?? '—', ...(picture ? { picture } : {}), ...(named.get(pubkey)?.bot ? { bot: true } : {}) }
+      return { name: named.get(pubkey)?.name ?? '—', ...(picture ? { picture } : {}) }
     }
   }, [names, roster])
 }

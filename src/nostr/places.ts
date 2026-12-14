@@ -27,7 +27,7 @@ import {
 } from '@estiva-app/conversation'
 import type { QueryFn } from '@estiva-app/interop'
 import type { StoredToken } from '@/auth/estivaId'
-import { ownerOfAgent } from './agentOwners'
+import { personOf } from './agentOwners'
 import { publishSigned, signViaEstivaId } from './bridge'
 import { decryptBlob, encryptBlob } from './appData'
 import { viewerQuery } from './foreign'
@@ -82,7 +82,7 @@ export async function readPlace(
   const teamsList = await readTeamsListFrom(own, decrypt)
   return {
     // `ownerOf`: a place an agent made has its owner in it, as its author (THEJ-2).
-    facts: { events: placeEvents, roster, listing, ownerOf: ownerOfAgent, ...(teamsList.state === 'present' ? { teams: teamsList.list } : {}) },
+    facts: { events: placeEvents, roster, listing, ownerOf: personOf, ...(teamsList.state === 'present' ? { teams: teamsList.list } : {}) },
     teamsList,
   }
 }
