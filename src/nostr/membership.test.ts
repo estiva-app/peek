@@ -100,6 +100,15 @@ describe('foldMemberships — SPEC §11.8 over what the relay returned', () => {
     const level = change(THEIRS, `follow:${ME}`, 'all', ME, ME)
     expect(foldMemberships(ME, [tagsMe, someoneElses, level, mine], NOW).named?.map((e) => e.id)).toEqual([mine.id, tagsMe.id])
   })
+
+  it('files a join, a leave or a level under the topic it names, never under its team, so the topic’s dot sees it (TEA-6)', () => {
+    // A topic's change carries the topic in `a` and its team in `h`: the dot is judged on the topic's own list.
+    const joined = change(THEIRS, `member:${ME}`, 'true', ME, ME, NOW - 300)
+    const level = change(THEIRS, `follow:${ME}`, 'all', ME, ME, NOW - 200)
+    const { changes } = foldMemberships(ME, [joined, level], NOW)
+    expect(changes.get(THEIRS)?.map((e) => e.id)).toEqual([joined.id, level.id])
+    expect(changes.get(FOLDER)).toBeUndefined()
+  })
 })
 
 describe('foldMemberships — what the viewer\'s own agent created is theirs (THEJ-2)', () => {

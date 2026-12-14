@@ -237,6 +237,13 @@ describe('what names the viewer on a file the topic lists, or one level under it
   const atImportant = [added(T0 + 10)]
   const atAll = [added(T0 + 10), level(T0 + 15, 'all')]
 
+  it('on a muted topic, a comment on a listed file lights only when it names the viewer, even at All', () => {
+    const mutedLights = (events: SignedEvent[]) =>
+      listedHaveUnread([{ file: ISSUE, events }], { me: ME, following: following(atAll), muted: true, merged: {}, floor: FLOOR })
+    expect(mutedLights([comment(ISSUE, 'news', T0 + 50)])).toBe(false)
+    expect(mutedLights([comment(ISSUE, 'names', T0 + 50, { content: NAMES_ME })])).toBe(true)
+  })
+
   it('at Important, a mention of the viewer on a listed file lights the topic', () => {
     expect(lightsOn(PROJECT, [comment(PROJECT, 'mention', T0 + 50, { content: NAMES_ME })], atImportant)).toBe(true)
   })

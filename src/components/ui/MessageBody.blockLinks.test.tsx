@@ -34,6 +34,17 @@ const object = {
   actions: [],
 }
 let answers: Record<string, string> = {}
+/** What the resolver holds for files other than PAGE, by address: absent while it is still loading. */
+let held: Record<string, unknown> = {}
+const resolvedOf = (ref: string) => {
+  const value = ref.replace(/^nostr:/, '')
+  if (value === naddr) return [[ref, object]]
+  const address = Object.keys(held).find((a) => addrToNaddr(a, []) === value)
+  if (address) return [[ref, held[address]]]
+  return Object.keys(loading).some((a) => addrToNaddr(a, []) === value) ? [] : [[ref, null]]
+}
+/** Files whose answer has not come back yet. */
+let loading: Record<string, true> = {}
 
 vi.mock('@/api', () => ({
   // Whether a file that came back as nothing was deleted, and the links in a message's words: neither asked here.
@@ -46,7 +57,7 @@ vi.mock('@/api', () => ({
   isFromCopy: () => false,
   // What the app's one resolver answers for each link (§7.7): a block link, its file.
   useLinkResolver: () => (url: string) => answers[url],
-  useResolvedReferences: (refs: string[]) => Object.fromEntries(refs.map((r) => [r, r.replace(/^nostr:/, '') === naddr ? object : null])),
+  useResolvedReferences: (refs: string[]) => Object.fromEntries(refs.flatMap(resolvedOf)),
   useHeldObject: () => ({ object: 'loading', reload: async () => {}, gone: false }),
   useForeignObjects: () => ({ applyAction: async () => ({ ok: true }) }),
   useWorkspaceDirectory: () => ({}),
@@ -65,6 +76,8 @@ const rows = (c: HTMLElement) => [...c.querySelectorAll('[data-link-row]')].map(
 
 beforeEach(() => {
   answers = { [BLOCK_LINK]: PAGE }
+  held = {}
+  loading = {}
 })
 
 describe('a link to one block reads as its file', () => {
@@ -108,6 +121,29 @@ describe('a link to one block reads as its file', () => {
     const c = show(`see ${UNREAD_LINK} here`)
     expect(c.textContent).toContain(UNREAD_LINK)
     expect(c.textContent).not.toContain('Plan the launch')
+  })
+
+  it('stays the URL as written, with no chip or row, when its file answered as one the reader cannot open', () => {
+    const LOCKED = `30851:${SHIP}:${'b'.repeat(8)}-0000-4000-8000-000000000000`
+    answers[UNREAD_LINK] = LOCKED
+    held[LOCKED] = { ...object, ref: LOCKED, address: LOCKED, slots: { title: { value: 'Secret plan' } }, unreachable: true }
+    for (const body of [`see ${UNREAD_LINK} here`, UNREAD_LINK]) {
+      const c = show(body)
+      expect(c.textContent).toContain(UNREAD_LINK)
+      expect(c.textContent).not.toContain('Secret plan')
+      expect(rows(c)).toEqual([])
+    }
+  })
+
+  it('stays the URL as written while its file is still loading, rather than an empty chip or row', () => {
+    const LATER = `30851:${SHIP}:${'c'.repeat(8)}-0000-4000-8000-000000000000`
+    answers[UNREAD_LINK] = LATER
+    loading[LATER] = true
+    for (const body of [`see ${UNREAD_LINK} here`, UNREAD_LINK]) {
+      const c = show(body)
+      expect(c.textContent).toContain(UNREAD_LINK)
+      expect(rows(c)).toEqual([])
+    }
   })
 })
 
