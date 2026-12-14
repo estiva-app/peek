@@ -65,11 +65,11 @@ export function useFileMembers(address: string | undefined): {
     if (!lastRead.has(address) || !isConversationHeld(address)) void reload()
     return onFileNews(address, (news) => {
       const held = lastRead.get(address)
-      // An agent is never listed: its comment could change the list only by adding its person (NOA-4), and an agent
-      // that is nobody's changes nothing.
+      // An agent is never listed: its comment could change the list only by adding its person (NOA-4). An agent that is
+      // nobody's is never listed either, but its comment can still add someone it names, so it is read again.
       const changes = (author: string) => {
         const person = personOf(author)
-        return person !== null && !held?.has(person)
+        return person === null || !held?.has(person)
       }
       if (news.object || !held || news.authors.some(changes)) void reload()
     })

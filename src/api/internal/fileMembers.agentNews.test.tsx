@@ -51,4 +51,12 @@ describe("a comment on an open file, and its Members (NOA-4)", () => {
     await act(async () => listeners.forEach((l) => l({ object: false, mentions: false, authors: [QA1] })))
     await waitFor(() => expect(queryRelay.mock.calls.length).toBeGreaterThan(reads))
   })
+
+  it('re-reads when the comment is by a bot that is nobody’s, whose comment can still add someone it names (NOA-5)', async () => {
+    const SERVICE = 'f'.repeat(64)
+    const reads = await opened()
+    setAgentOwners([{ pubkey: CLAUDE, owner: MIKY }, { pubkey: SERVICE, bot: true }])
+    await act(async () => listeners.forEach((l) => l({ object: false, mentions: false, authors: [SERVICE] })))
+    await waitFor(() => expect(queryRelay.mock.calls.length).toBeGreaterThan(reads))
+  })
 })

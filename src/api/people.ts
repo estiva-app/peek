@@ -228,11 +228,11 @@ export function useViewerProfile(): { pubkey: string; profile?: WorkspaceProfile
 }
 
 /**
- * A person's face as a members pill draws it — their name, their picture, and whether they are an agent — by their key:
- * the team page's own, shared with Explore (Katerina, 17 November: "the members and their avatars is known already").
- * Someone Peek cannot name yet is a dash, as the team page drew them.
+ * A person's face as a members pill draws it — their name and their picture — by their key: the team page's own,
+ * shared with Explore (Katerina, 17 November: "the members and their avatars is known already"). Members are people
+ * only (NOA-5), so no face here is an agent's. Someone Peek cannot name yet is a dash, as the team page drew them.
  */
-export function useFaceOf(): (pubkey: string) => { name: string; picture?: string; bot?: boolean } {
+export function useFaceOf(): (pubkey: string) => { name: string; picture?: string } {
   const names = useMentionNames()
   const roster = usePeople()
   return useMemo(() => {
@@ -240,7 +240,7 @@ export function useFaceOf(): (pubkey: string) => { name: string; picture?: strin
     const pictured = new Map((roster ?? []).flatMap((person) => (person.pubkey && person.avatarSrc ? [[person.pubkey, person.avatarSrc] as const] : [])))
     return (pubkey: string) => {
       const picture = pictured.get(pubkey)
-      return { name: named.get(pubkey)?.name ?? '—', ...(picture ? { picture } : {}), ...(named.get(pubkey)?.bot ? { bot: true } : {}) }
+      return { name: named.get(pubkey)?.name ?? '—', ...(picture ? { picture } : {}) }
     }
   }, [names, roster])
 }
