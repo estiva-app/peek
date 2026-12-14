@@ -1291,7 +1291,7 @@ function loadDirectory(relayUrl: string, token: StoredToken): Promise<People> {
     .then((people) => {
       directoryCache = { at: Date.now(), people }
       // Who each agent works for, before any fold of a file's or a topic's members that waits on this read (THEJ-2).
-      setAgentOwners(Object.entries(people).map(([pubkey, profile]) => ({ pubkey, owner: profile.owner })))
+      setAgentOwners(Object.entries(people).map(([pubkey, profile]) => ({ pubkey, ...(profile.bot ? { bot: true } : {}), ...(profile.owner ? { owner: profile.owner } : {}) })))
       return people
     })
     .finally(() => {

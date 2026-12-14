@@ -19,12 +19,19 @@ const roster = [
   { id: ANA, pubkey: ANA, name: 'Ana Duarte', avatarSrc: undefined },
   { id: AGENT, pubkey: AGENT, name: 'Ana Claude', avatarSrc: undefined, bot: true },
 ]
-vi.mock('@/api', () => ({
-  usePeople: () => roster,
-  useMentionNames: () => roster.map((p) => ({ pubkey: p.pubkey, name: p.name, bot: p.bot })),
-  useMembership: () => ({ me: ME }),
-  usePeekActions: () => ({ addToTeam: vi.fn(async () => ({ ok: true })) }),
-}))
+// The shared question itself is real (NOA-5): whose agent a key is comes from the same profiles.
+vi.mock('@/api', async () => {
+  const { personOfFrom } = await vi.importActual<typeof import('@estiva-app/conversation')>('@estiva-app/conversation')
+  const { personOfProfiles } = await vi.importActual<typeof import('@/nostr/agentOwners')>('@/nostr/agentOwners')
+  return {
+    usePeople: () => roster,
+    useMentionNames: () => roster.map((p) => ({ pubkey: p.pubkey, name: p.name, bot: p.bot })),
+    usePersonOf: () => personOfFrom(roster),
+    personOfProfiles,
+    useMembership: () => ({ me: ME }),
+    usePeekActions: () => ({ addToTeam: vi.fn(async () => ({ ok: true })) }),
+  }
+})
 vi.mock('@/lib/toast', () => ({ useToast: () => ({ showToast: () => {} }) }))
 
 /** The names the picker offers for what was typed. An option's text is its avatar's initials, then the name. */

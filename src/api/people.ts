@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SignedEvent } from '@estiva-app/protocol'
+import { personOfFrom, type PersonOf } from '@estiva-app/conversation'
 import { PEOPLE as MOCK_PEOPLE } from '@/data/peopleData'
 import { validToken, type StoredToken } from '@/auth/estivaId'
 import { heldToken } from '@/auth/heldSession'
@@ -191,6 +192,22 @@ export function useShownAs(): (pubkey: string) => AuthorShown {
 export function useWorkspaceProfiles(): WorkspaceProfile[] | undefined {
   const events = useWorkspaceEvents()
   return useMemo(() => (hasRelay && events ? [...profilesFor(events).values()] : undefined), [events])
+}
+
+/** The same question from profiles in hand, for a list drawn from a directory passed as props. */
+export { personOfProfiles } from '@/nostr/agentOwners'
+export type { PersonOf }
+
+/**
+ * Whom each key stands for (§11.8): a person, a person's agent's person, or
+ * `null` for an agent that is nobody's. The one question every member list and
+ * Add picker asks; a list holds `k` only when `personOf(k) === k`.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
+ */
+export function usePersonOf(): PersonOf {
+  const profiles = useWorkspaceProfiles()
+  return useMemo(() => personOfFrom(profiles ?? []), [profiles])
 }
 
 /**

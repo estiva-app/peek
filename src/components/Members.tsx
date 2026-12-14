@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { MembersDialog, MembersPill, type MembersDialogCandidate, type MembersDialogMember } from '@estiva-app/ui'
 import type { People } from '@estiva-app/interop'
 import type { Membership } from '@estiva-app/conversation'
+import { personOfProfiles } from '@/api'
 
 /** How many faces the pill draws; the count says the rest. */
 const PILL_FACES = 3
@@ -41,23 +42,25 @@ export function Members({ members, me, directory, people, roles, note, readOnly,
   // The em dash for an unnameable person, as `Person` renders — never the key (FEE-1).
   const person = (pubkey: string) => directory?.[pubkey] ?? people?.[pubkey] ?? {}
   const named = (pubkey: string) => (pubkey === me ? 'You' : (person(pubkey).displayName ?? '—'))
-  // An agent's profile says so (NIP-24 `bot`): the kit draws its face as the robot.
-  const bot = (pubkey: string) => person(pubkey).bot === true
+  // People only, by the one shared question (NOA-5): a person's agent stands for its person, an agent that is nobody's
+  // for nobody, so neither is ever a row, a face or an Add.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
+  const personOf = personOfProfiles(directory, people)
+  const isPerson = (pubkey: string) => personOf(pubkey) === pubkey
   const rolesOf = (pubkey: string) => roles.filter((r) => r.pubkey === pubkey).map((r) => r.role)
 
   // You first, then by name; then whoever holds a part but has left, so a missed message has its reason on screen.
   const keys = [...members.keys()].sort((a, b) => Number(b === me) - Number(a === me) || named(a).localeCompare(named(b)))
   // An agent holding a part is never a row: its person stands for it in Members (NOA-4).
-  const left = [...new Set(roles.map((r) => r.pubkey))].filter((pubkey) => !members.has(pubkey) && !bot(pubkey)).sort((a, b) => named(a).localeCompare(named(b)))
+  const left = [...new Set(roles.map((r) => r.pubkey))].filter((pubkey) => !members.has(pubkey) && isPerson(pubkey)).sort((a, b) => named(a).localeCompare(named(b)))
   const rows: MembersDialogMember[] = [
-    ...keys.map((pubkey) => ({ id: pubkey, name: named(pubkey), picture: person(pubkey).picture, bot: bot(pubkey), caption: rolesOf(pubkey).join(' · ') || undefined })),
+    ...keys.map((pubkey) => ({ id: pubkey, name: named(pubkey), picture: person(pubkey).picture, caption: rolesOf(pubkey).join(' · ') || undefined })),
     // Their own id, so the picker (which leaves out rows by id) still offers them: anyone may add back somebody who left (Miky, 2026-10-07).
-    ...left.map((pubkey) => ({ id: `left:${pubkey}`, name: named(pubkey), picture: person(pubkey).picture, bot: bot(pubkey), caption: `${rolesOf(pubkey).join(' · ')} · not following` })),
+    ...left.map((pubkey) => ({ id: `left:${pubkey}`, name: named(pubkey), picture: person(pubkey).picture, caption: `${rolesOf(pubkey).join(' · ')} · not following` })),
   ]
-  // People only: a person's agent is never a member beside its person, and the relay refuses its Add (Miky, CLAU-7).
-  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
+  // The relay refuses a person's agent's Add too (Miky, CLAU-7).
   const candidates: MembersDialogCandidate[] = Object.entries(directory ?? {})
-    .filter(([, profile]) => profile.bot !== true)
+    .filter(([pubkey]) => isPerson(pubkey))
     .map(([pubkey, profile]) => ({
       id: pubkey,
       label: pubkey === me ? 'You' : (profile.displayName ?? '—'),
@@ -68,7 +71,7 @@ export function Members({ members, me, directory, people, roles, note, readOnly,
   return (
     <>
       <MembersPill
-        members={keys.slice(0, PILL_FACES).map((pubkey) => ({ name: named(pubkey), picture: person(pubkey).picture, bot: bot(pubkey) }))}
+        members={keys.slice(0, PILL_FACES).map((pubkey) => ({ name: named(pubkey), picture: person(pubkey).picture }))}
         count={members.size}
         onClick={() => setOpen(true)}
       />

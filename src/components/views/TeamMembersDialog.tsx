@@ -1,13 +1,14 @@
 import { MembersDialog, type MembersDialogCandidate, type MembersDialogProps } from '@estiva-app/ui'
-import { useMembership, useMentionNames, usePeekActions, usePeople, type Team } from '@/api'
+import { useMembership, useMentionNames, usePeekActions, usePeople, usePersonOf, type Team } from '@/api'
 import { useToast } from '@/lib/toast'
 
 /**
  * A team's Members, the same wherever it opens: the team's page and, for someone outside a private team, the Members
  * row under it in the Teams column (PRI-4's story "its members").
  *
- * Today's members, people and agents (an agent's face says so). Add for a member, offering the company's people and
- * agents not on the team, never an app's or the server's own key and never the viewer (TEA-11). Someone outside a
+ * Today's members: people only, as the relay lists them (a person's agent is with its person, never a row; NOA-3).
+ * Add for a member, offering the company's people not on the team, never an agent, an app's or the server's own key,
+ * and never the viewer (TEA-11). Someone outside a
  * private team is told whom to ask: there is no Ask to join (Journal, 7 December). A workspace owner or admin who is
  * not a member, on a team with no owner, adds its owner and stays outside; interop names them among the team's
  * `admins` exactly then.
@@ -32,17 +33,17 @@ export function TeamMembersDialog({
   const { showToast } = useToast()
   const names = useMentionNames()
   const roster = usePeople()
+  const personOf = usePersonOf()
   const { me } = useMembership()
   const nameOf = new Map((names ?? []).map((person) => [person.pubkey, person]))
   const faceOf = (pubkey: string) => ({
     name: nameOf.get(pubkey)?.name ?? '—',
     picture: roster?.find((person) => person.pubkey === pubkey)?.avatarSrc,
-    bot: nameOf.get(pubkey)?.bot === true,
   })
   const inTeam = new Set(team.members.map((member) => member.pubkey))
   const candidates: MembersDialogCandidate[] = (roster ?? []).flatMap((person) =>
-    // People only: the relay refuses a person's agent on a team (CLAU-1, CLAU-7).
-    person.pubkey && !inTeam.has(person.pubkey) && !person.bot ? [{ id: person.pubkey, label: person.name, picture: person.avatarSrc }] : [],
+    // People only, by the one shared question (NOA-5): the relay refuses a person's agent on a team (CLAU-1, CLAU-7).
+    person.pubkey && !inTeam.has(person.pubkey) && personOf(person.pubkey) === person.pubkey ? [{ id: person.pubkey, label: person.name, picture: person.avatarSrc }] : [],
   )
   // Looking after a team with no owner: a workspace owner or admin interop names among its admins, not in it.
   const stewardOutside = !team.isMember && !!me && team.admins.includes(me)

@@ -68,7 +68,7 @@ interface PlaceLine {
   icon: ReactNode
   /** How many follow it, at All or Important (Q-31); absent until read. */
   members?: number
-  faces?: { name: string; picture?: string; bot?: boolean }[]
+  faces?: { name: string; picture?: string }[]
   /** Unix seconds; absent until read, or when nothing was said (a dash, TP-12). */
   active?: number
   lit: boolean
@@ -133,7 +133,6 @@ export function TeamPage({
   const faceOf = (pubkey: string) => ({
     name: nameOf.get(pubkey)?.name ?? '—',
     picture: roster?.find((person) => person.pubkey === pubkey)?.avatarSrc,
-    bot: nameOf.get(pubkey)?.bot === true,
   })
 
   const { spaces, led } = teamPlaces(team, topics)

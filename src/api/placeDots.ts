@@ -13,7 +13,7 @@
 import { fileContext, followingOf, streamMarkerOf, unreadOnListedFile, unreadOnPlace, type Following, type PlaceJudge, type TeamsList } from '@estiva-app/conversation'
 import { encodeNpub, type SignedEvent } from '@estiva-app/protocol'
 import type { StreamMessage } from '@estiva-app/conversation'
-import { ownerOfAgent } from '@/nostr/agentOwners'
+import { personOf } from '@/nostr/agentOwners'
 import { rootOf } from '@/nostr/channelStreams'
 import { explainUnread, type RowNewsItem } from './rowNews'
 
@@ -55,7 +55,7 @@ export function topicFollowingOf(args: { address: string; folder: string; me: st
   return followingOf({ address: args.address, team: team?.team ?? args.folder, ...front }, args.me, {
     events: [root, ...args.changes],
     // A topic or space the viewer's agent made has the viewer in it, as its author (THEJ-2).
-    ownerOf: ownerOfAgent,
+    ownerOf: personOf,
     ...(team ? { roster: team.roster, listing: team.listing, archived: team.archived, ...(team.teams ? { teams: team.teams } : {}) } : {}),
   })
 }

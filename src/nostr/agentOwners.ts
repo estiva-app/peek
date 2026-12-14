@@ -1,28 +1,43 @@
 /**
- * Who each agent works for, from the workspace's profiles: the owner its
- * profile names by its verified NIP-OA tag (SPEC §6.5). What an agent creates
- * is its owner's too, a file or a topic or space (§11.8, THEJ-2), so every
- * fold of who is in something reads this.
+ * Whom each key stands for, from the workspace's profiles — Peek's one answer
+ * to "is this key a person's agent, and whose?" (§11.8, the shared
+ * `personOfFrom`): a person stands for themselves, a person's agent for the
+ * owner its profile names by its verified NIP-OA tag (§6.5), and an agent
+ * whose profile names no person, such as the relay's own, for nobody (`null`).
+ * What an agent creates or writes is its person's (THEJ-2, NOA-4), so every
+ * fold of who is in something reads this, and no list draws an agent's row.
  *
  * One stable function, kept current by the membership provider whenever the
  * profiles are read: the folds that take it (`membersOf`, `followingOf`,
  * `placeListing`) run outside React too, and its identity never changes, so
  * no memo re-runs only because the profiles were read again. Before the first
- * read it names nobody, as a reader without the agent's profile does (§11.8).
+ * read every key is a person, as for a reader without the agent's profile (§11.8).
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-owner-is-a-member-of-the-files-their-agent-writes.md
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
  */
-import { ownersOf, type OwnerOf } from '@estiva-app/conversation'
+import { personOfFrom, type PersonOf } from '@estiva-app/conversation'
 
-let current: OwnerOf = () => undefined
+/** A profile as far as this question reads it: NIP-24 `bot`, and the verified owner. */
+export type StandingProfile = { pubkey: string; bot?: boolean; owner?: string }
 
-/** Keep the lookup current: the membership provider calls it with each read of the profiles. */
-export function setAgentOwners(profiles: Iterable<{ pubkey: string; owner?: string }>): void {
-  current = ownersOf(profiles)
+let current: PersonOf = (key) => key
+
+/** Keep the lookup current: the membership provider and the directory read call it with each read of the profiles. */
+export function setAgentOwners(profiles: Iterable<StandingProfile>): void {
+  current = personOfFrom(profiles)
 }
 
-/** Who `author` works for, when it is an agent with an owner; undefined otherwise. */
-export const ownerOfAgent: OwnerOf = (author) => current(author)
+/** Whom `key` stands for: itself (a person), its person (an agent), or `null` (an agent that is nobody's). */
+export const personOf: PersonOf = (key) => current(key)
+
+/** The same question, answered from profiles in hand (a component's directory), for lists drawn from props. */
+export function personOfProfiles(...sources: ReadonlyArray<Readonly<Record<string, { bot?: boolean; owner?: string }>> | undefined>): PersonOf {
+  const merged = new Map<string, StandingProfile>()
+  for (const source of sources) for (const [pubkey, p] of Object.entries(source ?? {})) if (!merged.has(pubkey)) merged.set(pubkey, { pubkey, ...(p.bot ? { bot: true } : {}), ...(p.owner ? { owner: p.owner } : {}) })
+  return personOfFrom(merged.values())
+}
 
 /**
  * The viewer's own agents as this device last read them, so a reopened Peek

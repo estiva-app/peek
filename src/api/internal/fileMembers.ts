@@ -4,7 +4,7 @@ import { validToken } from '@/auth/estivaId'
 import { RELAY_URL } from '@/api/relayUrl'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { fetchFileMembers } from '@/nostr/fileMembers'
-import { ownerOfAgent } from '@/nostr/agentOwners'
+import { personOf } from '@/nostr/agentOwners'
 import { workspaceKeys } from '@/api/foreign'
 import { isConversationHeld, onFileNews } from '@/api/conversations'
 
@@ -65,8 +65,13 @@ export function useFileMembers(address: string | undefined): {
     if (!lastRead.has(address) || !isConversationHeld(address)) void reload()
     return onFileNews(address, (news) => {
       const held = lastRead.get(address)
-      // An agent is never listed: its comment could change the list only by adding its person (NOA-4).
-      if (news.object || !held || news.authors.some((author) => !held.has(ownerOfAgent(author) ?? author))) void reload()
+      // An agent is never listed: its comment could change the list only by adding its person (NOA-4), and an agent
+      // that is nobody's changes nothing.
+      const changes = (author: string) => {
+        const person = personOf(author)
+        return person !== null && !held?.has(person)
+      }
+      if (news.object || !held || news.authors.some(changes)) void reload()
     })
   }, [address, reload])
   // Somebody else joins, leaves or adds: re-read when the person comes back to the tab. Not on the 30 s
