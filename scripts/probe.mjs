@@ -42,6 +42,9 @@
  *   person: each run's browser is a copy of the identity's key profile
  *   (`~/.cache/estiva-probe/key-<as>`, made on its first run with a virtual
  *   passkey; probe-key.mjs), so no app stops on Estiva ID's Continue card.
+ *   `--key none` runs one in a browser with no key, for the Continue card
+ *   itself. A run that meets the card anyway removes the kept profile, so the
+ *   next run makes a new one.
  * - any other name needs `--session <file>`: the JSON a delegated login saved
  *   (`cookie_name`, `session_token`, `pubkey`; see estiva-id#69). Acting as a
  *   real person moves their real read markers — opening a Folder advances
@@ -79,10 +82,10 @@ import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { chromium } from 'playwright-core'
-import { keyedProfile } from './probe-key.mjs'
+import { forgetKeyProfile, keyedProfile } from './probe-key.mjs'
 
 const usage = `usage: probe.mjs --as <qa1|qa2|qa3|name> [--session file] [--base url] [--id url] [--slot pinned|fresh]
-  [--tapped-ago s] [--last-used-ago s] [--relogin -] [--start signed-out]
+  [--tapped-ago s] [--last-used-ago s] [--relogin -] [--start signed-out] [--key none]
   [--url path] [--click label] [--fill label=text] [--press key] [--type text] [--hover css] [--tap css (needs PROBE_PHONE=1 or PROBE_TOUCH=1)] [--drag "from => to"]
   [--wait ms] [--until expr] [--timeout ms] [--eval expr] [--screenshot file] [--cpu start|file] [--net file]
   [--init file] [--tab path] [--also path] [--window path] [--switch -] [--follow expr]
@@ -122,10 +125,24 @@ const net = options.net ? [] : null
 // A QA identity signs on the device like a person (PEEKS-8): its browser is a copy of a profile whose key Estiva ID
 // opened once (probe-key.mjs), so the apps sign with it and never stop on the Continue card. A `--session` file is a
 // delegated sign-in (the developer's "sign in as me"), which Estiva ID still signs for: it keeps a plain browser.
-const keyed = !options.session
-if (keyed && process.env.PROBE_CHROME_TRACE) fail('PROBE_CHROME_TRACE needs --session: a QA run is a kept-key profile, which Playwright cannot trace')
+// `--key none`: a QA run in a browser that holds no key, for the new-browser Continue card itself.
+const keyed = !options.session && options.key !== 'none'
+if (keyed && process.env.PROBE_CHROME_TRACE) fail('PROBE_CHROME_TRACE needs --session or --key none: a QA run is a kept-key profile, which Playwright cannot trace')
 const idOrigin = new URL(options.id)
-const profile = keyed ? await keyedProfile(chromium, executablePath, idOrigin, options.as, async () => session) : null
+let profile = null
+if (keyed) {
+  try {
+    profile = await keyedProfile(chromium, executablePath, idOrigin, options.as, async () => session)
+  } catch (error) {
+    fail(`the key profile for ${options.as}: ${String(error.message ?? error).split('\n')[0]}`)
+  }
+  // A killed run removes its copy too: it holds the identity's key.
+  for (const signal of ['SIGINT', 'SIGTERM'])
+    process.once(signal, () => {
+      rmSync(profile, { recursive: true, force: true })
+      process.exit(130)
+    })
+}
 const browser = keyed ? null : await chromium.launch({ executablePath })
 // PROBE_CHROME_TRACE=<file>: a Chrome performance trace of every tab for the whole run, for a page's first bytes,
 // which a `--cpu` step started from the page cannot see — open it in DevTools' Performance panel.
@@ -353,7 +370,15 @@ try {
   report.url = page.url()
   // `--start signed-out`: a sign-in the run started already ended (`--last-used-ago`) lands on the sign-in screen,
   // and that screen is what the steps check.
-  if (!report.signedIn && options.start !== 'signed-out') throw new Error(`not signed in; ended on ${report.url}`)
+  if (!report.signedIn && options.start !== 'signed-out') {
+    // On the Continue card, the kept profile no longer holds the key (Estiva ID moved or wiped it): the next run makes
+    // a new one.
+    if (keyed && new URL(report.url).origin === idOrigin.origin && new URL(report.url).pathname.startsWith('/unlock')) {
+      forgetKeyProfile(options.as)
+      throw new Error(`not signed in: the key profile for ${options.as} holds no key any more and was removed; run again to make a new one`)
+    }
+    throw new Error(`not signed in; ended on ${report.url}`)
+  }
 
   for (const [step, value] of steps) {
     const entry = { [step]: value }

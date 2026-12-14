@@ -12,7 +12,7 @@
  * locks a profile to one process) and each run still starts cold: the copy holds Estiva ID's storage and nothing of an
  * app's. The same as smoke's `lib/passkey.mjs`, for the probe's identities.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -60,10 +60,30 @@ export const heldKey = (page) =>
 export async function keyedProfile(chromium, executablePath, idOrigin, as, signIn) {
   const kept = join(KEYS, `key-${as}`)
   if (!existsSync(kept)) await makeKeyProfile(chromium, executablePath, idOrigin, as, signIn, kept)
+  sweepCopies()
   const copy = mkdtempSync(join(tmpdir(), `estiva-probe-${as}-`))
   // The lock files name the process that made them; a copy carrying them is refused as "in use".
   cpSync(kept, copy, { recursive: true, filter: (from) => !/Singleton(Lock|Socket|Cookie)$/.test(from) })
   return copy
+}
+
+/** Drop `as`'s kept profile: it no longer opens the key (the run met the Continue card). The next run makes one. */
+export function forgetKeyProfile(as) {
+  rmSync(join(KEYS, `key-${as}`), { recursive: true, force: true })
+}
+
+/** Remove run copies a killed process left over an hour ago: each holds a key. */
+function sweepCopies() {
+  const hourAgo = Date.now() - 3_600_000
+  for (const name of readdirSync(tmpdir())) {
+    if (!name.startsWith('estiva-probe-')) continue
+    const path = join(tmpdir(), name)
+    try {
+      if (statSync(path).mtimeMs < hourAgo) rmSync(path, { recursive: true, force: true })
+    } catch {
+      /* another run removed it */
+    }
+  }
 }
 
 async function makeKeyProfile(chromium, executablePath, idOrigin, as, signIn, kept) {
