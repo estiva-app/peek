@@ -35,10 +35,13 @@
  *
  * ## Identities
  *
- * - `qa1`, `qa2` sign in with `POST <id>/auth/test-login`, reading
+ * - `qa1`, `qa2`, `qa3` sign in with `POST <id>/auth/test-login`, reading
  *   `QA{n}_EMAIL` / `QA{n}_SECRET` from the environment, or from
  *   `~/.estiva-qa.env` when they are not set. **The default for anything that
- *   reads or moves read state.**
+ *   reads or moves read state.** They sign and decrypt on the device like a
+ *   person: each run's browser is a copy of the identity's key profile
+ *   (`~/.cache/estiva-probe/key-<as>`, made on its first run with a virtual
+ *   passkey; probe-key.mjs), so no app stops on Estiva ID's Continue card.
  * - any other name needs `--session <file>`: the JSON a delegated login saved
  *   (`cookie_name`, `session_token`, `pubkey`; see estiva-id#69). Acting as a
  *   real person moves their real read markers — opening a Folder advances
@@ -72,12 +75,13 @@
  * same one `render-story.mjs` uses.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { chromium } from 'playwright-core'
+import { keyedProfile } from './probe-key.mjs'
 
-const usage = `usage: probe.mjs --as <qa1|qa2|name> [--session file] [--base url] [--id url] [--slot pinned|fresh]
+const usage = `usage: probe.mjs --as <qa1|qa2|qa3|name> [--session file] [--base url] [--id url] [--slot pinned|fresh]
   [--tapped-ago s] [--last-used-ago s] [--relogin -] [--start signed-out]
   [--url path] [--click label] [--fill label=text] [--press key] [--type text] [--hover css] [--tap css (needs PROBE_PHONE=1 or PROBE_TOUCH=1)] [--drag "from => to"]
   [--wait ms] [--until expr] [--timeout ms] [--eval expr] [--screenshot file] [--cpu start|file] [--net file]
@@ -115,21 +119,29 @@ const report = { as: options.as, pubkey: session.pubkey, base: options.base, ste
 // a driver to split by its own windows (probe-switch.mjs).
 const net = options.net ? [] : null
 
-const browser = await chromium.launch({ executablePath })
+// A QA identity signs on the device like a person (PEEKS-8): its browser is a copy of a profile whose key Estiva ID
+// opened once (probe-key.mjs), so the apps sign with it and never stop on the Continue card. A `--session` file is a
+// delegated sign-in (the developer's "sign in as me"), which Estiva ID still signs for: it keeps a plain browser.
+const keyed = !options.session
+if (keyed && process.env.PROBE_CHROME_TRACE) fail('PROBE_CHROME_TRACE needs --session: a QA run is a kept-key profile, which Playwright cannot trace')
+const idOrigin = new URL(options.id)
+const profile = keyed ? await keyedProfile(chromium, executablePath, idOrigin, options.as, async () => session) : null
+const browser = keyed ? null : await chromium.launch({ executablePath })
 // PROBE_CHROME_TRACE=<file>: a Chrome performance trace of every tab for the whole run, for a page's first bytes,
 // which a `--cpu` step started from the page cannot see — open it in DevTools' Performance panel.
 if (process.env.PROBE_CHROME_TRACE)
   await browser.startTracing(undefined, { path: process.env.PROBE_CHROME_TRACE, categories: ['devtools.timeline', 'v8.execute', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.cpu_profiler', 'blink.user_timing', 'loading', 'v8', 'disabled-by-default-v8.compile'] })
+let context = null
 try {
-  const idOrigin = new URL(options.id)
   // A service worker would answer from production's cache, around the routes below.
   // PROBE_PHONE=1: a phone's width, touch and no hover, as a phone reads Peek. PROBE_HIDPI=1: screenshots at 2x, for a look someone judges.
-  const context = await browser.newContext({
+  const contextOptions = {
     // PROBE_TOUCH: a touch screen at desktop width (a tablet), for `--tap` on a screen the phone width does not lay out.
     ...(process.env.PROBE_PHONE ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: Number(process.env.PROBE_WIDTH) || 1280, height: 800 }, ...(process.env.PROBE_TOUCH ? { hasTouch: true } : {}) }),
     ...(process.env.PROBE_HIDPI ? { deviceScaleFactor: 2 } : {}),
     ...(process.env.PROBE_SERVE ? { serviceWorkers: 'block' } : {}),
-  })
+  }
+  context = keyed ? await chromium.launchPersistentContext(profile, { executablePath, ...contextOptions }) : await browser.newContext(contextOptions)
   const signInCookie = (signedIn) => ({
     name: signedIn.cookie_name,
     value: signedIn.session_token,
@@ -224,7 +236,8 @@ try {
       report.errors.push(`navigation not attributed: ${String(error.message ?? error).slice(0, 120)}`)
     }
   })
-  let page = await context.newPage()
+  // A kept-key profile opens with one blank tab: use it, so tab numbers count as in a plain browser.
+  let page = context.pages()[0] ?? (await context.newPage())
   /** The tab `--also` left open, which `--switch` returns to. */
   let other = null
   // Every WebSocket the tab opens, and whether it closed before the run ended:
@@ -399,7 +412,9 @@ try {
   report.failure = String(error.message ?? error).split('\n')[0]
 } finally {
   if (process.env.PROBE_CHROME_TRACE) await browser.stopTracing()
-  await browser.close()
+  if (browser) await browser.close()
+  else await context?.close().catch(() => {})
+  if (profile) rmSync(profile, { recursive: true, force: true })
 }
 if (net) {
   const { writeFileSync } = await import('node:fs')
@@ -570,8 +585,8 @@ async function signedIn(page, path) {
 
 async function sessionFor(as) {
   if (options.session) return JSON.parse(readFileSync(options.session, 'utf8'))
-  const qa = /^qa([12])$/.exec(as)
-  if (!qa) fail(`--as ${as} needs --session <file>; only qa1 and qa2 sign in by themselves`)
+  const qa = /^qa([123])$/.exec(as)
+  if (!qa) fail(`--as ${as} needs --session <file>; only qa1, qa2 and qa3 sign in by themselves`)
   const envFile = join(homedir(), '.estiva-qa.env')
   if (!process.env[`QA${qa[1]}_EMAIL`] && existsSync(envFile)) process.loadEnvFile(envFile)
   const response = await fetch(new URL('/auth/test-login', options.id), {
