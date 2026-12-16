@@ -22,13 +22,13 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
-    "@estiva-app/conversation": "^0.64.0",
+    "@estiva-app/conversation": "^0.65.0",
     "@estiva-app/identity": "^0.9.0",
-    "@estiva-app/interop": "^0.143.0",
+    "@estiva-app/interop": "^0.145.0",
     "@estiva-app/launcher": "^0.5.1",
     "@estiva-app/platform": "^0.26.0",
     "@estiva-app/protocol": "^0.82.0",
-    "@estiva-app/ui": "^0.140.0",
+    "@estiva-app/ui": "^0.142.0",
     "@tabler/icons-react": "^3.55.0",
     "@tiptap/extension-code-block-lowlight": "^3.22.1",
     "@tiptap/extension-link": "^3.22.1",
