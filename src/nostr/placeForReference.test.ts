@@ -175,6 +175,13 @@ describe('a bare file opens beside the Folder it lives in', () => {
     expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toBeNull()
   })
 
+  // 6d75ae75 (Miky, 16 December): an Artifact opens as a Leaf page does, Peek's page with Open in Leaf, never "cannot open".
+  it('an Artifact opens in Peek, beside its team, as a Leaf page does', async () => {
+    const address = `30852:${AUTHOR}:${FILE_D}`
+    queryRelay.mockResolvedValueOnce({ ok: true, events: [{ ...bareFile([['d', FILE_D], ['k', 'osnova.artifact'], ['h', FOLDER]]), kind: 30852 }] })
+    expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toEqual({ folder: FOLDER, file: address })
+  })
+
   it.each([30842, 30850, 30851])('a file of kind %i opens too', async (kind) => {
     const address = `${kind}:${AUTHOR}:${FILE_D}`
     queryRelay.mockResolvedValueOnce({ ok: true, events: [{ ...bareFile([['d', FILE_D], ['h', FOLDER]]), kind }] })

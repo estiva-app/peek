@@ -19,7 +19,7 @@ import {
   type ListTableColumn,
   type UnreadDotTone,
 } from '@estiva-app/ui'
-import { ARTIFACT_TYPE, type FolderSummary, type ForeignObject } from '@estiva-app/interop'
+import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
 import {
   formatActive,
   teamPlaces,
@@ -44,7 +44,6 @@ import { useFolderActions } from '@/components/views/useFolderActions'
 import { useNotFollowing } from '@/components/views/useNotFollowing'
 import { FolderActionDialog } from '@/components/views/FolderActionDialog'
 import { TeamMembersDialog } from '@/components/views/TeamMembersDialog'
-import { openInAppUrl } from '@/lib/appName'
 import { filePath } from '@/lib/objectUrl'
 import { rememberOpenedFrom } from '@/lib/openedFrom'
 import { useToast } from '@/lib/toast'
@@ -303,25 +302,16 @@ export function TeamPage({
             ) : (
               // No ⋮ on the page (Katerina, 16 November): a file's is on its row in the column.
               <ListTable aria-label={`${team.name}’s files`} columns={[]}>
-                {files.map((file) => {
-                  /*
-                    An Artifact has no page in Peek: the document app draws the whole page (Leaf), and its row opens
-                    there in a new tab, as another app's file does from a heading (`ListedFileHeading`).
-                    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
-                  */
-                  const elsewhere = file.namedType === ARTIFACT_TYPE ? openInAppUrl(file) : undefined
-                  return (
-                    <ListTableRow
-                      key={file.ref}
-                      href={elsewhere ?? ((file.address && filePath(file.address, file.slots.title?.value, { team: file.scopedTo })) || '#')}
-                      external={!!elsewhere}
-                      label={file.slots.title?.value ?? 'Untitled'}
-                      icon={<KindIcon kind={thingKindOf(file.kind, file.namedType)} tone="inherit" />}
-                      {...(elsewhere ? {} : { onClick: () => file.address && rememberOpenedFrom(file.address, 'folders') })}
-                      cells={[]}
-                    />
-                  )
-                })}
+                {files.map((file) => (
+                  <ListTableRow
+                    key={file.ref}
+                    href={(file.address && filePath(file.address, file.slots.title?.value, { team: file.scopedTo })) || '#'}
+                    label={file.slots.title?.value ?? 'Untitled'}
+                    icon={<KindIcon kind={thingKindOf(file.kind, file.namedType)} tone="inherit" />}
+                    onClick={() => file.address && rememberOpenedFrom(file.address, 'folders')}
+                    cells={[]}
+                  />
+                ))}
               </ListTable>
             )}
           </section>

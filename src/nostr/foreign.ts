@@ -57,6 +57,7 @@ import {
   KIND_BARE_FILE,
   KIND_NAMED_FILE,
   HIGHLIGHT_TYPE,
+  ARTIFACT_TYPE,
   KIND_CHANNEL_METADATA,
   linkReader,
   urlPatternsOf,
@@ -1799,9 +1800,12 @@ export async function placeForReferenceAsViewer(
       an issue have their page in Peek too (`FilePage`, at their word's link),
       and before the manifests are read their link is `/o/<naddr>` (SPEC §7.7
       rule 3). Of the named files (30852), a highlight is drawn here as every
-      app draws it (THEJ-1); any other named type resolves to nothing, so its
-      page says Peek cannot open it.
+      app draws it (THEJ-1), and an Artifact as a Leaf page is: its team, its
+      threads and Open in Leaf, where the whole page is drawn (Miky, 16 Dec,
+      6d75ae75); any other named type resolves to nothing, so its page says
+      Peek cannot open it.
       why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
+      why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
 
       A link names any form the file has had and opens what it is now (§6.15,
       ATO-4): a To-do's link, once it became an issue, opens the issue.
@@ -1809,7 +1813,7 @@ export async function placeForReferenceAsViewer(
     if (PEEK_DRAWS.includes(pointer.kind) && pointer.identifier) {
       const opened = await openFile(viewerQuery(relayUrl, token), { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: false })
       const file = opened?.root
-      const drawn = file && PEEK_DRAWS.includes(file.kind) && (file.kind !== KIND_NAMED_FILE || file.tags.some((t) => t[0] === 'k' && t[1] === HIGHLIGHT_TYPE))
+      const drawn = file && PEEK_DRAWS.includes(file.kind) && (file.kind !== KIND_NAMED_FILE || file.tags.some((t) => t[0] === 'k' && (t[1] === HIGHLIGHT_TYPE || t[1] === ARTIFACT_TYPE)))
       const folder = drawn ? folderOf(file) : null
       return folder && opened ? { folder, file: opened.address } : null
     }

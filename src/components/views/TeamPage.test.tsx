@@ -387,18 +387,6 @@ describe('what a team’s page shows (TP-08, TP-09, TP-14)', () => {
     expect(rowsOf('Engineering’s files')).toEqual(['Roadmap project'])
   })
 
-  it('an Artifact’s row opens it in Leaf, in a new tab, since Peek has no page for one; a document’s still opens here', () => {
-    const leaf = 'https://leaf.estiva.app/o/naddr1review'
-    const review = { ...file(30852, 'review', 'UX review'), namedType: 'osnova.artifact', openUrl: leaf } as unknown as ForeignObject
-    api.files = [review, BRIEF]
-    mount(team())
-    const artifact = screen.getByRole('link', { name: /^UX review/ })
-    expect(artifact.getAttribute('href')).toBe(leaf)
-    expect(artifact.getAttribute('target')).toBe('_blank')
-    const brief = [...screen.getByRole('table', { name: 'Engineering’s files' }).querySelectorAll('a')].find((link) => link.textContent?.trim() === 'Brief')
-    expect(brief?.getAttribute('target')).toBeNull()
-  })
-
   it('no Files heading when it holds none', () => {
     mount(team())
     expect(screen.queryByText('Files')).toBeNull()
