@@ -318,7 +318,7 @@ export function useFilePane(
       {about && aboutUrl && (
         <Chip
           label={about.slots.title?.value ?? 'Untitled'}
-          leadingIcon={<KindIcon kind={thingKindOf(about.kind)} tone="inherit" />}
+          leadingIcon={<KindIcon kind={thingKindOf(about.kind, about.namedType)} tone="inherit" />}
           href={aboutUrl}
         />
       )}
