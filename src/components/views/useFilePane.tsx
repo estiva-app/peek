@@ -333,7 +333,7 @@ export function useFilePane(
           ...(parentAddress && parentHref && parent && typeof parent === 'object'
             ? [{ label: parent.slots.title?.value ?? 'Untitled', href: parentHref, onClick: go(parentHref, 'folders', parentAddress) }]
             : []),
-          { label: highlight ? rowNameOf(highlight, title) : title, icon: <KindIcon kind={thingKindOf(file.kind)} tone="inherit" /> },
+          { label: highlight ? rowNameOf(highlight, title) : title, icon: <KindIcon kind={thingKindOf(file.kind, file.namedType)} tone="inherit" /> },
         ]}
       />
     ) : undefined

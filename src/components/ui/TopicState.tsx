@@ -1,8 +1,8 @@
 import { IconCircleDashed, IconCircleCheck, IconFolder, IconFile, IconBox, IconListDetails } from '@tabler/icons-react'
-import { Avatar } from '@estiva-app/ui'
+import { Avatar, KindIcon } from '@estiva-app/ui'
 import { cn } from '@/lib/utils'
 
-export type TopicStateType = 'topic' | 'DM' | 'folder' | 'project' | 'issue' | 'file'
+export type TopicStateType = 'topic' | 'DM' | 'folder' | 'project' | 'issue' | 'file' | 'artifact'
 export type TopicStateStatus = 'unresolved' | 'resolved' | 'default'
 
 interface TopicStateProps {
@@ -61,6 +61,11 @@ export function TopicState({
          */
         type === 'file' ? (
         <IconFile size={16} stroke={1.5} className={cn('text-text-secondary', iconClassName)} />
+      ) : /* An Artifact, a page an AI made and saved to the team: the kit's own Artifact glyph, as Leaf and Ship draw it. */
+        type === 'artifact' ? (
+        <span className={cn('flex text-text-secondary', iconClassName)}>
+          <KindIcon kind="artifact" tone="inherit" />
+        </span>
       ) : null}
     </div>
   )

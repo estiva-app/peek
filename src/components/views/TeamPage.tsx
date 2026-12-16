@@ -307,7 +307,7 @@ export function TeamPage({
                     key={file.ref}
                     href={(file.address && filePath(file.address, file.slots.title?.value, { team: file.scopedTo })) || '#'}
                     label={file.slots.title?.value ?? 'Untitled'}
-                    icon={<KindIcon kind={thingKindOf(file.kind)} tone="inherit" />}
+                    icon={<KindIcon kind={thingKindOf(file.kind, file.namedType)} tone="inherit" />}
                     onClick={() => file.address && rememberOpenedFrom(file.address, 'folders')}
                     cells={[]}
                   />

@@ -184,7 +184,8 @@ const namesAPerson = (f: Record<string, unknown>) =>
   !f['#O'] && ((f.kinds as number[] | undefined) ?? []).some((kind) => kind === 1851 || kind === 1111) && !!(f['#p'] || f.authors)
 
 /** A list read: the topics' open read (SPEC §6.13), their first records by `d` with each field's current change. */
-const isListRead = (f: Record<string, unknown>) => f.fields === 'newest' && ((f.kinds as number[] | undefined) ?? []).includes(30840)
+// The lists' read, not the topics' own roots: since interop 0.144 those are read by the list read too (§6.13), by author.
+const isListRead = (f: Record<string, unknown>) => f.fields === 'newest' && !f.authors && ((f.kinds as number[] | undefined) ?? []).includes(30840)
 /** Every list request the hook sent: each is the topics whose lists it read. */
 const listReads = () =>
   relay.queryRelay.mock.calls

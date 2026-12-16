@@ -19,7 +19,7 @@ export function ListedFileHeading({ file }: { file: TopicFile }) {
   const onOpen = !href ? undefined : elsewhere ? () => void window.open(elsewhere, '_blank', 'noopener,noreferrer') : () => navigate(href)
   return (
     <ConversationHeading
-      icon={<KindIcon kind={thingKindOf(object?.kind ?? Number(file.address.split(':')[0]))} />}
+      icon={<KindIcon kind={thingKindOf(object?.kind ?? Number(file.address.split(':')[0]), object?.namedType)} />}
       name={object?.slots.title?.value || 'File'}
       href={href}
       onOpen={onOpen}

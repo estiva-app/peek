@@ -117,13 +117,13 @@ export function PartCardView({
   if (view.state !== 'resolved' && view.state !== 'reworded') {
     return (
       <div data-part={view.state} data-part-address={address} className="mt-1">
-        <KitPartCard state={view.state} kind={thingKindOf(view.object.kind)} href={openInAppUrl(view.object)} />
+        <KitPartCard state={view.state} kind={thingKindOf(view.object.kind, view.object.namedType)} href={openInAppUrl(view.object)} />
       </div>
     )
   }
 
   // The way into the app it came from is a manifest's URL: http(s) only, as every other link to another app.
-  const frame = { kind: thingKindOf(view.object.kind), heading: headingOf(view.object), href: openInAppUrl({ openUrl: view.link }) }
+  const frame = { kind: thingKindOf(view.object.kind, view.object.namedType), heading: headingOf(view.object), href: openInAppUrl({ openUrl: view.link }) }
 
   const run = view.run ?? [view.block]
   const blocks = toRenderTree(serializeBlockDocument({ type: 'doc', content: run }), 'blocks')

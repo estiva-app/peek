@@ -613,7 +613,7 @@ export function DeskPage() {
               kind: 'file' as const,
               name: item.title,
               summary: item.object.slots?.subtitle?.value,
-              glyph: fileGlyph(item.object.kind),
+              glyph: fileGlyph(item.object.kind, item.object.namedType),
               icon: placeIcon(item.address),
               isUnread: showFileUnreads && fileUnread[item.object.ref] === true,
               tone: fileTones[item.object.ref],
