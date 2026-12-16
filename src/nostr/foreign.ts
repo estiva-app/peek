@@ -133,7 +133,7 @@ import {
   createFile,
   TEXT_FIELD,
 } from '@estiva-app/interop'
-import { DOCUMENT_KIND, ISSUE_KIND, PROJECT_KIND, searchedKinds, TOPIC_KIND } from './projectFields'
+import { DOCUMENT_KIND, ISSUE_KIND, PROJECT_KIND, searchedKinds, searchedNamedTypes, TOPIC_KIND } from './projectFields'
 import { refusalReason, type ReferenceCandidate } from '@estiva-app/conversation'
 
 export interface ActResult {
@@ -630,9 +630,10 @@ export async function searchFileReferencesAsViewer(text: string, relayUrl: strin
     a deleted one is in no answer. A page by a word of its current title, summary or text.
     why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/search-finds-a-file-by-the-words-of-its-current-fields.md
   */
-  const searched = await searchedKinds()
+  // `types`: highlights and Artifacts, each asked by its `#k`, as Leaf's ⌘K asks them (6d75ae75).
+  const [searched, types] = await Promise.all([searchedKinds(), searchedNamedTypes()])
   const byFields = searched.length
-    ? { kinds: [...searched], query: (filters: Record<string, unknown>[]) => queryRelayWithMatches(relayUrl, filters, token.accessToken, token.pubkey) }
+    ? { kinds: [...searched], types, query: (filters: Record<string, unknown>[]) => queryRelayWithMatches(relayUrl, filters, token.accessToken, token.pubkey) }
     : undefined
   return searchFileReferences(text, viewerQuery(relayUrl, token), { cache: manifests, ...(byFields ? { byFields } : {}) })
 }
