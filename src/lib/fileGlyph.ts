@@ -15,9 +15,10 @@ export type FileGlyph = Exclude<ThingKind, 'message'>
  * kind is a channel's, which the kit calls a topic and Peek's rows always drew
  * as a file; and a message is never a row, so its kind is a file here too.
  */
-export function fileGlyph(kind: number | undefined): FileGlyph {
+export function fileGlyph(kind: number | undefined, namedType?: string): FileGlyph {
   if (kind === KIND_CHANNEL_METADATA) return 'file'
-  const thing = thingKindOf(kind)
+  // A `30852`'s type says what it is: an Artifact wears its own glyph, whichever app opens it.
+  const thing = thingKindOf(kind, namedType)
   return thing === 'message' ? 'file' : thing
 }
 

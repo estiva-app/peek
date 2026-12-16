@@ -226,7 +226,7 @@ function AddFileDialog({ title, listed, onPick, onClose }: {
     id: candidate.id,
     label: candidate.title,
     ...(candidate.summary ? { description: candidate.summary, aside: candidate.caption || undefined } : candidate.caption ? { description: candidate.caption } : {}),
-    icon: <KindIcon kind={thingKindOf(candidate.kind)} tone="inherit" />,
+    icon: <KindIcon kind={thingKindOf(candidate.kind, candidate.namedType)} tone="inherit" />,
     // A file's id is its address's `d`, what the topic's entry names.
     onSelect: () => onPick(candidate.id.split(':').slice(2).join(':')),
   }))

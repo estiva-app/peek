@@ -238,7 +238,7 @@ export function TreeRow({
   // The open file's row is brought into view by the package's `NavTree` around the Folders (ui 0.94): a long Folder can hold it below the fold (5 October).
   const selected = file.ref === selectedRef
   const isUnread = unread?.[file.ref] === true
-  const type = fileGlyph(file.kind)
+  const type = fileGlyph(file.kind, file.namedType)
   /*
     Archive… on a listed row, Unarchive on an archived one (the Archive view,
     5 October). A file hidden only *with* an archived parent is brought back
