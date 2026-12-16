@@ -17,7 +17,12 @@ const KIND_OF_TYPE: Readonly<Record<string, number>> = {
   [DOCUMENT_TYPE]: DOCUMENT_KIND,
   // Every highlight (a Decision, a To-do, a passage marked in a page), found by its title (HIGH-4, Miky 2026-12-10).
   'osnova.highlight': 30852,
+  // An Artifact, found by its title, summary and the words on its page (6d75ae75).
+  'osnova.artifact': 30852,
 }
+
+/** The kind every named type (a highlight, an Artifact) is written as. */
+const NAMED_FILE_KIND = 30852
 
 let held: Promise<readonly number[]> | undefined
 
@@ -34,7 +39,7 @@ export function searchedKinds(): Promise<readonly number[]> {
     .then(
       (info) => {
         if (info === null) held = undefined
-        return relayFileReadsOf(info).search.flatMap((type) => (type in KIND_OF_TYPE ? [KIND_OF_TYPE[type]] : []))
+        return [...new Set(relayFileReadsOf(info).search.flatMap((type) => (type in KIND_OF_TYPE ? [KIND_OF_TYPE[type]] : [])))]
       },
       () => {
         held = undefined
@@ -43,6 +48,15 @@ export function searchedKinds(): Promise<readonly number[]> {
     )
   held = asked
   return asked
+}
+
+/**
+ * The named types (`30852`'s `k`) the relay finds by their words: what a search of named files asks by `#k` (SPEC
+ * §6.13), so `[` and ⌘K find an Artifact by its page as well as a highlight by its title. None when the relay is not read.
+ */
+export async function searchedNamedTypes(): Promise<string[]> {
+  const info = await Promise.resolve().then(relayInfo).catch(() => null)
+  return relayFileReadsOf(info).search.filter((type) => KIND_OF_TYPE[type] === NAMED_FILE_KIND)
 }
 
 /** Forget the relay's answer, so a test can change it. */

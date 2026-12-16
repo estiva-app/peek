@@ -161,6 +161,16 @@ describe('a team’s projects', () => {
     const asked = queryRelayWithMatches.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
     expect(asked.some((f) => (f.kinds as number[] | undefined)?.includes(30852) && typeof f.search === 'string' && f.search.includes('desk'))).toBe(true)
   })
+
+  it('search asks for an Artifact by the words on its page once the relay says it can find them (6d75ae75)', async () => {
+    const info = { file_search: { types: ['osnova.project', 'osnova.highlight', 'osnova.artifact'] } }
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => info })))
+    await searchFileReferencesAsViewer('zephyrquartz', 'https://relay.test', token).catch(() => undefined)
+
+    const asked = queryRelayWithMatches.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
+    const named = asked.find((f) => (f.kinds as number[] | undefined)?.includes(30852) && String(f.search).includes('zephyrquartz'))
+    expect(named?.['#k']).toEqual(['osnova.highlight', 'osnova.artifact'])
+  })
 })
 
 describe('a deleted project', () => {
