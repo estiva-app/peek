@@ -23,12 +23,20 @@
  * routine renewal.
  */
 import { useSyncExternalStore } from 'react'
-import { storedToken, type StoredToken } from './estivaId'
+import { clearSession, stashShellReason, storedToken, type StoredToken } from './estivaId'
 
 /** The session this device holds, expired or not; null only when signed out or ended. */
 export function heldToken(): StoredToken | null {
-  return storedToken()
+  const token = storedToken()
+  enteredAs ??= token?.pubkey
+  return token
 }
+
+/**
+ * Whose sign-in this page runs as: the first person it read a token for. Not only at load: a sign-in ends at
+ * `/auth/callback`, which writes the token and moves on inside the page.
+ */
+let enteredAs: string | undefined
 
 let resumed = 0
 const listeners = new Set<() => void>()
@@ -47,6 +55,25 @@ const endedListeners = new Set<() => void>()
  */
 export function noteSessionEnded(): void {
   for (const listener of endedListeners) listener()
+}
+
+/**
+ * The signer on the device says this browser is signed out of Estiva ID, or holds another person's key (77d13eb4).
+ * SPEC §4.3: Peek's own sign-in is over. A new token cannot help, so the held one goes: the shell would otherwise trust
+ * it, renew, enter, and meet the same answer again. The shell then asks for the passkey on this page ("session ended"),
+ * and Peek's other tabs follow the cleared token. Typed text is kept by the drafts store, which outlives the page.
+ * Several requests refused at once end it once. A token for somebody else (signed in in another tab meanwhile) is
+ * theirs, and stays: this page only ends its own sign-in, and the storage listener reloads it into theirs.
+ */
+export function endSignInSignedOutOfEstivaId(): void {
+  const held = storedToken()
+  // A page that asked the signer was signed in: with nothing read yet, the held token is the one it asked with.
+  enteredAs ??= held?.pubkey
+  if (held !== null && held.pubkey === enteredAs) {
+    clearSession()
+    stashShellReason('session_expired')
+  }
+  noteSessionEnded()
 }
 
 /** Calls back when {@link noteSessionEnded} says the sign-in is over. */

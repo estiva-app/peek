@@ -38,6 +38,8 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
 vi.mock('@/auth/estivaId', () => ({
   ESTIVA_ID_ORIGIN: 'https://id.estiva.app',
   storedToken: () => ({ accessToken: 'token', pubkey: 'a1'.repeat(32) }),
+  clearSession: () => {},
+  stashShellReason: () => {},
 }))
 
 /** What Peek reported to Estiva ID's `/report`, by message. */
