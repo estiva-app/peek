@@ -56,7 +56,7 @@ describe('Archive a private team', () => {
         <FolderActionDialog action={{ kind: 'archive', folder }} folders={[folder]} reload={async () => {}} onClose={() => {}} />
       </MemoryRouter>,
     )
-  const everyone = /Everyone in the company sees that it is archived, and the resolution\./
+  const everyone = /Anyone can see it's archived, and the resolution\./
 
   it('says everyone in the company sees the resolution', () => {
     const { unmount } = archive({ ...leadership, channel: `39000:relay:${TEAM}` })

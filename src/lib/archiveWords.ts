@@ -75,4 +75,4 @@ export const ARCHIVE_WORDS = {
  * The last line when archiving a private team: everyone in the company reads its archive and the resolution (SPEC §3).
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/whether-a-private-team-is-archived-is-read-by-the-whole-company.md
  */
-export const PRIVATE_TEAM_GET_BACK = `${ARCHIVE_WORDS.getBack} Everyone in the company sees that it is archived, and the resolution.`
+export const PRIVATE_TEAM_GET_BACK = `${ARCHIVE_WORDS.getBack} Anyone can see it's archived, and the resolution.`
