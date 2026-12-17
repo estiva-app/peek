@@ -6,7 +6,7 @@ import { showStartedTopicWhenWritten, useForeignObjects } from '@/api'
 import { CreateFolderDialog } from '@/components/CreateFolderDialog'
 import { StartTopicDialog } from '@/components/StartTopicDialog'
 import type { FolderAction } from '@/components/views/useFolderActions'
-import { ARCHIVE_WORDS, archiveImpactWords } from '@/lib/archiveWords'
+import { ARCHIVE_WORDS, PRIVATE_TEAM_GET_BACK, archiveImpactWords } from '@/lib/archiveWords'
 import { filePath } from '@/lib/objectUrl'
 import { useToast } from '@/lib/toast'
 
@@ -149,7 +149,7 @@ export function FolderActionDialog({
       hides={impact?.hides ?? null}
       staysVisible={impact?.staysVisible}
       apps={ARCHIVE_WORDS.apps}
-      getBack={ARCHIVE_WORDS.getBack}
+      getBack={folder.front ? PRIVATE_TEAM_GET_BACK : ARCHIVE_WORDS.getBack}
       onClose={onClose}
       // A refused sign throws (a 429 under load); `setArchived` says so rather than closing silently.
       onArchive={(resolution) => setArchived(true, resolution || undefined)}

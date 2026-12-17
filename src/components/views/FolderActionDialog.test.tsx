@@ -13,7 +13,7 @@ const FRONT = '44444444-4444-4444-8444-444444444444'
 const createTopic = vi.fn(async (_args: { folder: string; hasState: boolean }) => ({ ok: false as const, reason: 'refused' }))
 
 vi.mock('@/api', () => ({
-  useForeignObjects: () => ({ createTopic, renameFolder: vi.fn(), archiveFolder: vi.fn(), archiveImpact: vi.fn() }),
+  useForeignObjects: () => ({ createTopic, renameFolder: vi.fn(), archiveFolder: vi.fn(), archiveImpact: vi.fn(() => new Promise(() => {})) }),
   showStartedTopicWhenWritten: vi.fn(),
 }))
 vi.mock('@/lib/toast', () => ({ useToast: () => ({ showToast: vi.fn() }) }))
@@ -42,5 +42,37 @@ describe('Start a topic from a private team (PRI-6)', () => {
 
   it('writes a "<team> only" topic inside the team', async () => {
     expect(await start()).toMatchObject({ folder: TEAM })
+  })
+})
+
+/**
+ * Archiving a private team: everyone in the company reads that it is archived, and the resolution with it (record
+ * whether-a-private-team-is-archived-is-read-by-the-whole-company), so the dialog says so; an open team's does not.
+ */
+describe('Archive a private team', () => {
+  const archive = (folder: FolderSummary) =>
+    render(
+      <MemoryRouter>
+        <FolderActionDialog action={{ kind: 'archive', folder }} folders={[folder]} reload={async () => {}} onClose={() => {}} />
+      </MemoryRouter>,
+    )
+  const everyone = /Anyone can see it's archived, and the resolution\./
+
+  it('a private team with a public side says anyone sees it archived, with the resolution', () => {
+    const { unmount } = archive({ ...leadership, channel: `39000:relay:${TEAM}` })
+    expect(screen.getByText(everyone)).toBeTruthy()
+    unmount()
+  })
+
+  it('a private team with no public side yet says nothing of the kind: its archive stays inside', () => {
+    const { unmount } = archive({ id: TEAM, name: 'Leadership', hasState: true, private: true, channel: `39000:relay:${TEAM}` })
+    expect(screen.queryByText(everyone)).toBeNull()
+    unmount()
+  })
+
+  it('says nothing of the kind for an open team', () => {
+    const { unmount } = archive({ id: TEAM, name: 'Design', hasState: true, channel: `39000:relay:${TEAM}` })
+    expect(screen.queryByText(everyone)).toBeNull()
+    unmount()
   })
 })
