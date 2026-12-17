@@ -159,14 +159,19 @@ function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
     next ask counted only what was held, so it asked for every file again: Miky's cold open on 17 Dec read 1.39 MB,
     then 3.03 MB for the same files and a few more (EVE-8). A refresh still asks for the whole set.
   */
-  const reading = useRef(new Set<string>())
+  // Counted, not marked: a refresh can be out for a file beside the first read, and the first to end must not clear it.
+  const reading = useRef(new Map<string, number>())
 
   const read = useCallback(
     (asked: readonly string[]) => {
       if (!hasRelay || asked.length === 0) return
-      for (const address of asked) reading.current.add(address)
+      for (const address of asked) reading.current.set(address, (reading.current.get(address) ?? 0) + 1)
       const done = () => {
-        for (const address of asked) reading.current.delete(address)
+        for (const address of asked) {
+          const left = (reading.current.get(address) ?? 1) - 1
+          if (left > 0) reading.current.set(address, left)
+          else reading.current.delete(address)
+        }
       }
       resolveObjects(asked, 'relay', ARCHIVED_WITH).finally(done).then(
         (objects) =>
