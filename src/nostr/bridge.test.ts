@@ -25,6 +25,55 @@ type Answer = { ok: boolean; events: never[] }
 beforeEach(() => resetReadsOnTheWayForTests())
 
 /*
+  What a request over the web tells the page's open tally about itself, should it be the open's slowest (EVE-9;
+  record a-page-open-timing-also-carries-its-slowest-relay-request): a read says it is one over the web and the
+  event kinds its filters name, and nothing else of them; a publish says nothing of itself.
+*/
+describe('what a request over the web tells the open tally', () => {
+  const KEY = Symbol.for('estiva.open-tally')
+  let told: { kind: string; ask: unknown }[]
+
+  beforeEach(() => {
+    setSocketReader(null)
+    told = []
+    ;(globalThis as Record<symbol, unknown>)[KEY] = {
+      waiting: (kind: string, ask: unknown) => {
+        told.push({ kind, ask })
+        return () => {}
+      },
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })))
+  })
+
+  afterEach(() => {
+    delete (globalThis as Record<symbol, unknown>)[KEY]
+    vi.unstubAllGlobals()
+  })
+
+  it('a read says it is a web read and names its event kinds, never its teams, people or ids', async () => {
+    await queryRelay(
+      'https://relay',
+      [
+        { kinds: [1059, 9], '#h': ['plantedteam'] },
+        { kinds: [9], authors: ['plantedauthor'], ids: ['plantedid'] },
+      ],
+      'token',
+      ME,
+    )
+    expect(told.filter((t) => t.kind === 'relay')).toEqual([{ kind: 'relay', ask: { lane: 'web', kinds: [9, 1059] } }])
+    expect(JSON.stringify(told)).not.toContain('planted')
+  })
+
+  it('a publish says nothing of itself', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 })))
+    await publishSigned('https://relay', { id: 'e1', kind: 9, content: 'plantedtitle', tags: [] } as never, 'token', ME).catch(() => {})
+    const relay = told.filter((t) => t.kind === 'relay')
+    expect(relay.length).toBeGreaterThan(0)
+    for (const t of relay) expect(t.ask).toBeUndefined()
+  })
+})
+
+/*
   A team opened from the Desk asked one file list five times within a second, and its times read twice 2 ms apart,
   162 KB each (THE-19): the screens that each draw a part of it ask the same question at once.
 */
