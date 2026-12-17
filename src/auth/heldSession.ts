@@ -23,7 +23,7 @@
  * routine renewal.
  */
 import { useSyncExternalStore } from 'react'
-import { storedToken, type StoredToken } from './estivaId'
+import { clearSession, stashShellReason, storedToken, type StoredToken } from './estivaId'
 
 /** The session this device holds, expired or not; null only when signed out or ended. */
 export function heldToken(): StoredToken | null {
@@ -47,6 +47,21 @@ const endedListeners = new Set<() => void>()
  */
 export function noteSessionEnded(): void {
   for (const listener of endedListeners) listener()
+}
+
+/**
+ * The signer on the device says this browser is signed out of Estiva ID, or holds another person's key (77d13eb4).
+ * SPEC §4.3: Peek's own sign-in is over. A new token cannot help, so the held one goes: the shell would otherwise trust
+ * it, renew, enter, and meet the same answer again. The shell then asks for the passkey on this page ("session ended"),
+ * and Peek's other tabs follow the cleared token. Typed text is kept by the drafts store, which outlives the page.
+ * Several requests refused at once end it once.
+ */
+export function endSignInSignedOutOfEstivaId(): void {
+  if (storedToken() !== null) {
+    clearSession()
+    stashShellReason('session_expired')
+  }
+  noteSessionEnded()
 }
 
 /** Calls back when {@link noteSessionEnded} says the sign-in is over. */

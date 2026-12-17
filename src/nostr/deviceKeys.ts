@@ -18,6 +18,7 @@ import { deviceKeys, frameTransport, type DeviceKeys, type FrameHost } from '@es
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { waitingOn } from '@estiva-app/platform'
 import { ESTIVA_ID_ORIGIN, storedToken } from '@/auth/estivaId'
+import { endSignInSignedOutOfEstivaId } from '@/auth/heldSession'
 
 /** Registered apps' addresses: the only pages the signer answers (SPEC §4.3). Everything else signs through Estiva ID. */
 const SIGNER_ANSWERS_HOSTS = ['peek.estiva.app']
@@ -64,6 +65,10 @@ const keys = (): DeviceKeys =>
     signViaEstivaId: (unsigned, token, expectedPubkey) => legacySign(unsigned, token, expectedPubkey),
     // A wait on Estiva ID in the page-open timing: only the requests that go there, never the device's.
     waiting: () => waitingOn('id'),
+    // Signed out of Estiva ID on this browser (or another person's key): Peek's own sign-in ends now and the passkey
+    // prompt shows, never a renewal first (77d13eb4: Edge dropped Estiva ID's cookie overnight, and Peek renewed about
+    // 20 times a minute while every read failed).
+    onSignedOut: () => endSignInSignedOutOfEstivaId(),
     // Loaded here, not at the top: the reporter reads the page and the sign-in when it loads.
     onLost: (lost) =>
       void import('@/lib/errorReports').then(({ errorReporter }) => errorReporter.report(lost, 'error')).catch(() => {}),

@@ -69,7 +69,7 @@ import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from
  * (`socketRead.ts`, `socketFrames.ts`). Over HTTP it is a click's.
  */
 export type { QueryLane, SocketReader }
-import { SignerTokenExpired, signViaEstivaId as signViaPackage } from '@estiva-app/identity'
+import { SignerTokenExpired, signedOutOfEstivaId, signViaEstivaId as signViaPackage } from '@estiva-app/identity'
 import { ESTIVA_ID_ORIGIN, renew, validToken } from '@/auth/estivaId'
 import { noteSessionEnded } from '@/auth/heldSession'
 import { heardRefusal } from '@/lib/failureReports'
@@ -113,6 +113,9 @@ export type { PublishResult }
 export function signViaEstivaId(unsigned: UnsignedEvent, token: string, expectedPubkey?: string): Promise<SignedEvent> {
   return signOnDevice(unsigned, token, expectedPubkey).catch(async (error: unknown) => {
     if (!(error instanceof SignerTokenExpired)) throw error
+    // Signed out of Estiva ID on this browser: the token is not what ended, so no renewal (77d13eb4). The device
+    // signer has already ended this page's sign-in (`onSignedOut` in deviceKeys.ts).
+    if (signedOutOfEstivaId(error)) throw error
     // The device says the person is signed out (another tab): the same ending as a refused token, once.
     const after = await tokenAfterExpiry(token, expectedPubkey ?? subjectOf(token))
     if (after === 'unreachable')
