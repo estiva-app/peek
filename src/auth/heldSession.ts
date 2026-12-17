@@ -36,7 +36,7 @@ export function heldToken(): StoredToken | null {
  * Whose sign-in this page runs as: the first person it read a token for. Not only at load: a sign-in ends at
  * `/auth/callback`, which writes the token and moves on inside the page.
  */
-let enteredAs: string | undefined = storedToken()?.pubkey
+let enteredAs: string | undefined
 
 let resumed = 0
 const listeners = new Set<() => void>()
