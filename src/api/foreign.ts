@@ -349,6 +349,9 @@ export const HELD_OBJECT_FRESH_MS = 5 * 60_000
 /** Every widget's object this tab resolved, by viewer and reference. */
 const heldObjects = createListingCache<ForeignObject | null, true>({ freshMs: HELD_OBJECT_FRESH_MS })
 
+/** The references a listing's relay read is out for, by held key, until it answers (`useResolvedReferences`, EVE-8). */
+const referencesInFlight = new Map<string, Promise<ForeignObject | null>>()
+
 type HeldLoad = () => Promise<ListingLoad<ForeignObject | null, true>>
 
 /** A `kind:1851`: a change to one of a file's fields, its title and status among them (SPEC §6.7). */
@@ -1190,20 +1193,50 @@ export function useResolvedReferences(
         if (found.length) setObjects((prev) => ({ ...Object.fromEntries(found), ...prev }))
       })
       .catch(() => {})
+    /*
+      A file already being read for this tab is not asked again (EVE-8): a conversation's list of references grows
+      while its first read is out, the copy's messages first and then the relay's, and each new list asked the relay
+      for every file again — on Miky's workspace one open downloaded its cards' files twice (1.38 + 3.03 MB, 17 Dec).
+      The new list waits on that read instead, and only the files no read has asked for go out.
+    */
+    const keyOf = (ref: string) => heldKey(pubkey, ref, archivedWith, roots, withoutText)
+    const unasked = ask.filter((ref) => !referencesInFlight.has(keyOf(ref)))
+    const read: Promise<Record<string, ForeignObject | null>> = unasked.length
+      ? resolveObjects(unasked, 'relay', readOptionsOf(archivedWith, withoutText))
+      : Promise.resolve({})
+    for (const ref of unasked) {
+      const key = keyOf(ref)
+      const one = read.then((objects) => objects[ref] ?? null)
+      referencesInFlight.set(key, one)
+      // Held as soon as it answers, whether or not this list is still drawn: the next list then reads nothing for it.
+      void one.then(
+        (value) => {
+          if (value && pubkey) void heldObjects.read(key, async () => ({ ok: true, value }))
+        },
+        () => {},
+      )
+      void one.finally(() => {
+        if (referencesInFlight.get(key) === one) referencesInFlight.delete(key)
+      }).catch(() => {})
+    }
     let failed = false
-    resolveObjects(ask, 'relay', readOptionsOf(archivedWith, withoutText))
-      .catch(() => {
-        failed = true
-        return Object.fromEntries(ask.map((ref) => [ref, null]))
-      })
+    Promise.all(
+      ask.map((ref) =>
+        (referencesInFlight.get(keyOf(ref)) ?? read.then((objects) => objects[ref] ?? null)).then(
+          (value) => [ref, value] as const,
+          () => {
+            failed = true
+            return [ref, null] as const
+          },
+        ),
+      ),
+    )
+      .then((entries) => Object.fromEntries(entries))
       // One setState for the whole body rather than one per reference: a
       // message with four mentions should not lay out four times.
       .then((objects) => {
         if (cancelled) return
         answered = true
-        for (const [ref, value] of Object.entries(objects)) {
-          if (value && pubkey) void heldObjects.read(heldKey(pubkey, ref, archivedWith, roots, withoutText), async () => ({ ok: true, value }))
-        }
         // A failed read is no answer: what the copy drew stays drawn (Open work's rows, offline or refused; aec00dfc).
         setObjects((prev) => (failed ? { ...objects, ...Object.fromEntries(Object.entries(prev).filter(([, value]) => value)) } : objects))
       })
