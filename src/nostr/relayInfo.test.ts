@@ -29,4 +29,22 @@ describe('the relay’s information document (TOPI-12)', () => {
     expect(await relayInfo()).toEqual(DOC)
     expect(fetch).toHaveBeenCalledTimes(2)
   })
+
+  it('tells the open tally it is the relay’s information page, should it be the open’s slowest request (EVE-9)', async () => {
+    const KEY = Symbol.for('estiva.open-tally')
+    const told: unknown[] = []
+    ;(globalThis as Record<symbol, unknown>)[KEY] = {
+      waiting: (kind: string, ask: unknown) => {
+        told.push({ kind, ask })
+        return () => {}
+      },
+    }
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => answers(DOC)))
+      await relayInfo()
+      expect(told).toEqual([{ kind: 'relay', ask: { lane: 'info' } }])
+    } finally {
+      delete (globalThis as Record<symbol, unknown>)[KEY]
+    }
+  })
 })

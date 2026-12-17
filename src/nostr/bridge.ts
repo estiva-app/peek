@@ -57,7 +57,7 @@ import {
   type FileTimes,
   type RelayAnswer,
 } from '@estiva-app/protocol'
-import { quickable, waitingOn, type QueryLane, type SocketReader } from '@estiva-app/platform'
+import { kindsAsked, quickable, waitingOn, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
 import { bindLegacySign, signOnDevice } from './deviceKeys'
 import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
@@ -241,7 +241,13 @@ async function bridgePostOnce(
   // Each request sent is a wait on the relay in the page-open timing, until its whole answer is in: a big read's
   // download is the relay's answer arriving, not the app's own work. A busy answer's retry is its own request.
   // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
-  const waited = waitingOn('relay')
+  // A read says it is one over the web, and the event kinds its filters name, should it be the open's slowest; a
+  // publish says nothing of itself.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-its-slowest-relay-request.md
+  const waited = waitingOn(
+    'relay',
+    read ? { lane: 'web', kinds: kindsAsked(Array.isArray(payload) ? payload : []) } : undefined,
+  )
   let res: Response
   let text: string
   try {

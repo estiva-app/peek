@@ -18,8 +18,9 @@ export function relayInfo(): Promise<unknown> {
 
 async function read(): Promise<unknown> {
   if (!RELAY_URL) return null
-  // A wait on the relay in the page-open timing, until its answer is read.
-  const waited = waitingOn('relay')
+  // A wait on the relay in the page-open timing, until its answer is read; the relay's information page, should it
+  // be the open's slowest request.
+  const waited = waitingOn('relay', { lane: 'info' })
   try {
     const res = await fetch(RELAY_URL, { headers: { accept: 'application/nostr+json' } })
     if (!res.ok) throw new Error(`relay information failed: ${res.status}`)
