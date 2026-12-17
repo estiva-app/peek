@@ -27,8 +27,16 @@ import { clearSession, stashShellReason, storedToken, type StoredToken } from '.
 
 /** The session this device holds, expired or not; null only when signed out or ended. */
 export function heldToken(): StoredToken | null {
-  return storedToken()
+  const token = storedToken()
+  enteredAs ??= token?.pubkey
+  return token
 }
+
+/**
+ * Whose sign-in this page runs as: the first person it read a token for. Not only at load: a sign-in ends at
+ * `/auth/callback`, which writes the token and moves on inside the page.
+ */
+let enteredAs: string | undefined = storedToken()?.pubkey
 
 let resumed = 0
 const listeners = new Set<() => void>()
@@ -40,9 +48,6 @@ export function noteSessionResumed(): void {
 }
 
 const endedListeners = new Set<() => void>()
-
-/** Whose sign-in this page loaded with: a sign-in always ends in a full page load (`/auth/callback`). */
-const enteredAs = storedToken()?.pubkey
 
 /**
  * A renewal asked outside the schedule — a read that found its token had run out (PEE-90) — was refused: the sign-in
@@ -62,6 +67,8 @@ export function noteSessionEnded(): void {
  */
 export function endSignInSignedOutOfEstivaId(): void {
   const held = storedToken()
+  // A page that asked the signer was signed in: with nothing read yet, the held token is the one it asked with.
+  enteredAs ??= held?.pubkey
   if (held !== null && held.pubkey === enteredAs) {
     clearSession()
     stashShellReason('session_expired')
