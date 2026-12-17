@@ -58,9 +58,15 @@ describe('Archive a private team', () => {
     )
   const everyone = /Anyone can see it's archived, and the resolution\./
 
-  it('says everyone in the company sees the resolution', () => {
+  it('a private team with a public side says anyone sees it archived, with the resolution', () => {
     const { unmount } = archive({ ...leadership, channel: `39000:relay:${TEAM}` })
     expect(screen.getByText(everyone)).toBeTruthy()
+    unmount()
+  })
+
+  it('a private team with no public side yet says nothing of the kind: its archive stays inside', () => {
+    const { unmount } = archive({ id: TEAM, name: 'Leadership', hasState: true, private: true, channel: `39000:relay:${TEAM}` })
+    expect(screen.queryByText(everyone)).toBeNull()
     unmount()
   })
 

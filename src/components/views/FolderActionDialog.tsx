@@ -149,7 +149,7 @@ export function FolderActionDialog({
       hides={impact?.hides ?? null}
       staysVisible={impact?.staysVisible}
       apps={ARCHIVE_WORDS.apps}
-      getBack={folder.private ? PRIVATE_TEAM_GET_BACK : ARCHIVE_WORDS.getBack}
+      getBack={folder.front ? PRIVATE_TEAM_GET_BACK : ARCHIVE_WORDS.getBack}
       onClose={onClose}
       // A refused sign throws (a 429 under load); `setArchived` says so rather than closing silently.
       onArchive={(resolution) => setArchived(true, resolution || undefined)}
