@@ -49,6 +49,14 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
 }))
 vi.mock('./deviceCopy', () => ({ keepRelayAnswer: vi.fn() }))
 
+/** Peek's sign-in as the page loads with it: a live token, before any module reads it. */
+const held = vi.hoisted(() => {
+  const token = () =>
+    JSON.stringify({ accessToken: 'token', expiresAt: Date.now() + 600_000, pubkey: 'a1'.repeat(32), refreshToken: 'refresh-1' })
+  localStorage.setItem('peek.estivaId.token', token())
+  return { token }
+})
+
 import { SESSION_KEY } from '@/auth/estivaId'
 import { useEstivaIdAuth } from '@/auth/useEstivaIdAuth'
 import { useAuthShell } from '@/auth/shell/useAuthShell'
@@ -66,10 +74,7 @@ afterEach(() => {
 
 describe('Peek on a browser signed out of Estiva ID', () => {
   it('ends its own sign-in at once so the passkey prompt shows, and asks Estiva ID for no new token and no signature', async () => {
-    localStorage.setItem(
-      SESSION_KEY,
-      JSON.stringify({ accessToken: 'token', expiresAt: Date.now() + 600_000, pubkey: ME, refreshToken: 'refresh-1' }),
-    )
+    localStorage.setItem(SESSION_KEY, held.token())
     const asked: string[] = []
     vi.stubGlobal(
       'fetch',
@@ -94,6 +99,16 @@ describe('Peek on a browser signed out of Estiva ID', () => {
     const shell = renderHook(() => useAuthShell())
     await vi.waitFor(() => expect(shell.result.current.state).toMatchObject({ reason: 'session_expired' }))
     expect(asked).toEqual([])
+    vi.unstubAllGlobals()
+  })
+
+  it('leaves alone a sign-in somebody else made in another tab meanwhile: this page ends only its own', async () => {
+    const theirs = { accessToken: 'their-token', expiresAt: Date.now() + 600_000, pubkey: 'b2'.repeat(32), refreshToken: 'r' }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(theirs))
+    vi.stubGlobal('fetch', vi.fn())
+    const unsigned = { kind: 1, pubkey: ME, created_at: 1765400000, tags: [], content: 'hi' }
+    await expect(signViaEstivaId(unsigned, 'token', ME)).rejects.toThrow()
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null')).toMatchObject({ pubkey: 'b2'.repeat(32) })
     vi.unstubAllGlobals()
   })
 })

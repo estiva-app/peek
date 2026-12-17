@@ -41,6 +41,9 @@ export function noteSessionResumed(): void {
 
 const endedListeners = new Set<() => void>()
 
+/** Whose sign-in this page loaded with: a sign-in always ends in a full page load (`/auth/callback`). */
+const enteredAs = storedToken()?.pubkey
+
 /**
  * A renewal asked outside the schedule — a read that found its token had run out (PEE-90) — was refused: the sign-in
  * is over, and the page shows the passkey prompt as when the schedule's own renewal is refused.
@@ -54,10 +57,12 @@ export function noteSessionEnded(): void {
  * SPEC §4.3: Peek's own sign-in is over. A new token cannot help, so the held one goes: the shell would otherwise trust
  * it, renew, enter, and meet the same answer again. The shell then asks for the passkey on this page ("session ended"),
  * and Peek's other tabs follow the cleared token. Typed text is kept by the drafts store, which outlives the page.
- * Several requests refused at once end it once.
+ * Several requests refused at once end it once. A token for somebody else (signed in in another tab meanwhile) is
+ * theirs, and stays: this page only ends its own sign-in, and the storage listener reloads it into theirs.
  */
 export function endSignInSignedOutOfEstivaId(): void {
-  if (storedToken() !== null) {
+  const held = storedToken()
+  if (held !== null && held.pubkey === enteredAs) {
     clearSession()
     stashShellReason('session_expired')
   }
