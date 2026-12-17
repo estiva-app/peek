@@ -142,7 +142,10 @@ let deletedFiles = new Set<string>()
 let copyObjects: Record<string, unknown> = {}
 /** Files under an archived parent: interop marks them only when asked `archivedWith`, as the relay read does. */
 let archivedAbove = new Map<string, string>()
+/** While set, the relay holds its answers until the test releases them: a read still out when the set changes. */
+let answersHeld: Promise<void> | null = null
 const resolveObjects = vi.fn(async (addresses: readonly string[], options?: { archivedWith?: boolean }) => {
+  if (answersHeld) await answersHeld
   if (refuseReads) throw new Error('rate_limited')
   return Object.fromEntries(
     addresses.map((address) => {
@@ -198,6 +201,7 @@ async function setup() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  answersHeld = null
   refuseReads = false
   archivedFiles = new Set()
   deletedFiles = new Set()
@@ -239,6 +243,24 @@ describe('followed files (FOL-34)', () => {
     expect(fileRows(result.current.items)).toEqual([B])
     await act(async () => {})
     expect(filesAsked()).toBe(2)
+  })
+
+  it('a file already being read is not asked again when more files join the set before the answer (EVE-8)', async () => {
+    // Miky's cold open on 17 Dec: the set grew while its first read was out, and the second read asked for every
+    // file again — 1.39 MB, then 3.03 MB for the same files and a few more.
+    followsState = 'present'
+    followed = new Set([A])
+    let release = () => {}
+    answersHeld = new Promise((done) => (release = done))
+    const { result, rerender } = await setup()
+    await waitFor(() => expect(resolveObjects).toHaveBeenCalledTimes(1))
+
+    followed = new Set([A, B])
+    rerender()
+    await act(async () => {})
+    await act(async () => release())
+    await waitFor(() => expect(fileRows(result.current.items)).toEqual([A, B].sort()))
+    expect(resolveObjects.mock.calls.map(([addresses]) => [...addresses])).toEqual([[A], [B]])
   })
 
   it('asks about every followed file in one read, not one each (PER-10)', async () => {

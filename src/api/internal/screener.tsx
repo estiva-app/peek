@@ -154,11 +154,21 @@ function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
     heldRef.current = held
   }, [held])
   const key = addresses.join('\u0000')
+  /*
+    The addresses a relay read is out for. The set grows while the first read of a cold open is still out, and the
+    next ask counted only what was held, so it asked for every file again: Miky's cold open on 17 Dec read 1.39 MB,
+    then 3.03 MB for the same files and a few more (EVE-8). A refresh still asks for the whole set.
+  */
+  const reading = useRef(new Set<string>())
 
   const read = useCallback(
     (asked: readonly string[]) => {
       if (!hasRelay || asked.length === 0) return
-      resolveObjects(asked, 'relay', ARCHIVED_WITH).then(
+      for (const address of asked) reading.current.add(address)
+      const done = () => {
+        for (const address of asked) reading.current.delete(address)
+      }
+      resolveObjects(asked, 'relay', ARCHIVED_WITH).finally(done).then(
         (objects) =>
           setHeld((prev) => {
             const next = { ...prev }
@@ -188,7 +198,7 @@ function useMemberFiles(addresses: readonly string[]): ScreenerFile[] {
 
   // The set changed: ask only about what is not held yet.
   useEffect(() => {
-    const asked = key ? key.split('\u0000').filter((address) => !(address in heldRef.current)) : []
+    const asked = key ? key.split('\u0000').filter((address) => !(address in heldRef.current) && !reading.current.has(address)) : []
     // The copy on the device first, for what it holds; the relay's answer replaces it (PEE-2).
     if (hasRelay && asked.length) {
       resolveObjects(asked, 'copy', ARCHIVED_WITH).then(
