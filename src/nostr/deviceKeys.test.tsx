@@ -158,7 +158,7 @@ describe('Peek while a request waits on the key', () => {
     // but the app's next read is answered by the key.
     const before = signer.sent.length
     const next = decryptOnDevice('other', 'token')
-    await vi.waitFor(() => expect(signer.sent.length).toBeGreaterThan(before))
+    await vi.waitFor(() => expect(signer.sent.slice(before).at(-1)?.method).toBe('nip44_decrypt'))
     await act(async () => {
       signer.deliver({ id: (signer.sent.at(-1) as Request).id, result: 'other plain' })
     })
