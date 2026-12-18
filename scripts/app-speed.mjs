@@ -26,7 +26,7 @@
  * functions behind the freeze are printed (app-speed-freeze.mjs); `--no-profile` leaves that open out. Not for a move
  * inside an app or a tab the app opened itself, which the profile does not cover.
  *
- * Keep the JSON out of this repository: it holds lines of Weekly Plans, a private Estiva HQ page, and with
+ * Keep the JSON, and the .cpuprofile files beside it, out of this repository: it holds lines of Weekly Plans, a private Estiva HQ page, and with
  * `--reads` the filters each read sent (pubkeys, private teams' ids).
  *
  * Each browser leg is one headless browser with nothing stored, signed in as QA-1 (or `--as`) (scripts/probe.mjs), with
@@ -81,7 +81,7 @@ import { promisify } from 'node:util'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { freezeBehind, freezeGrew, freezeLines, longestFreeze, LONG_FREEZE_MS } from './app-speed-freeze.mjs'
+import { freezeBehind, freezeGrew, freezeInProfile, freezeLines, longestFreeze, LONG_FREEZE_MS } from './app-speed-freeze.mjs'
 import { reopenTable, shipReopenTable } from './app-speed-reopen.mjs'
 
 const run = promisify(execFile)
@@ -415,7 +415,7 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined, env =
   let died = ''
   try {
     const signIn = session ? ['--as', as, '--session', session] : ['--as', as]
-    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { env: { ...process.env, ...env }, maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + LIVED_IN * 12000 + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
+    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { env: { ...process.env, PROBE_CPU_PROFILE: '', ...env }, maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + LIVED_IN * 12000 + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
   } catch (error) {
     stdout = error.stdout
     died = `probe exited ${error.code ?? error.signal}: ${String(error.stderr ?? error.message).trim().split('\n').slice(-3).join(' | ')}`
@@ -606,7 +606,7 @@ function compare(before, after) {
     '| Leg | Text on screen / answer | Longest freeze | Relay reads | MB read | Handed to Claude | Refused |',
     '| --- | --- | --- | --- | --- | --- | --- |',
   ]
-  const grew = []
+  const grew = { grew: [], maybe: [], unknown: [] }
   for (const label of new Set([...Object.keys(before.rows), ...Object.keys(after.rows)])) {
     const b = before.rows[label] ? summary(before.rows[label]) : null
     const a = after.rows[label] ? summary(after.rows[label]) : null
@@ -614,12 +614,15 @@ function compare(before, after) {
     lines.push(`| ${label} | ${pair((s) => sec(s.text))} | ${pair(freezeCell)} | ${pair((s) => s.reads ?? '–')} | ${pair((s) => mbs(s.mb))} | ${pair((s) => (s.toClaude === undefined ? '–' : kb(s.toClaude)))} | ${pair((s) => s.refusals)} |`)
   }
   for (const label of Object.keys(after.rows)) {
-    const [b, a] = [before, after].map((result) => result.rows[label] && summary(result.rows[label]).freeze)
-    if (freezeGrew(b, a)) grew.push(`- ${label}: ${sec(b)} → ${sec(a)}`)
+    const [b, a] = [before, after].map((result) => result.rows[label] ?? [])
+    // The agent's leg has no page to freeze.
+    if (a.some((r) => 'marks' in r)) grew[freezeGrew(b, a)]?.push(`- ${label}: ${b.length ? freezeCell(summary(b)) : '–'} → ${freezeCell(summary(a))}`)
   }
   lines.push('', `Medians. Before: ${before.at}, ${Object.values(before.rows)[0]?.length ?? 0} runs. After: ${after.at}, ${Object.values(after.rows)[0]?.length ?? 0} runs.`)
-  if (grew.length) lines.push('', '**The longest freeze grew.** The page cannot respond for longer, so this is a finding to fix before the change lands:', ...grew)
-  return { text: lines.join('\n'), grew: grew.length > 0 }
+  if (grew.grew.length) lines.push('', '**The longest freeze grew.** The page cannot respond for longer, so this is a finding to fix before the change lands:', ...grew.grew)
+  if (grew.maybe.length) lines.push('', 'The longest freeze may have grown, but the runs overlap or are under three a side. Take more before trusting it:', ...grew.maybe)
+  if (grew.unknown.length) lines.push('', 'The longest freeze was not compared, for want of a number on one side (an older kit\'s file has none):', ...grew.unknown)
+  return { text: lines.join('\n'), grew: grew.grew.length > 0 }
 }
 
 // --- main ---------------------------------------------------------------------------------------------------------
@@ -710,10 +713,15 @@ if (args.includes('--compare')) {
       keep(n, reports)
     }
   }
+  console.log(table(result))
+  if (behind.length) console.log(`\n${behind.join('\n')}`)
+  if (result.rows['desk-reopen']) console.log(`\nReopen of the Desk from the copy (${result.as}):\n${reopenTable(result.rows['desk-reopen'])}`)
+  if (result.rows['desk-reopen-beside-ship']) console.log(`\nReopen of the Desk just after Ship's (${result.as}):\n${reopenTable(result.rows['desk-reopen-beside-ship'])}`)
+  if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(`\nReopen of Ship (${result.as}):\n${shipReopenTable(result)}`)
+  console.error(`\nRaw runs: ${out}`)
   // A long freeze names the functions behind it by itself (EVE-10), from further opens of that leg with the profiler on.
-  // Never one of the runs above: the profiler changes how fast the page runs.
+  // Never one of the runs above: the profiler changes how fast the page runs. After the tables, which do not wait for it.
   const frozen = together || args.includes('--no-profile') ? [] : legs.filter((leg) => leg !== 'agent' && !(leg in MOVES) && (summary(result.rows[leg] ?? []).freeze ?? 0) > LONG_FREEZE_MS)
-  const behind = []
   // Each try of these repeats the whole wait or walk before the reopen: one is enough.
   const tries = AWAY || LIVED_IN ? 1 : 3
   for (const leg of frozen) {
@@ -721,23 +729,18 @@ if (args.includes('--compare')) {
     // tries for one that froze at least half as long as the measured ones, and the longest of them if none did.
     const measured = summary(result.rows[leg]).freeze
     let best = null
-    for (let attempt = 1; attempt <= tries && !(best?.froze >= measured / 2); attempt++) {
+    let why = ''
+    for (let attempt = 1; attempt <= tries && !(best?.freeze.ms >= measured / 2); attempt++) {
       if (pause) await new Promise((r) => setTimeout(r, pause))
-      const prefix = join(scratch, `${leg}-try${attempt}`)
-      const report = await browserLeg(leg, awaitFile, AS, SESSION, { PROBE_CPU_PROFILE: prefix })
+      const report = await browserLeg(leg, awaitFile, AS, SESSION, { PROBE_CPU_PROFILE: join(scratch, `${leg}-try${attempt}`) })
       // The profile of the tab that reported: a tab the page opened itself (weekly-from-peek's Leaf) has none.
-      if (!report.profile || !existsSync(report.profile)) continue
-      // Of the profile's own 15 s only, which began with the sign-in: a later freeze is not in it.
-      const froze = longestFreeze({ freezes: report.freezes?.filter(([at, ms]) => at + ms + (report.bounceMs ?? 0) < 15000) })?.[1] ?? 0
-      if (froze > (best?.froze ?? -1)) best = { froze, file: report.profile }
+      const freeze = report.profile && existsSync(report.profile) ? freezeInProfile(report) : null
+      if (!freeze) why = report.failure ?? (report.profile ? 'nothing froze in the 15 s the profile covers' : 'the tab it ends on is not one the kit can profile')
+      else if (freeze.ms > (best?.freeze.ms ?? 0)) best = { freeze, file: report.profile }
     }
-    if (best) behind.push(...freezeLines(leg, { measured, froze: best.froze, ...(await freezeBehind(best.file, process.env.PROBE_SERVE)) }), '')
-    else behind.push(`${leg}: its longest freeze is over ${LONG_FREEZE_MS} ms, and no profiled open gave a profile.`, '')
+    const lines = best
+      ? freezeLines(leg, { measured, froze: best.freeze.ms, ...(await freezeBehind(best.file, process.env.PROBE_SERVE, 12, best.freeze)) })
+      : [`${leg}: its longest freeze is ${sec(measured)}, and no profiled open caught one: ${why}.`]
+    console.log(`\n${lines.join('\n')}`)
   }
-  console.log(table(result))
-  if (behind.length) console.log(`\n${behind.join('\n')}`)
-  if (result.rows['desk-reopen']) console.log(`\nReopen of the Desk from the copy (${result.as}):\n${reopenTable(result.rows['desk-reopen'])}`)
-  if (result.rows['desk-reopen-beside-ship']) console.log(`\nReopen of the Desk just after Ship's (${result.as}):\n${reopenTable(result.rows['desk-reopen-beside-ship'])}`)
-  if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(`\nReopen of Ship (${result.as}):\n${shipReopenTable(result)}`)
-  console.error(`\nRaw runs: ${out}`)
 }

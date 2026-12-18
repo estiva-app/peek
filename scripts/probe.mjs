@@ -160,7 +160,15 @@ async function profiled(tab) {
   await session.send('Profiler.setSamplingInterval', { interval: 500 })
   await session.send('Profiler.start')
   let ended
-  const save = () => (ended ??= session.send('Profiler.stop').then(({ profile }) => writeFileSync(file, JSON.stringify(profile))).catch(() => {}))
+  // With the wall clock at its end, which places the page's own times in it; a page's address without its query, which
+  // can hold the sign-in's code.
+  const save = () => {
+    const stoppedAt = Date.now()
+    return (ended ??= session.send('Profiler.stop').then(({ profile }) => {
+      for (const { callFrame } of profile.nodes) callFrame.url = callFrame.url.split(/[?#]/)[0]
+      writeFileSync(file, JSON.stringify({ ...profile, stoppedAt }))
+    }).catch(() => {}))
+  }
   setTimeout(save, 15000).unref()
   profiles.push(save)
 }

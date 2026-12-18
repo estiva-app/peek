@@ -28,9 +28,27 @@ export function longestFreeze(report) {
   return report.freezes.reduce((worst, freeze) => (freeze[1] > (worst?.[1] ?? 0) ? freeze : worst), null) ?? [0, 0]
 }
 
-/** Whether the median longest freeze grew past what two runs of one build differ by. */
-export const freezeGrew = (before, after) =>
-  typeof before === 'number' && typeof after === 'number' && after - before > GREW_MS && after > before * GREW_BY
+/**
+ * Whether the longest freeze grew between two sets of runs: 'grew' only when every open after froze longer than every
+ * open before, over at least three each, because one build's opens differ by seconds (0.8 to 4.1 s as Miky) and two
+ * sets of them by chance pass a test of the medians one time in four. A longer median short of that is 'maybe', and
+ * 'unknown' is a side with no number: an older kit's file, or no run that worked.
+ */
+export function freezeGrew(before, after) {
+  const [b, a] = [before, after].map((runs) => runs.filter((r) => 'marks' in r).map((r) => longestFreeze(r)?.[1]).filter((ms) => typeof ms === 'number').sort((x, y) => x - y))
+  if (!b.length || !a.length) return 'unknown'
+  const [was, is] = [b, a].map((ms) => ms[ms.length >> 1])
+  if (!(is - was > GREW_MS && is > was * GREW_BY)) return 'no'
+  return b.length >= 3 && a.length >= 3 && a[0] > b.at(-1) ? 'grew' : 'maybe'
+}
+
+/** The longest freeze of a report that its own CPU profile holds, `{ ms, from, to }` in the profile's time; null when none. */
+export function freezeInProfile(report) {
+  const { startTime, endTime, stoppedAt } = JSON.parse(readFileSync(report.profile, 'utf8'))
+  const lasted = (endTime - startTime) / 1000
+  const held = (report.freezes ?? []).map(([at, ms]) => ({ ms, from: report.began + at - (stoppedAt - lasted), to: report.began + at + ms - (stoppedAt - lasted) }))
+  return held.filter((f) => f.from > -50 && f.to < lasted + 50).reduce((worst, f) => (f.ms > (worst?.ms ?? 0) ? f : worst), null)
+}
 
 async function mapOf(url, dist) {
   try {
@@ -45,8 +63,8 @@ async function mapOf(url, dist) {
   }
 }
 
-/** The longest stretch of a .cpuprofile with no idle in it, and the app's and packages' functions by time inside them. */
-export async function freezeBehind(file, dist = undefined, top = 12) {
+/** The longest stretch of a .cpuprofile with no idle in it (inside `freeze`, when given), and the functions by time in it. */
+export async function freezeBehind(file, dist = undefined, top = 12, freeze = undefined) {
   const profile = JSON.parse(readFileSync(file, 'utf8'))
   const nodes = new Map(profile.nodes.map((n) => [n.id, n]))
   for (const n of profile.nodes) for (const child of n.children ?? []) nodes.get(child).parent = n.id
@@ -66,7 +84,8 @@ export async function freezeBehind(file, dist = undefined, top = 12) {
   for (let i = 0; i + 1 < samples.length; i++) samples[i].ms = samples[i + 1].at - samples[i].at
   // A gap under 3 ms is the profiler's own, not the page pausing.
   let [from, to, start, last] = [0, 0, null, 0]
-  for (const s of samples) {
+  // 50 ms either side: the two clocks are read a moment apart.
+  for (const s of samples.filter((s) => !freeze || (s.at + s.ms > freeze.from - 50 && s.at < freeze.to + 50))) {
     if (!idle(s.id)) {
       start ??= s.at
       last = s.at + s.ms
