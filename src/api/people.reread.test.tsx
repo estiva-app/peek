@@ -9,6 +9,30 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
+/** The sign-in renewed after a stretch expired: what `useSessionResumed` counts, tested beside it. */
+const session = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  const held = { times: 0, resume: () => {} }
+  held.resume = () => {
+    held.times += 1
+    for (const listener of [...listeners]) listener()
+  }
+  return Object.assign(held, { listeners })
+})
+vi.mock('@/auth/heldSession', async (importOriginal) => {
+  const { useSyncExternalStore } = await import('react')
+  return {
+    ...(await importOriginal<typeof import('@/auth/heldSession')>()),
+    useSessionResumed: () =>
+      useSyncExternalStore(
+        (listener) => {
+          session.listeners.add(listener)
+          return () => void session.listeners.delete(listener)
+        },
+        () => session.times,
+      ),
+  }
+})
 const GREG = 'b'.repeat(64)
 const answers: boolean[] = []
 let reads = 0
@@ -22,6 +46,11 @@ vi.mock('@/nostr/bridge', async (importOriginal) => ({
   },
 }))
 
+const signIn = () =>
+  localStorage.setItem(
+    'peek.estivaId.token',
+    JSON.stringify({ accessToken: 'live.token.sig', expiresAt: Date.now() + 3_600_000, pubkey: 'a'.repeat(64), refreshToken: 'r1' }),
+  )
 const pass = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
 beforeEach(() => {
@@ -29,10 +58,7 @@ beforeEach(() => {
   vi.resetModules()
   vi.useFakeTimers()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  localStorage.setItem(
-    'peek.estivaId.token',
-    JSON.stringify({ accessToken: 'live.token.sig', expiresAt: Date.now() + 3_600_000, pubkey: 'a'.repeat(64), refreshToken: 'r1' }),
-  )
+  signIn()
   answers.length = 0
   reads = 0
 })
@@ -68,6 +94,22 @@ describe('the people of the workspace, refused by the relay (PEEKS-26)', () => {
 
     await pass(REFRESH_INTERVAL_MS * 3)
     expect(reads).toBe(2)
+  })
+
+  it('are asked for when the sign-in is renewed, on a page opened with it expired', async () => {
+    localStorage.setItem(
+      'peek.estivaId.token',
+      JSON.stringify({ accessToken: 'old.token.sig', expiresAt: Date.now() - 1, pubkey: 'a'.repeat(64), refreshToken: 'r1' }),
+    )
+    const { first } = await page()
+    expect(reads).toBe(0)
+
+    answers.push(true)
+    signIn()
+    act(() => session.resume())
+    await pass()
+    expect(reads).toBe(1)
+    expect(first.current.names).toEqual(['Greg'])
   })
 
   it('“Try again” asks at once, and the answer reaches every caller', async () => {

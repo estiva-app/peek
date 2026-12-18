@@ -59,7 +59,7 @@ export interface OpenWorkSync {
   cachedBlob: OpenWorkBlob | undefined
   /** See the `state` section above — this is what decides the read and the publish. */
   state: OpenWorkState
-  /** The last read failed and nothing has answered since, so `state` is still `unknown`. Asked again every 30 s and when the tab comes back. */
+  /** The last read failed and nothing has answered since. `state` keeps what an earlier read said, `unknown` when none has. Asked again every 30 s and when the tab comes back. */
   failed: boolean
   /** The person's "Try again": no longer failed, and asked afresh. */
   retry: () => void

@@ -14,7 +14,7 @@ import type { SignedEvent } from '@estiva-app/protocol'
 import { personOfFrom, type PersonOf } from '@estiva-app/conversation'
 import { PEOPLE as MOCK_PEOPLE } from '@/data/peopleData'
 import { validToken, type StoredToken } from '@/auth/estivaId'
-import { heldToken } from '@/auth/heldSession'
+import { heldToken, useSessionResumed } from '@/auth/heldSession'
 import { queryRelay } from '@/nostr/bridge'
 import { readFromCopy } from '@/nostr/deviceCopy'
 import {
@@ -75,6 +75,8 @@ function readWorkspace(relayUrl: string, token: StoredToken): Promise<SignedEven
  * draw would load for good (PEEKS-26).
  */
 function useWorkspaceEvents(): SignedEvent[] | undefined {
+  // Read again once a renewal ends a stretch on an expired token, as Open work and Starred are (AUT-3).
+  const resumed = useSessionResumed()
   const [events, setEvents] = useState<SignedEvent[] | undefined>(() => workspaceCache?.events)
 
   const refresh = useCallback(() => {
@@ -93,7 +95,7 @@ function useWorkspaceEvents(): SignedEvent[] | undefined {
       })
     }
     refresh()
-  }, [refresh])
+  }, [refresh, resumed])
   const failed = useSyncExternalStore(listenToWorkspace, () => workspaceFailed)
   useRefreshTriggers(refresh, { enabled: hasRelay, interval: failed })
   // Another caller's read answered: nobody waits for their own turn.
@@ -104,7 +106,8 @@ function useWorkspaceEvents(): SignedEvent[] | undefined {
 
 /** The person's "Try again": no longer failed, and asked afresh. */
 function retryWorkspace() {
-  const token = validToken()
+  // The held token too: pressed on an expired one, it asks and fails again rather than doing nothing.
+  const token = validToken() ?? heldToken()
   if (!RELAY_URL || !token) return
   settleWorkspace(false)
   readWorkspace(RELAY_URL, token).catch((error) => console.warn('[people] could not read the workspace from the relay:', error))
