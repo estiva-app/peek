@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 /** A median freeze this much longer, and by this share, is a page that got slower: under it, two runs of one build differ. */
 const GREW_MS = 200
 const GREW_BY = 1.3
-/** A freeze a person notices: an open whose longest is over this is opened once more with the profiler on. */
+/** A freeze a person notices: a leg whose longest is over this is opened again with the profiler on. */
 export const LONG_FREEZE_MS = 500
 
 /** The longest stretch of one open, `[started, ms]`; null when the browser reports none of them, or none was long. */
@@ -89,7 +89,12 @@ export async function freezeBehind(file, dist = undefined, top = 12) {
 
 /** {@link freezeBehind} as lines for a person. Each function's time includes what it called. */
 export const freezeLines = (label, behind) => [
-  `${label}: the longest freeze of one more open, with the profiler on (which slows it), was ${behind.ms} ms. In it, each with what it called:`,
+  ...(behind.froze === undefined
+    ? [`${label}: the longest busy stretch is ${behind.ms} ms. In it, each with what it called:`]
+    : [
+        `${label}: opened again with the profiler on, it froze for ${behind.froze} ms (${Math.round(behind.measured)} ms in the runs above). In its longest busy stretch, ${behind.ms} ms, each with what it called:`,
+        ...(behind.froze < behind.measured / 2 ? ['**None of the profiled opens froze as long as the runs above, so this may not be what held them up.**'] : []),
+      ]),
   ...behind.functions.map(({ name, ms }) => `- ${ms} ms  ${name}`),
   ...(behind.unnamed.length ? [`No source map for ${behind.unnamed.join(', ')}: names from those are the build's short ones. A build no longer served needs its own dist dir.`] : []),
 ]

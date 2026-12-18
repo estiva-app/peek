@@ -22,7 +22,7 @@
  *   node scripts/app-speed.mjs --compare /tmp/before.json /tmp/after.json   (exits 1 when a leg's longest freeze grew)
  *
  * Longest freeze (EVE-10): how long the page could not respond in one stretch, during which no answer can be read, so it
- * looks like a slow relay. A leg whose median is over half a second is opened once more with the profiler on, and the
+ * looks like a slow relay. A leg whose median is over half a second is opened again with the profiler on, and the
  * functions behind the freeze are printed (app-speed-freeze.mjs); `--no-profile` leaves that open out.
  *
  * Keep the JSON out of this repository: it holds lines of Weekly Plans, a private Estiva HQ page, and with
@@ -709,18 +709,27 @@ if (args.includes('--compare')) {
       keep(n, reports)
     }
   }
-  // A long freeze names the functions behind it by itself (EVE-10): one more open of that leg, with the profiler on.
-  // Not one of the runs above: the profiler slows the page.
+  // A long freeze names the functions behind it by itself (EVE-10), from further opens of that leg with the profiler on.
+  // Never one of the runs above: the profiler changes how fast the page runs.
   const frozen = together || args.includes('--no-profile') ? [] : legs.filter((leg) => leg !== 'agent' && (summary(result.rows[leg] ?? []).freeze ?? 0) > LONG_FREEZE_MS)
   const behind = []
   for (const leg of frozen) {
-    if (pause) await new Promise((r) => setTimeout(r, pause))
-    const prefix = join(scratch, leg)
-    await browserLeg(leg, awaitFile, AS, SESSION, { PROBE_CPU_PROFILE: prefix })
-    // A reopen's freeze is in the last tab it opened.
-    const tabs = readdirSync(scratch).filter((f) => f.startsWith(`${leg}-`) && /^\d+\.cpuprofile$/.test(f.slice(leg.length + 1))).length
-    if (tabs) behind.push(...freezeLines(leg, await freezeBehind(`${prefix}-${tabs}.cpuprofile`, process.env.PROBE_SERVE)), '')
-    else behind.push(`${leg}: its longest freeze is over ${LONG_FREEZE_MS} ms, and the profiled open gave no profile.`, '')
+    // The profiled open is another open, and one build's freezes differ (0.8 to 4.1 s as Miky, EVE-10): up to three
+    // tries for one that froze at least half as long as the measured ones, and the longest of them if none did.
+    const measured = summary(result.rows[leg]).freeze
+    let best = null
+    for (let attempt = 1; attempt <= 3 && !(best?.froze >= measured / 2); attempt++) {
+      if (pause) await new Promise((r) => setTimeout(r, pause))
+      const prefix = join(scratch, `${leg}-try${attempt}`)
+      const report = await browserLeg(leg, awaitFile, AS, SESSION, { PROBE_CPU_PROFILE: prefix })
+      // A reopen's freeze is in the last tab it opened.
+      const tabs = readdirSync(scratch).filter((f) => f.startsWith(`${leg}-try${attempt}-`)).length
+      // Of the profile's own 15 s only: a later freeze is not in it.
+      const froze = longestFreeze({ freezes: report.freezes?.filter(([at]) => at < 15000) })?.[1] ?? 0
+      if (tabs && froze > (best?.froze ?? -1)) best = { froze, file: `${prefix}-${tabs}.cpuprofile` }
+    }
+    if (best) behind.push(...freezeLines(leg, { measured, froze: best.froze, ...(await freezeBehind(best.file, process.env.PROBE_SERVE)) }), '')
+    else behind.push(`${leg}: its longest freeze is over ${LONG_FREEZE_MS} ms, and no profiled open gave a profile.`, '')
   }
   console.log(table(result))
   if (behind.length) console.log(`\n${behind.join('\n')}`)
