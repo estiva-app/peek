@@ -5,6 +5,7 @@ import { PeekFrame } from '@/layouts/PeekFrame'
 import { RailListColumn } from '@/layouts/RailListColumn'
 import { PersonItem } from '@/components/ui/PersonItem'
 import { Divider } from '@/components/ui/Divider'
+import { useStillLoading } from '@/lib/stillLoading'
 import { StarredSection, type StarredItem } from '@/components/ui/StarredSection'
 import { useDmConversationView } from '@/components/views/useDmConversationView'
 import {
@@ -210,6 +211,7 @@ export function PeoplePageView({
   /** The open DM: its header, its conversation and its open thread beside, all the kit's ConversationLayout. */
   rightPanel?: ReactNode
 }) {
+  useStillLoading(loading)
   return (
     <PeekFrame
       leftPanel={

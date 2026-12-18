@@ -17,6 +17,8 @@ interface Reply {
 const signer = vi.hoisted(() => ({
   sent: [] as Request[],
   deliver: (_reply: Reply) => {},
+  /** A laptop that just woke: the signer's page is there and answers nothing. */
+  silent: false,
 }))
 
 vi.mock('@estiva-app/identity', async (importOriginal) => ({
@@ -25,20 +27,23 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
     send: (request: Request) => {
       signer.sent.push(request)
       // Who is signed in is answered whether or not the key is open.
-      if (request.method === 'get_public_key')
+      if (request.method === 'get_public_key' && !signer.silent)
         queueMicrotask(() => signer.deliver({ id: request.id, result: 'a1'.repeat(32) }))
     },
     listen: (onReply: (reply: Reply) => void) => {
       signer.deliver = onReply
       return () => {}
     },
+    reload: async () => {},
     close: () => {},
   }),
 }))
+/** Called when Peek ends its own sign-in. */
+const cleared = vi.hoisted(() => vi.fn())
 vi.mock('@/auth/estivaId', () => ({
   ESTIVA_ID_ORIGIN: 'https://id.estiva.app',
   storedToken: () => ({ accessToken: 'token', pubkey: 'a1'.repeat(32) }),
-  clearSession: () => {},
+  clearSession: () => cleared(),
   stashShellReason: () => {},
 }))
 
@@ -49,7 +54,7 @@ vi.mock('@/lib/errorReports', () => ({
 }))
 
 import { KeyGate } from '@/auth/AuthGate'
-import { decryptOnDevice, forgetKeyAnswered, signOnDevice } from './deviceKeys'
+import { decryptOnDevice, forgetKeyAnswered, signOnDevice, useSignerSilent } from './deviceKeys'
 
 const ME = 'a1'.repeat(32)
 const unsigned = { kind: 1, pubkey: ME, created_at: 1765400000, tags: [], content: 'hi' }
@@ -324,5 +329,52 @@ describe('Peek signing on the device', () => {
     expect((await signing).pubkey).toBe(ME)
     expect(fetched).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('Peek when the signer on the device says nothing', () => {
+  it('fails the read for Try again, asks Estiva ID for nothing, keeps you signed in, and reports it once', async () => {
+    vi.useFakeTimers()
+    signer.silent = true
+    try {
+      const fetched = vi.fn()
+      vi.stubGlobal('fetch', fetched)
+      cleared.mockClear()
+      for (let read = 0; read < 2; read++) {
+        const failed = decryptOnDevice('ciphertext', 'token').catch((error: unknown) => error)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(await failed).toMatchObject({ name: 'SignerNoAnswer' })
+      }
+      expect(cleared).not.toHaveBeenCalled()
+      expect(fetched).not.toHaveBeenCalled()
+      expect(reported).toEqual(['device signer did not answer'])
+    } finally {
+      vi.unstubAllGlobals()
+      signer.silent = false
+      vi.useRealTimers()
+    }
+  })
+
+  it('knows the wait while the signer is asked again, and that it ended once it gave up', async () => {
+    vi.useFakeTimers()
+    signer.silent = true
+    function Waits() {
+      return <p>{useSignerSilent() ? 'waiting' : 'not waiting'}</p>
+    }
+    try {
+      render(<Waits />)
+      const failed = decryptOnDevice('ciphertext', 'token').catch((error: unknown) => error)
+      expect(screen.getByText('not waiting')).toBeTruthy()
+      // 30 s at most before it counts as silent: less on a page it never answered on.
+      let waited = 0
+      while (!screen.queryByText('waiting') && waited++ < 30) await act(() => vi.advanceTimersByTimeAsync(1_000))
+      expect(screen.getByText('waiting')).toBeTruthy()
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(await failed).toMatchObject({ name: 'SignerNoAnswer' })
+      expect(screen.getByText('not waiting')).toBeTruthy()
+    } finally {
+      signer.silent = false
+      vi.useRealTimers()
+    }
   })
 })

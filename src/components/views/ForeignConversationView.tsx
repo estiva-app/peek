@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import type { ForeignObject, People } from '@estiva-app/interop'
 import type { ForeignConversationState } from '@/api'
 import { EmptyState, NoAccessNotice, SkeletonList } from '@estiva-app/ui'
 import { WAITING_LINE } from '@estiva-app/conversation'
 import { CommentRow, type DrawableComment } from '@/components/views/CommentRow'
 import { useReportFailure } from '@/lib/failureReports'
+import { useStillLoading } from '@/lib/stillLoading'
 
 /** The box the comments live in, written once: the comments, or the line that says why there are none. */
 const COMMENTS = 'flex flex-col gap-1 p-4'
@@ -40,8 +42,11 @@ export function ForeignConversationView({
   replyCounts,
   newReplies,
   deletedRoots,
+  onRetry,
 }: {
   state: ForeignConversationState
+  /** Reads the file again, for the "Try again" under a read that failed; the line has no button without it. */
+  onRetry?: () => Promise<void>
   /**
    * What the link names, in a sentence: "topic", "issue", "project", "document". Given, a link that resolves to
    * nothing says "You can't open this issue" rather than a failure (PRI-6 for a topic, PRI-15 for every kind).
@@ -84,11 +89,14 @@ export function ForeignConversationView({
     arrives as `{ failed }` and is still said and reported below.
   */
   const noAccess = state === 'unresolved' && !!unreadableAs
+  // "Try again" was pressed: it draws as loading until the read answers.
+  const [asking, setAsking] = useState(false)
+  useStillLoading(asking)
   useReportFailure(!noAccess && (state === 'unresolved' || (typeof state === 'object' && 'failed' in state)) ? 'not-loaded' : undefined)
   // The kit's notice, as Ship and Leaf open a link to a file you can't read (no title: the link tells nothing).
   if (noAccess) return <NoAccessNotice what={unreadableAs} />
 
-  if (state === 'loading') {
+  if (state === 'loading' || asking) {
     return (
       <div className="p-4" data-loading="foreign-conversation">
         <SkeletonList />
@@ -118,9 +126,15 @@ export function ForeignConversationView({
   if (state === 'unresolved' || 'failed' in state) {
     // A busy server or a spent minute is read again on the refresh timer, so the conversation still comes (37b768b1).
     const comes = state !== 'unresolved' && (state.failed === 'busy' || state.failed === 'rate_limited')
+    // Asking again cannot help someone the server refused.
+    const helps = state !== 'unresolved' && state.failed !== 'not_a_member' && state.failed !== 'refused'
+    const retry = () => {
+      setAsking(true)
+      void onRetry?.().finally(() => setAsking(false))
+    }
     return (
       <div className={COMMENTS}>
-        <EmptyState scope="section" message={comes ? WAITING_LINE : 'This conversation could not be read.'} />
+        <EmptyState scope="section" {...(onRetry && helps && !comes ? { action: { label: 'Try again', onClick: retry } } : {})} message={comes ? WAITING_LINE : 'This conversation could not be read.'} />
       </div>
     )
   }

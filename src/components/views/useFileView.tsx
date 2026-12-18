@@ -4,6 +4,7 @@ import { Panel } from '@estiva-app/ui'
 import { ListedFileHeading } from '@/components/views/ListedFileHeading'
 import { IconButton } from '@/components/ui/IconButton'
 import { ForeignConversationView } from '@/components/views/ForeignConversationView'
+import { useStillLoading } from '@/lib/stillLoading'
 import { FileThreadView } from '@/components/views/FileThreadView'
 import { conversationPlaceholder, useFileConversationView, type ConversationParts, type ListedView } from '@/components/views/useFileConversationView'
 import { FileActivityPanel } from '@/components/FileActivityPanel'
@@ -169,6 +170,7 @@ export function useFileView({
     closed: archivedLineOf(file?.archived),
     listed: listedView,
   })
+  useStillLoading(conversation === 'loading')
   const { state: threads } = useFileThreads(ownView ? null : file?.address, rootIds)
 
   /*
@@ -256,6 +258,7 @@ export function useFileView({
           children: (
             <ForeignConversationView
               state={conversation}
+              onRetry={reload}
               unreadableAs={address ? kindNoun(Number(address.split(':')[0])) : linkNoun}
               people={people}
               onOpenThread={onOpenThread}

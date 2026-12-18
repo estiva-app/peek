@@ -49,6 +49,10 @@ const storage = () => {
   }
 }
 
+/** Loaded here, not at the top: the reporter reads the page and the sign-in when it loads. */
+const report = (error: Error): void =>
+  void import('@/lib/errorReports').then(({ errorReporter }) => errorReporter.report(error, 'error')).catch(() => {})
+
 let made: DeviceKeys | undefined
 /** Made on first use, so importing this reads no configuration. */
 const keys = (): DeviceKeys =>
@@ -69,10 +73,19 @@ const keys = (): DeviceKeys =>
     // prompt shows, never a renewal first (77d13eb4: Edge dropped Estiva ID's cookie overnight, and Peek renewed about
     // 20 times a minute while every read failed).
     onSignedOut: () => endSignInSignedOutOfEstivaId(),
-    // Loaded here, not at the top: the reporter reads the page and the sign-in when it loads.
-    onLost: (lost) =>
-      void import('@/lib/errorReports').then(({ errorReporter }) => errorReporter.report(lost, 'error')).catch(() => {}),
+    onLost: report,
+    // The signer did not answer, or this page signs through Estiva ID: never unseen (PEEKS-26).
+    onSignerReport: report,
   }))
+
+/** Whether a read waits on a signer that has not answered yet, which is being asked again (PEEKS-26). */
+export function useSignerSilent(): boolean {
+  return useSyncExternalStore(
+    (listener) => keys().subscribe(listener),
+    () => keys().signerSilent(),
+    () => false,
+  )
+}
 
 /** The Continue card's address while no key is open on this browser; `null` otherwise. */
 export function useLockedKeyUrl(): string | null {

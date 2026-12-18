@@ -729,7 +729,11 @@ export function useFileConversation(
   )
 
   // Never handed an argument: a caller's click event is not a relay event.
-  const reload = useCallback(() => sync(), [sync])
+  const reload = useCallback(() => {
+    // Read anew, so it draws as loading again; not for someone who may not read it.
+    setFailure((was) => (was?.failed === 'not_a_member' ? was : undefined))
+    return sync()
+  }, [sync])
 
   const actions = conversationActions({ container: container ?? null, key, ids, viewer, sync })
 

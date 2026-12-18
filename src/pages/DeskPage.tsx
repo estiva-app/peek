@@ -16,6 +16,7 @@ import { Divider } from '@/components/ui/Divider'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { TopicState } from '@/components/ui/TopicState'
 import { ScreenerSection } from '@/components/ScreenerSection'
+import { useStillLoading } from '@/lib/stillLoading'
 import { useDmConversationView } from '@/components/views/useDmConversationView'
 import { useFilePane } from '@/components/views/useFilePane'
 import { useFileView } from '@/components/views/useFileView'
@@ -863,6 +864,7 @@ export function DeskPageView({
   rightPanel?: ReactNode
   threadPanel?: ReactNode
 }) {
+  useStillLoading(loading)
   return (
     <PeekFrame
       leftPanel={

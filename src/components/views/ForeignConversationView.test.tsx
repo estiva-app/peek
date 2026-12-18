@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ForeignObject, People } from '@estiva-app/interop'
 import { ForeignConversationView } from './ForeignConversationView'
@@ -131,6 +131,23 @@ describe('ForeignConversationView', () => {
     } finally {
       reportDrawnFailuresTo(null)
     }
+  })
+
+  it('offers Try again under a read that failed, and draws it loading until the read answers (PEEKS-26)', async () => {
+    let answer = () => {}
+    const onRetry = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)))
+    const { rerender } = render(<ForeignConversationView state={{ failed: 'unreachable' }} onRetry={onRetry} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+    rerender(<ForeignConversationView state={object({ comments: [] })} onRetry={onRetry} />)
+    await act(async () => answer())
+    expect(screen.getByText('Nothing said about this yet.')).toBeInTheDocument()
+  })
+
+  it('offers no Try again to someone the server refused', () => {
+    render(<ForeignConversationView state={{ failed: 'not_a_member' }} onRetry={async () => {}} />)
+    expect(screen.getByText('This conversation could not be read.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('says "Wait a moment…" while a busy server or a spent minute holds the read back, never that it could not be read', () => {
