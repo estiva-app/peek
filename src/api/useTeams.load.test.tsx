@@ -27,7 +27,7 @@ vi.mock('@/nostr/teams', async (importOriginal) => ({
   readTeamsFromCopy: () =>
     copyHolds.on ? new Promise<TeamsRead | null>((resolve, reject) => fromCopy.push({ resolve, reject })) : Promise.reject(new Error('not in the copy')),
 }))
-vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: '1'.repeat(64) }) }))
+vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: '1'.repeat(64) }), useSessionResumed: () => 0 }))
 vi.mock('./relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
 /** The Folders the tab lists: one team unless a test makes another. */
 const listed = vi.hoisted(() => ({ folders: null as FolderSummary[] | null, failed: false, retrying: false }))
