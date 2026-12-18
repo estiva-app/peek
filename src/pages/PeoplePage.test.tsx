@@ -37,6 +37,7 @@ function mount({
   people = [] as PeopleListItem[],
   starred = [] as { id: string; name: string; isUnread?: boolean; isUrgent?: boolean }[],
   inOpenWork = undefined as string[] | undefined,
+  onRetry = undefined as (() => void) | undefined,
 } = {}) {
   const onHideDm = vi.fn()
   const onToggleOpenWork = vi.fn()
@@ -45,7 +46,8 @@ function mount({
       <MemoryRouter initialEntries={['/app/dms']}>
         <PeekSetup>
           <PeoplePageView
-            loading={false}
+            loading={!!onRetry}
+            onRetry={onRetry}
             starred={starred}
             people={people}
             selectedId={selectedId}
@@ -62,6 +64,14 @@ function mount({
 }
 
 const linkFor = (name: string) => within(screen.getByTestId('left')).getByText(name).closest('a')!
+
+it('a list that could not be read says so, and “Try again” asks again (PEEKS-26)', () => {
+  const onRetry = vi.fn()
+  mount({ onRetry })
+  expect(screen.getByText('Could not load.', { exact: false })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(onRetry).toHaveBeenCalledTimes(1)
+})
 
 describe('People rows on NavItem', () => {
   it('each person is a link to their page', () => {

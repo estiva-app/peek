@@ -88,6 +88,9 @@ export interface OpenWorkValue {
   dmIds: Set<string>
   /** True until the relay has answered and there is a list to render. */
   isLoading: boolean
+  /** There is no list to render and the read of it failed; `retry` asks again. */
+  failed: boolean
+  retry: () => void
   addDm: (dmId: string) => void
   addFile: (address: string) => void
   removeDm: (dmId: string) => void
@@ -342,9 +345,12 @@ export function OpenWorkProvider({ children }: { children: ReactNode }) {
   const filesAnswered = [...fileAddresses].every((address) => address in fileObjects)
   const isLoading = hasRelay && (effectiveSet === undefined || (!filesAnswered && !filesWaitedOut))
 
+  const failed = hasRelay && effectiveSet === undefined && sync.failed
+  const retry = sync.retry
+
   const value = useMemo<OpenWorkValue>(
-    () => ({ items, fileAddresses, dmIds, isLoading, addDm, addFile, removeDm, removeFile }),
-    [items, fileAddresses, dmIds, isLoading, addDm, addFile, removeDm, removeFile],
+    () => ({ items, fileAddresses, dmIds, isLoading, failed, retry, addDm, addFile, removeDm, removeFile }),
+    [items, fileAddresses, dmIds, isLoading, failed, retry, addDm, addFile, removeDm, removeFile],
   )
 
   return <OpenWorkContext.Provider value={value}>{children}</OpenWorkContext.Provider>

@@ -9,7 +9,7 @@
  *
  * Demo mode (no relay) answers from the mock cast, whose ids are its own.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { personOfFrom, type PersonOf } from '@estiva-app/conversation'
 import { PEOPLE as MOCK_PEOPLE } from '@/data/peopleData'
@@ -34,6 +34,17 @@ import type { Person } from './types'
 /** One read per minute, shared by every caller on screen. */
 let workspaceCache: { at: number; events: SignedEvent[] } | null = null
 let workspaceInFlight: Promise<SignedEvent[]> | null = null
+/** The last read failed, and none has answered since (PEEKS-26). */
+let workspaceFailed = false
+const workspaceListeners = new Set<() => void>()
+const listenToWorkspace = (listener: () => void) => {
+  workspaceListeners.add(listener)
+  return () => void workspaceListeners.delete(listener)
+}
+function settleWorkspace(failed: boolean) {
+  workspaceFailed = failed
+  for (const listener of [...workspaceListeners]) listener()
+}
 
 function readWorkspace(relayUrl: string, token: StoredToken): Promise<SignedEvent[]> {
   if (workspaceCache && Date.now() - workspaceCache.at < 60_000) return Promise.resolve(workspaceCache.events)
@@ -41,7 +52,12 @@ function readWorkspace(relayUrl: string, token: StoredToken): Promise<SignedEven
     .then((result) => {
       if (!result.ok) throw new Error(result.reason ?? 'the server did not answer')
       workspaceCache = { at: Date.now(), events: result.events }
+      settleWorkspace(false)
       return result.events
+    })
+    .catch((error: unknown) => {
+      settleWorkspace(true)
+      throw error
     })
     .finally(() => {
       workspaceInFlight = null
@@ -54,7 +70,9 @@ function readWorkspace(relayUrl: string, token: StoredToken): Promise<SignedEven
  * the first read lands, and in demo mode, which has no relay to ask.
  *
  * Read on mount and again on the app's refresh triggers (focus, reconnect), so
- * a rename in Estiva ID shows on the next load at the latest.
+ * a rename in Estiva ID shows on the next load at the latest. After a read that
+ * failed, every 30 s too, one request for every caller: a list with no names to
+ * draw would load for good (PEEKS-26).
  */
 function useWorkspaceEvents(): SignedEvent[] | undefined {
   const [events, setEvents] = useState<SignedEvent[] | undefined>(() => workspaceCache?.events)
@@ -76,9 +94,25 @@ function useWorkspaceEvents(): SignedEvent[] | undefined {
     }
     refresh()
   }, [refresh])
-  useRefreshTriggers(refresh, { enabled: hasRelay, interval: false })
+  const failed = useSyncExternalStore(listenToWorkspace, () => workspaceFailed)
+  useRefreshTriggers(refresh, { enabled: hasRelay, interval: failed })
+  // Another caller's read answered: nobody waits for their own turn.
+  useEffect(() => listenToWorkspace(() => workspaceCache && setEvents((current) => current ?? workspaceCache?.events)), [])
 
   return events
+}
+
+/** The person's "Try again": no longer failed, and asked afresh. */
+function retryWorkspace() {
+  const token = validToken()
+  if (!RELAY_URL || !token) return
+  settleWorkspace(false)
+  readWorkspace(RELAY_URL, token).catch((error) => console.warn('[people] could not read the workspace from the relay:', error))
+}
+
+/** Asks for the workspace's people again, while the last read of them failed; undefined otherwise. */
+export function usePeopleRetry(): (() => void) | undefined {
+  return useSyncExternalStore(listenToWorkspace, () => workspaceFailed) ? retryWorkspace : undefined
 }
 
 /** Parsed once per answer, however many hooks ask. */

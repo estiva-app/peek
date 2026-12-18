@@ -112,6 +112,9 @@ const desk = vi.hoisted(() => ({
   chatUnread: {} as Record<string, boolean>,
   /** What lit each team's chat, by team: its row's card. */
   chatNews: {} as Record<string, unknown[]>,
+  /** A list the Desk needs could not be read (PEEKS-26): which, and what its "Try again" asks. */
+  openWorkRetry: undefined as (() => void) | undefined,
+  starredRetry: undefined as (() => void) | undefined,
 }))
 vi.mock('@/api', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/api')),
@@ -129,9 +132,12 @@ vi.mock('@/api', async () => ({
     entries: [{ id: 'star-dm', kind: 'dm', dmId: 'dm-1', name: 'Ana' }],
     isDmStarred: () => true,
     toggleDm: vi.fn(),
-    isLoading: false,
+    isLoading: !!desk.starredRetry,
+    failed: !!desk.starredRetry,
+    retry: desk.starredRetry,
   }),
-  useDeskLoading: () => false,
+  useDeskLoading: () => !!desk.openWorkRetry,
+  useDeskRetry: () => desk.openWorkRetry,
   useDeskItems: () => ({ openWork: desk.openWork, urgent: desk.urgent }),
   useTeams: () => ({ teams: desk.teams, failed: false, reload: async () => {} }),
   useTeamChatNews: () => ({ unread: desk.chatUnread, news: desk.chatNews, tones: {} }),
@@ -219,7 +225,28 @@ beforeEach(() => {
   desk.dmUnread = {}
   desk.dmNews = {}
   desk.chatNews = {}
+  desk.openWorkRetry = undefined
+  desk.starredRetry = undefined
   handed.dmThread = []
+})
+
+describe('a Desk whose lists could not be read (PEEKS-26)', () => {
+  it.each([
+    ['Open work', true, false],
+    ['Starred', false, true],
+    ['both', true, true],
+  ])('says so when it is %s, and “Try again” asks for what failed', (_name, openWorkFails, starredFails) => {
+    const askOpenWork = vi.fn()
+    const askStarred = vi.fn()
+    desk.openWorkRetry = openWorkFails ? askOpenWork : undefined
+    desk.starredRetry = starredFails ? askStarred : undefined
+    mount()
+    expect(screen.getByText('Could not load.', { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText('Issue one')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(askOpenWork).toHaveBeenCalledTimes(openWorkFails ? 1 : 0)
+    expect(askStarred).toHaveBeenCalledTimes(starredFails ? 1 : 0)
+  })
 })
 
 /** Katerina, 31 October: the fold hides the rail and the page's list column together, on Desk as in Folders. */

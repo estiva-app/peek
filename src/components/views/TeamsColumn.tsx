@@ -27,6 +27,7 @@ import type { FileControl } from '@/components/views/useFileControls'
 import type { TreeShow } from '@/components/views/treeFilter'
 import { useToast } from '@/lib/toast'
 import { useReportFailure } from '@/lib/failureReports'
+import { useStillLoading } from '@/lib/stillLoading'
 
 /** A team's chat: its own path beside the team's page (TEA-5). */
 export const teamChatPath = (team: string) => `/app/teams/${team}/chat`
@@ -103,6 +104,7 @@ export function TeamsColumn({
   useReportFailure(failed ? 'not-loaded' : undefined)
   const { unread: chatUnread, news: chatNews, tones: chatTones } = useTeamChatNews(teams, { reactions: true })
   const { topics, loading, signedOut } = useTeamTopics()
+  useStillLoading(!signedOut && !failed && (!teams || loading))
   const { markSpace } = usePeekActions()
   const { showToast } = useToast()
   // A private team's Members, opened from outside it where you are, over what you were reading (PRI-4).
