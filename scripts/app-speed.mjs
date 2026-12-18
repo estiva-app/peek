@@ -23,7 +23,8 @@
  *
  * Longest freeze (EVE-10): how long the page could not respond in one stretch, during which no answer can be read, so it
  * looks like a slow relay. A leg whose median is over half a second is opened again with the profiler on, and the
- * functions behind the freeze are printed (app-speed-freeze.mjs); `--no-profile` leaves that open out.
+ * functions behind the freeze are printed (app-speed-freeze.mjs); `--no-profile` leaves that open out. Not for a move
+ * inside an app or a tab the app opened itself, which the profile does not cover.
  *
  * Keep the JSON out of this repository: it holds lines of Weekly Plans, a private Estiva HQ page, and with
  * `--reads` the filters each read sent (pubkeys, private teams' ids).
@@ -77,7 +78,7 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { freezeBehind, freezeGrew, freezeLines, longestFreeze, LONG_FREEZE_MS } from './app-speed-freeze.mjs'
@@ -436,7 +437,7 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined, env =
   const shipStart = step ? JSON.parse(step.result).origin : undefined
   const peekRefusals = peek ? JSON.parse(peek.result).peekRefusals.filter((r) => shipStart === undefined || r.wall >= shipStart) : undefined
   return step
-    ? { ...JSON.parse(step.result), ...(copy.length ? { copy } : {}), ...(catchUps ? { catchUps } : {}), ...(firstOpen ? { firstOpen } : {}), ...(copyDraw ? { copyDraw } : {}), ...(peekRefusals ? { peekRefusals } : {}), failure: failure || undefined }
+    ? { ...JSON.parse(step.result), ...(step.profile ? { profile: step.profile } : {}), ...(copy.length ? { copy } : {}), ...(catchUps ? { catchUps } : {}), ...(firstOpen ? { firstOpen } : {}), ...(copyDraw ? { copyDraw } : {}), ...(peekRefusals ? { peekRefusals } : {}), failure: failure || undefined }
     : { label: leg, failure: failure || died || 'no report' }
 }
 
@@ -711,22 +712,24 @@ if (args.includes('--compare')) {
   }
   // A long freeze names the functions behind it by itself (EVE-10), from further opens of that leg with the profiler on.
   // Never one of the runs above: the profiler changes how fast the page runs.
-  const frozen = together || args.includes('--no-profile') ? [] : legs.filter((leg) => leg !== 'agent' && (summary(result.rows[leg] ?? []).freeze ?? 0) > LONG_FREEZE_MS)
+  const frozen = together || args.includes('--no-profile') ? [] : legs.filter((leg) => leg !== 'agent' && !(leg in MOVES) && (summary(result.rows[leg] ?? []).freeze ?? 0) > LONG_FREEZE_MS)
   const behind = []
+  // Each try of these repeats the whole wait or walk before the reopen: one is enough.
+  const tries = AWAY || LIVED_IN ? 1 : 3
   for (const leg of frozen) {
     // The profiled open is another open, and one build's freezes differ (0.8 to 4.1 s as Miky, EVE-10): up to three
     // tries for one that froze at least half as long as the measured ones, and the longest of them if none did.
     const measured = summary(result.rows[leg]).freeze
     let best = null
-    for (let attempt = 1; attempt <= 3 && !(best?.froze >= measured / 2); attempt++) {
+    for (let attempt = 1; attempt <= tries && !(best?.froze >= measured / 2); attempt++) {
       if (pause) await new Promise((r) => setTimeout(r, pause))
       const prefix = join(scratch, `${leg}-try${attempt}`)
       const report = await browserLeg(leg, awaitFile, AS, SESSION, { PROBE_CPU_PROFILE: prefix })
-      // A reopen's freeze is in the last tab it opened.
-      const tabs = readdirSync(scratch).filter((f) => f.startsWith(`${leg}-try${attempt}-`)).length
-      // Of the profile's own 15 s only: a later freeze is not in it.
-      const froze = longestFreeze({ freezes: report.freezes?.filter(([at]) => at < 15000) })?.[1] ?? 0
-      if (tabs && froze > (best?.froze ?? -1)) best = { froze, file: `${prefix}-${tabs}.cpuprofile` }
+      // The profile of the tab that reported: a tab the page opened itself (weekly-from-peek's Leaf) has none.
+      if (!report.profile || !existsSync(report.profile)) continue
+      // Of the profile's own 15 s only, which began with the sign-in: a later freeze is not in it.
+      const froze = longestFreeze({ freezes: report.freezes?.filter(([at, ms]) => at + ms + (report.bounceMs ?? 0) < 15000) })?.[1] ?? 0
+      if (froze > (best?.froze ?? -1)) best = { froze, file: report.profile }
     }
     if (best) behind.push(...freezeLines(leg, { measured, froze: best.froze, ...(await freezeBehind(best.file, process.env.PROBE_SERVE)) }), '')
     else behind.push(`${leg}: its longest freeze is over ${LONG_FREEZE_MS} ms, and no profiled open gave a profile.`, '')

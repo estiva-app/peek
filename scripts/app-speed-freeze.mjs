@@ -94,6 +94,8 @@ export const freezeLines = (label, behind) => [
     : [
         `${label}: opened again with the profiler on, it froze for ${behind.froze} ms (${Math.round(behind.measured)} ms in the runs above). In its longest busy stretch, ${behind.ms} ms, each with what it called:`,
         ...(behind.froze < behind.measured / 2 ? ['**None of the profiled opens froze as long as the runs above, so this may not be what held them up.**'] : []),
+        // The profiler names only script: layout, style and drawing are "(program)" in it, as a page at rest can be.
+        ...(behind.ms < behind.froze / 2 ? [`**Most of the freeze was not script but the browser's own layout and drawing (${behind.ms} of ${behind.froze} ms are in a function), which a profile does not name.**`] : []),
       ]),
   ...behind.functions.map(({ name, ms }) => `- ${ms} ms  ${name}`),
   ...(behind.unnamed.length ? [`No source map for ${behind.unnamed.join(', ')}: names from those are the build's short ones. A build no longer served needs its own dist dir.`] : []),

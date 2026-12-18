@@ -433,7 +433,8 @@
     for (const h of reads) for (const [k, b] of Object.entries(h.kinds ?? {})) kinds[k] = (kinds[k] ?? 0) + b
     return JSON.stringify({
       label,
-      freezes: sp.freezes,
+      // After a move, only what froze from the click on: the frame the click is in began just before it.
+      freezes: sp.freezes?.filter(([at, ms]) => at + ms > from).map(([at, ms]) => [sinceMove(Math.max(at, from)), at + ms - Math.max(at, from)]) ?? null,
       href: location.href,
       // The app's own bundle: tells a run on the old build from one on the new.
       build: [...document.querySelectorAll('script[type=module][src]')].map((s) => new URL(s.src).pathname).find((p) => /assets\//.test(p)) ?? null,

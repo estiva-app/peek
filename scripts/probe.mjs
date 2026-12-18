@@ -148,16 +148,19 @@ if (process.env.PROBE_CHROME_TRACE)
 // PROBE_CPU_PROFILE=<prefix>: the CPU profile of each tab's first 15 s, from before its first byte (<prefix>-1.cpuprofile,
 // -2 for a --tab …), for a freeze a `--cpu` step started from the page cannot see. Read it with app-speed-freeze.mjs.
 const profiles = []
+/** Each tab's own profile file: a tab the page opened itself (--follow, --window) has none. */
+const profileOf = new Map()
 async function profiled(tab) {
   const prefix = process.env.PROBE_CPU_PROFILE
   if (!prefix) return
   const file = `${prefix}-${profiles.length + 1}.cpuprofile`
+  profileOf.set(tab, file)
   const session = await context.newCDPSession(tab)
   await session.send('Profiler.enable')
   await session.send('Profiler.setSamplingInterval', { interval: 500 })
   await session.send('Profiler.start')
   let ended
-  const save = () => (ended ??= session.send('Profiler.stop').then(({ profile }) => writeFileSync(file, JSON.stringify(profile)), () => {}))
+  const save = () => (ended ??= session.send('Profiler.stop').then(({ profile }) => writeFileSync(file, JSON.stringify(profile))).catch(() => {}))
   setTimeout(save, 15000).unref()
   profiles.push(save)
 }
@@ -395,7 +398,7 @@ try {
   }
 
   for (const [step, value] of steps) {
-    const entry = { [step]: value }
+    const entry = { [step]: value, ...(profileOf.has(page) ? { profile: profileOf.get(page) } : {}) }
     report.steps.push(entry)
     // PROBE_TRACE=1: each step on stderr as it starts, so a run that hangs says where.
     if (process.env.PROBE_TRACE) console.error(`${new Date().toISOString()} ${step} ${String(value).slice(0, 80)}`)
