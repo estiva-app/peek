@@ -12,6 +12,7 @@ import { MemoryRouter } from 'react-router-dom'
 import type { ForeignObject } from '@estiva-app/interop'
 import type { TopicsColumnState } from '@/api'
 import { openedFrom } from '@/lib/openedFrom'
+import { useAnyStillLoading } from '@/lib/stillLoading'
 import { TopicsColumnView } from './TopicsColumn'
 
 const PK = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46'
@@ -36,6 +37,19 @@ const rows = () => [...document.querySelectorAll('a[data-file]')].map((row) => r
 beforeEach(() => window.localStorage.clear())
 
 describe('the Topics column (TOP-4, TOPI-10)', () => {
+  it.each([
+    ['loading', 'loading' as const, 'the page loads'],
+    ['refused', { failed: true as const }, 'the page is drawn'],
+    ['answered', { mine: [WIDGETS], others: [], archived: [] }, 'the page is drawn'],
+  ])('while %s, the frame knows whether to say it waits on the signer (PEEKS-26)', (_name, state, said) => {
+    function Frame() {
+      return <p>{useAnyStillLoading() ? 'the page loads' : 'the page is drawn'}</p>
+    }
+    render(<Frame />)
+    mount(state)
+    expect(screen.getByText(said)).toBeInTheDocument()
+  })
+
   it('draws your topics as one flat list in the order given, not A–Z, with nothing folded under any', () => {
     mount({ mine: [WIDGETS, ALPHA, DESIGN], others: [], archived: [] })
     expect(rows()).toEqual(['Widgets', 'alpha', 'Design'])

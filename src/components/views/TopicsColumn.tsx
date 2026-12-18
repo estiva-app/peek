@@ -12,6 +12,7 @@ import { TreeColumn } from '@/lib/openedFrom'
 import type { FileControl } from '@/components/views/useFileControls'
 import { useRailClosed } from '@/layouts/railClosed'
 import { useReportFailure } from '@/lib/failureReports'
+import { useStillLoading } from '@/lib/stillLoading'
 
 /** Where Explore initiatives is (TOPI-6). */
 export const EXPLORE_TOPICS_PATH = '/app/initiatives/explore'
@@ -187,6 +188,7 @@ function TopicsBody({
   leavesOf?: (topic: ForeignObject) => boolean
 }) {
   useReportFailure(!signedOut && typeof state === 'object' && 'failed' in state ? 'not-loaded' : undefined)
+  useStillLoading(!signedOut && state === 'loading')
   if (signedOut) return <EmptyState scope="section" message="Sign in to see initiatives." />
   if (state === 'loading') return <SkeletonList />
   if ('failed' in state) return <EmptyState scope="section" message="Couldn’t load your initiatives. Reload to try again." />

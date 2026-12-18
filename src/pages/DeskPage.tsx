@@ -17,6 +17,8 @@ import { SectionHeader } from '@/components/ui/SectionHeader'
 import { TopicState } from '@/components/ui/TopicState'
 import { ScreenerSection } from '@/components/ScreenerSection'
 import { useStillLoading } from '@/lib/stillLoading'
+import { useReportFailure } from '@/lib/failureReports'
+import { COULD_NOT_LOAD } from '@estiva-app/conversation'
 import { useDmConversationView } from '@/components/views/useDmConversationView'
 import { useFilePane } from '@/components/views/useFilePane'
 import { useFileView } from '@/components/views/useFileView'
@@ -27,6 +29,7 @@ import {
   useScreenerItems,
   useDeskItems,
   useDeskLoading,
+  useDeskRetry,
   usePeekActions,
   useStarred,
   useLiveConversationBadges,
@@ -73,7 +76,8 @@ export function DeskPage() {
   const { dmHasUnread, dmNews, dmTone } = useUnread()
   const [searchParams, setSearchParams] = useSearchParams()
   const { state: debug } = useDebug()
-  const { entries: starredAll, isDmStarred, toggleDm, isLoading: starredLoading } = useStarred()
+  const { entries: starredAll, isDmStarred, toggleDm, isLoading: starredLoading, failed: starredFailed, retry: retryStarred } = useStarred()
+  const retryDesk = useDeskRetry()
   const deskLoading = useDeskLoading()
   const actions = usePeekActions()
   const allScreenerItems = useScreenerItems()
@@ -545,6 +549,14 @@ export function DeskPage() {
     <ListedFillsProvider value={fills}>
     <DeskPageView
       loading={deskLoading || starredLoading}
+      onRetry={
+        retryDesk || starredFailed
+          ? () => {
+              retryDesk?.()
+              if (starredFailed) retryStarred()
+            }
+          : undefined
+      }
       screener={debug.desk.showScreener ? screenerItems : []}
       onOpenScreener={openScreener}
       onDismissScreener={dismissScreener}
@@ -830,6 +842,7 @@ function DeskRows({ rows }: { rows: DeskRow[] }) {
  */
 export function DeskPageView({
   loading,
+  onRetry,
   screener,
   onOpenScreener,
   onDismissScreener,
@@ -846,6 +859,8 @@ export function DeskPageView({
 }: {
   /** The first read, still in flight. Not the same as an empty Desk. */
   loading: boolean
+  /** Given when a list the Desk needs could not be read and there is none to draw: says so, and asks again. */
+  onRetry?: () => void
   /** Empty hides the section entirely. */
   screener: ComponentProps<typeof ScreenerSection>['items']
   onOpenScreener: ComponentProps<typeof ScreenerSection>['onOpen']
@@ -864,12 +879,15 @@ export function DeskPageView({
   rightPanel?: ReactNode
   threadPanel?: ReactNode
 }) {
-  useStillLoading(loading)
+  useStillLoading(loading && !onRetry)
+  useReportFailure(onRetry ? 'not-loaded' : undefined)
   return (
     <PeekFrame
       leftPanel={
         <RailListColumn title="Desk" rememberAs="desk">
-          {loading ? (
+          {onRetry ? (
+            <EmptyState scope="section" message={COULD_NOT_LOAD} action={{ label: 'Try again', onClick: onRetry }} />
+          ) : loading ? (
             <SkeletonList rows={8} />
           ) : (
             <>

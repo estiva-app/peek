@@ -98,6 +98,9 @@ interface StarredContextValue {
   toggleDm: (input: StarDmInput) => void
   /** True until the relay has answered and there is a set to render. */
   isLoading: boolean
+  /** There is no set to render and the read of it failed; `retry` asks again. */
+  failed: boolean
+  retry: () => void
 }
 
 const StarredContext = createContext<StarredContextValue | null>(null)
@@ -222,9 +225,10 @@ export function StarredProvider({ children }: { children: ReactNode }) {
   // hanging on it would leave the whole desk sidebar under a skeleton for
   // anyone it never settles for (DeskPage gates the column on this).
   const isLoading = hasRelay && effectiveSet === undefined
+  const failed = isLoading && stars.failed
 
   return (
-    <StarredContext.Provider value={{ entries, isDmStarred, toggleDm, isLoading }}>{children}</StarredContext.Provider>
+    <StarredContext.Provider value={{ entries, isDmStarred, toggleDm, isLoading, failed, retry: stars.retry }}>{children}</StarredContext.Provider>
   )
 }
 

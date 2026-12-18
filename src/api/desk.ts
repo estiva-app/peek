@@ -143,6 +143,12 @@ export function useOpenWorkActivity(): (item: OpenWorkItem) => number | undefine
   )
 }
 
+/** Open work could not be read and there is none to draw, so the Desk cannot be; undefined otherwise. Asks again when called. */
+export function useDeskRetry(): (() => void) | undefined {
+  const { failed, retry } = useOpenWork()
+  return failed ? retry : undefined
+}
+
 /** True while any Desk list is still unsettled (drives the sidebar skeleton). */
 export function useDeskLoading(): boolean {
   const openWorkLoading = useOpenWork().isLoading

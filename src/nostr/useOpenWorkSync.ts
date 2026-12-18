@@ -35,6 +35,7 @@
  * that published nothing indistinguishable from one that published everything.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { heldToken, useSessionResumed } from '@/auth/heldSession'
 import {
   type OpenWorkBlob,
@@ -58,6 +59,10 @@ export interface OpenWorkSync {
   cachedBlob: OpenWorkBlob | undefined
   /** See the `state` section above — this is what decides the read and the publish. */
   state: OpenWorkState
+  /** The last read failed and nothing has answered since. `state` keeps what an earlier read said, `unknown` when none has. Asked again every 30 s and when the tab comes back. */
+  failed: boolean
+  /** The person's "Try again": no longer failed, and asked afresh. */
+  retry: () => void
   /** Publish a list if it differs from what the relay holds. Never throws. */
   publish: (entries: OpenWorkRef[]) => Promise<void>
 }
@@ -79,6 +84,9 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
   const [relayBlob, setRelayBlob] = useState<OpenWorkBlob | undefined>(undefined)
   const [cachedBlob, setCachedBlob] = useState<OpenWorkBlob | undefined>(undefined)
   const [state, setState] = useState<OpenWorkState>('unknown')
+  const [failed, setFailed] = useState(false)
+  /** One more each time the read is asked again after it failed. */
+  const [round, setRound] = useState(0)
   /** Guards against two publishes racing on one coordinate from one tab. */
   const publishing = useRef(false)
 
@@ -103,9 +111,12 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
         if (read.state === 'present') {
           setRelayBlob(read.blob)
           setState('present')
+          setFailed(false)
         } else if (read.state === 'absent') {
           setState('absent')
+          setFailed(false)
         } else {
+          setFailed(true)
           // Every unreachable case stays `unknown` on purpose: a relay that did
           // not answer and one that has not been asked license exactly the same
           // thing, which is nothing.
@@ -113,6 +124,7 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
         }
       } catch (error) {
         if (!cancelled) {
+          setFailed(true)
           console.warn('[open-work] could not read open work from the relay:', error)
         }
       }
@@ -120,7 +132,15 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
     return () => {
       cancelled = true
     }
-  }, [relayUrl, resumed])
+  }, [relayUrl, resumed, round])
+
+  const readAgain = useCallback(() => setRound((n) => n + 1), [])
+  const retry = useCallback(() => {
+    setFailed(false)
+    readAgain()
+  }, [readAgain])
+  // Read once per load, a refusal held the Desk under its loading shape for good (PEEKS-26).
+  useRefreshTriggers(readAgain, { enabled: failed })
 
   const publish = useCallback(
     async (entries: OpenWorkRef[]) => {
@@ -165,5 +185,5 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
     [relayUrl, relayBlob, state],
   )
 
-  return { relayBlob, cachedBlob, state, publish }
+  return { relayBlob, cachedBlob, state, failed, retry, publish }
 }

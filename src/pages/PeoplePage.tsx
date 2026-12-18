@@ -1,10 +1,12 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { ConversationLayout, SkeletonList, type UnreadDotTone } from '@estiva-app/ui'
+import { COULD_NOT_LOAD } from '@estiva-app/conversation'
+import { ConversationLayout, EmptyState, SkeletonList, type UnreadDotTone } from '@estiva-app/ui'
 import { PeekFrame } from '@/layouts/PeekFrame'
 import { RailListColumn } from '@/layouts/RailListColumn'
 import { PersonItem } from '@/components/ui/PersonItem'
 import { Divider } from '@/components/ui/Divider'
+import { useReportFailure } from '@/lib/failureReports'
 import { useStillLoading } from '@/lib/stillLoading'
 import { StarredSection, type StarredItem } from '@/components/ui/StarredSection'
 import { useDmConversationView } from '@/components/views/useDmConversationView'
@@ -14,6 +16,7 @@ import {
   useDmChannels,
   useDmVisibility,
   useOpenWorkDms,
+  usePeopleRetry,
   useStarred,
   useUnread,
   useWorkspacePeople,
@@ -34,7 +37,8 @@ export function PeoplePage() {
   const navigate = useNavigate()
   const { dmId: lastDmId, setLastDmId } = useLastSelection()
   const { id: routeId } = useParams<{ id: string }>()
-  const { entries: starredEntries, isLoading: starredLoading } = useStarred()
+  const { entries: starredEntries, isLoading: starredLoading, failed: starredFailed, retry: retryStarred } = useStarred()
+  const retryPeople = usePeopleRetry()
   const { isDmHidden, canHideDm, hideDm: hideDmRemote, refreshHidden } = useDmVisibility()
   const { partners } = useDmChannels()
   useHiddenDmsComeBack(partners, isDmHidden, dmHasUnread, dmNews, refreshHidden)
@@ -131,9 +135,20 @@ export function PeoplePage() {
     onHideDm: isDm && canHideDm(selectedId) ? () => hideDm(selectedId) : undefined,
   })
 
+  // Nobody to draw, and the read of them failed. With the names from the copy on the device, the list is drawn.
+  const peopleFailed = DMS === undefined && retryPeople !== undefined
+
   return (
     <PeoplePageView
       loading={DMS === undefined || starredLoading}
+      onRetry={
+        peopleFailed || starredFailed
+          ? () => {
+              if (peopleFailed) retryPeople?.()
+              if (starredFailed) retryStarred()
+            }
+          : undefined
+      }
       starred={starredDmItems}
       people={visibleDms.map((dm) => {
         const urgent = showUnreads && dmIsUrgent(dm.id)
@@ -155,7 +170,7 @@ export function PeoplePage() {
       rightPanel={
         DMS === undefined
           ? // The roster is still in: the conversation that is coming, as the kit draws it loading (Katerina, 2 November).
-            selectedId
+            selectedId && !peopleFailed
             ? <ConversationLayout threads="beside" items={[]} loading />
             : <div className="flex-1 h-full" />
           : dmView.rightPanel
@@ -190,6 +205,7 @@ export interface PeopleListItem {
  */
 export function PeoplePageView({
   loading,
+  onRetry,
   starred,
   people,
   selectedId,
@@ -200,6 +216,8 @@ export function PeoplePageView({
 }: {
   /** The first read, still in flight. Not the same as an empty workspace. */
   loading: boolean
+  /** Given when the list could not be read and there is none to draw: says so, and asks again. */
+  onRetry?: () => void
   starred: StarredItem[]
   /** Already sorted, already filtered of starred and hidden. */
   people: PeopleListItem[]
@@ -211,13 +229,16 @@ export function PeoplePageView({
   /** The open DM: its header, its conversation and its open thread beside, all the kit's ConversationLayout. */
   rightPanel?: ReactNode
 }) {
-  useStillLoading(loading)
+  useStillLoading(loading && !onRetry)
+  useReportFailure(onRetry ? 'not-loaded' : undefined)
   return (
     <PeekFrame
       leftPanel={
         /* No Sort by and no New conversation until they do something: only what can succeed is offered (Katerina, 2 November). */
         <RailListColumn title="DMs" rememberAs="dms">
-          {loading ? (
+          {onRetry ? (
+            <EmptyState scope="section" message={COULD_NOT_LOAD} action={{ label: 'Try again', onClick: onRetry }} />
+          ) : loading ? (
             <SkeletonList rows={8} />
           ) : (
             <>
