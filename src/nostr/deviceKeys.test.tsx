@@ -17,6 +17,8 @@ interface Reply {
 const signer = vi.hoisted(() => ({
   sent: [] as Request[],
   deliver: (_reply: Reply) => {},
+  /** A laptop that just woke: the signer's page is there and answers nothing. */
+  silent: false,
 }))
 
 vi.mock('@estiva-app/identity', async (importOriginal) => ({
@@ -25,7 +27,7 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
     send: (request: Request) => {
       signer.sent.push(request)
       // Who is signed in is answered whether or not the key is open.
-      if (request.method === 'get_public_key')
+      if (request.method === 'get_public_key' && !signer.silent)
         queueMicrotask(() => signer.deliver({ id: request.id, result: 'a1'.repeat(32) }))
     },
     listen: (onReply: (reply: Reply) => void) => {
@@ -35,10 +37,12 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
     close: () => {},
   }),
 }))
+/** Called when Peek ends its own sign-in. */
+const cleared = vi.hoisted(() => vi.fn())
 vi.mock('@/auth/estivaId', () => ({
   ESTIVA_ID_ORIGIN: 'https://id.estiva.app',
   storedToken: () => ({ accessToken: 'token', pubkey: 'a1'.repeat(32) }),
-  clearSession: () => {},
+  clearSession: () => cleared(),
   stashShellReason: () => {},
 }))
 
@@ -324,5 +328,29 @@ describe('Peek signing on the device', () => {
     expect((await signing).pubkey).toBe(ME)
     expect(fetched).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('Peek when the signer on the device says nothing', () => {
+  it('fails the read for Try again, asks Estiva ID for nothing, keeps you signed in, and reports it once', async () => {
+    vi.useFakeTimers()
+    signer.silent = true
+    try {
+      const fetched = vi.fn()
+      vi.stubGlobal('fetch', fetched)
+      cleared.mockClear()
+      for (let read = 0; read < 2; read++) {
+        const failed = decryptOnDevice('ciphertext', 'token').catch((error: unknown) => error)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(await failed).toMatchObject({ name: 'SignerNoAnswer' })
+      }
+      expect(cleared).not.toHaveBeenCalled()
+      expect(fetched).not.toHaveBeenCalled()
+      expect(reported).toEqual(['device signer did not answer'])
+    } finally {
+      vi.unstubAllGlobals()
+      signer.silent = false
+      vi.useRealTimers()
+    }
   })
 })
