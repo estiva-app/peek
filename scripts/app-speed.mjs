@@ -19,9 +19,14 @@
  *     which app the relay refused. Its table again: node scripts/app-speed-reopen.mjs <file>.)
  *   node scripts/app-speed.mjs --together [--runs 5]   (APP-9: Leaf, Ship, Peek and the agent cold at the same moment)
  *   node scripts/app-speed.mjs --table /tmp/before.json
- *   node scripts/app-speed.mjs --compare /tmp/before.json /tmp/after.json
+ *   node scripts/app-speed.mjs --compare /tmp/before.json /tmp/after.json   (exits 1 when a leg's longest freeze grew)
  *
- * Keep the JSON out of this repository: it holds lines of Weekly Plans, a private Estiva HQ page, and with
+ * Longest freeze (EVE-10): how long the page could not respond in one stretch, during which no answer can be read, so it
+ * looks like a slow relay. A leg whose median is over half a second is opened again with the profiler on, and the
+ * functions behind the freeze are printed (app-speed-freeze.mjs); `--no-profile` leaves that open out. Not for a move
+ * inside an app or a tab the app opened itself, which the profile does not cover.
+ *
+ * Keep the JSON, and the .cpuprofile files beside it, out of this repository: it holds lines of Weekly Plans, a private Estiva HQ page, and with
  * `--reads` the filters each read sent (pubkeys, private teams' ids).
  *
  * Each browser leg is one headless browser with nothing stored, signed in as QA-1 (or `--as`) (scripts/probe.mjs), with
@@ -73,9 +78,10 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { freezeBehind, freezeGrew, freezeInProfile, freezeLines, longestFreeze, LONG_FREEZE_MS } from './app-speed-freeze.mjs'
 import { reopenTable, shipReopenTable } from './app-speed-reopen.mjs'
 
 const run = promisify(execFile)
@@ -201,7 +207,9 @@ const whole = ['--wait', '1000', '--until', '__sp.quiet() > 5000 || performance.
 const report = (label) => ['--eval', `__sp.report(${JSON.stringify(label)}, ${READS})`]
 
 // desk-reopen: the open waits until the socket is quiet too, not only HTTP (Peek reads mostly over its socket).
-const wholeAll = ['--wait', '1000', '--until', '__sp.quietAll() > 5000 || performance.now() > 120000']
+// 12 s of quiet, not 5: in a browser holding no key (Miky's delegated sign-in) the first question comes about 5 s after
+// the copy is drawn, and a shorter wait ended the run before it and read as "asked nothing" (EVE-10).
+const wholeAll = ['--wait', '1000', '--until', '__sp.quietAll() > 12000 || performance.now() > 120000']
 // What the copy on the device holds, read from IndexedDB: signed events (counted by their `sig`) and bytes, whatever
 // the platform's snapshot keeps them in. Kinds are counted by every `"kind":N` in the stored JSON: for comparing two
 // counts of one run, not a total that must equal `events`. Platform 0.19 keeps the events as JSON text in blocks
@@ -401,13 +409,13 @@ const LEGS = {
 /** `--together`: who opens each leg when they all start at the same moment — three people, as on a working day. */
 const TOGETHER = { weekly: 'qa1', 'ship-project': 'qa2', peek: 'qa1', agent: 'agent' }
 
-async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined) {
+async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined, env = {}) {
   let stdout
   // Why the probe itself died (its exit and last stderr line), when it printed no report.
   let died = ''
   try {
     const signIn = session ? ['--as', as, '--session', session] : ['--as', as]
-    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + LIVED_IN * 12000 + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
+    ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { env: { ...process.env, PROBE_CPU_PROFILE: '', ...env }, maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + LIVED_IN * 12000 + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
   } catch (error) {
     stdout = error.stdout
     died = `probe exited ${error.code ?? error.signal}: ${String(error.stderr ?? error.message).trim().split('\n').slice(-3).join(' | ')}`
@@ -429,7 +437,7 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined) {
   const shipStart = step ? JSON.parse(step.result).origin : undefined
   const peekRefusals = peek ? JSON.parse(peek.result).peekRefusals.filter((r) => shipStart === undefined || r.wall >= shipStart) : undefined
   return step
-    ? { ...JSON.parse(step.result), ...(copy.length ? { copy } : {}), ...(catchUps ? { catchUps } : {}), ...(firstOpen ? { firstOpen } : {}), ...(copyDraw ? { copyDraw } : {}), ...(peekRefusals ? { peekRefusals } : {}), failure: failure || undefined }
+    ? { ...JSON.parse(step.result), ...(step.profile ? { profile: step.profile } : {}), ...(copy.length ? { copy } : {}), ...(catchUps ? { catchUps } : {}), ...(firstOpen ? { firstOpen } : {}), ...(copyDraw ? { copyDraw } : {}), ...(peekRefusals ? { peekRefusals } : {}), failure: failure || undefined }
     : { label: leg, failure: failure || died || 'no report' }
 }
 
@@ -535,6 +543,7 @@ function summary(runs) {
         text: median(runs.map((r) => at(r, 'allTexts'))), textRange: range(runs.map((r) => at(r, 'allTexts'))),
         ready: median(runs.map((r) => at(r, 'allNoPlaceholder'))), readyRange: range(runs.map((r) => at(r, 'allNoPlaceholder'))),
         reads: median(runs.map((r) => r.reads)), mb: median(runs.map((r) => r.mb)),
+        freeze: median(runs.map((r) => longestFreeze(r)?.[1])), freezeRange: range(runs.map((r) => longestFreeze(r)?.[1])),
         // The app's own timing of the same open (EVE-6): medians of its wait and each step, over the runs it sent one.
         app: Object.fromEntries(['waitMs', ...APP_STEPS.map(([field]) => field), 'idAsks', 'relayAsks'].map((f) => [f, median(runs.map((r) => r.app?.[f]))])),
         appRuns: runs.filter((r) => r.app).length, appHow: [...new Set(runs.map((r) => r.app?.how).filter(Boolean))].join('/'),
@@ -553,6 +562,7 @@ function summary(runs) {
       }
 }
 const cell = (s) => `${sec(s.text)}${s.textRange ? ` (${sec(s.textRange[0])}–${sec(s.textRange[1])})` : ''}${s.never ? `, ${s.never} never` : ''}`
+const freezeCell = (s) => (s.freeze == null ? '–' : `${sec(s.freeze)}${s.freezeRange ? ` (${sec(s.freezeRange[0])}–${sec(s.freezeRange[1])})` : ''}`)
 const readyCell = (s) => (s.ready === null ? '–' : `${sec(s.ready)}${s.readyRange ? ` (${sec(s.readyRange[0])}–${sec(s.readyRange[1])})` : ''}`)
 /** The steps an app's page-open timing splits its wait into (platform PageTimingBody), in its order. */
 const APP_STEPS = [['spentSignInMs', 'Sign-in'], ['spentCodeMs', 'Code'], ['spentCopyMs', 'Copy'], ['spentIdMs', 'Estiva ID'], ['spentRelayMs', 'Relay'], ['spentWorkMs', "App's work"]]
@@ -575,12 +585,12 @@ function appTable(result) {
 
 function table(result) {
   const lines = [
-    '| Leg | Runs | Text on screen / answer (median, range) | Page ready (median, range) | Relay reads | MB read | Handed to Claude | Refused | Relay failed |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Leg | Runs | Text on screen / answer (median, range) | Page ready (median, range) | Longest freeze (median, range) | Relay reads | MB read | Handed to Claude | Refused | Relay failed |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ]
   for (const [label, runs] of Object.entries(result.rows)) {
     const s = summary(runs)
-    lines.push(`| ${label} | ${s.runs} | ${cell(s)} | ${readyCell(s)} | ${s.reads ?? '–'} | ${mbs(s.mb)} | ${s.toClaude === undefined ? '–' : kb(s.toClaude)} | ${s.refusals} | ${s.failed} |`)
+    lines.push(`| ${label} | ${s.runs} | ${cell(s)} | ${readyCell(s)} | ${freezeCell(s)} | ${s.reads ?? '–'} | ${mbs(s.mb)} | ${s.toClaude === undefined ? '–' : kb(s.toClaude)} | ${s.refusals} | ${s.failed} |`)
   }
   const builds = [...new Set(Object.values(result.rows).flat().map((r) => r.build && `${new URL(r.href).host}${r.build}`).filter(Boolean))]
   const who = result.relay ? 'together, Leaf and Peek as QA-1, Ship as QA-2' : !result.as || result.as === 'qa1' ? 'as QA-1' : `as ${result.as}`
@@ -593,24 +603,36 @@ function table(result) {
 
 function compare(before, after) {
   const lines = [
-    '| Leg | Text on screen / answer | Relay reads | MB read | Handed to Claude | Refused |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| Leg | Text on screen / answer | Longest freeze | Relay reads | MB read | Handed to Claude | Refused |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
   ]
+  const grew = { grew: [], maybe: [], unknown: [] }
   for (const label of new Set([...Object.keys(before.rows), ...Object.keys(after.rows)])) {
     const b = before.rows[label] ? summary(before.rows[label]) : null
     const a = after.rows[label] ? summary(after.rows[label]) : null
     const pair = (f) => `${b ? f(b) : '–'} → ${a ? f(a) : '–'}`
-    lines.push(`| ${label} | ${pair((s) => sec(s.text))} | ${pair((s) => s.reads ?? '–')} | ${pair((s) => mbs(s.mb))} | ${pair((s) => (s.toClaude === undefined ? '–' : kb(s.toClaude)))} | ${pair((s) => s.refusals)} |`)
+    lines.push(`| ${label} | ${pair((s) => sec(s.text))} | ${pair(freezeCell)} | ${pair((s) => s.reads ?? '–')} | ${pair((s) => mbs(s.mb))} | ${pair((s) => (s.toClaude === undefined ? '–' : kb(s.toClaude)))} | ${pair((s) => s.refusals)} |`)
+  }
+  for (const label of Object.keys(after.rows)) {
+    const [b, a] = [before, after].map((result) => result.rows[label] ?? [])
+    // The agent's leg has no page to freeze.
+    if (a.some((r) => 'marks' in r)) grew[freezeGrew(b, a)]?.push(`- ${label}: ${b.length ? freezeCell(summary(b)) : '–'} → ${freezeCell(summary(a))}`)
   }
   lines.push('', `Medians. Before: ${before.at}, ${Object.values(before.rows)[0]?.length ?? 0} runs. After: ${after.at}, ${Object.values(after.rows)[0]?.length ?? 0} runs.`)
-  return lines.join('\n')
+  if (grew.grew.length) lines.push('', '**The longest freeze grew.** The page cannot respond for longer, so this is a finding to fix before the change lands:', ...grew.grew)
+  if (grew.maybe.length) lines.push('', 'The longest freeze may have grown, but the runs overlap or are under three a side. Take more before trusting it:', ...grew.maybe)
+  if (grew.unknown.length) lines.push('', 'The longest freeze was not compared, for want of a number on one side (an older kit\'s file has none):', ...grew.unknown)
+  return { text: lines.join('\n'), grew: grew.grew.length > 0 }
 }
 
 // --- main ---------------------------------------------------------------------------------------------------------
 
 if (args.includes('--compare')) {
   const [before, after] = args.slice(args.indexOf('--compare') + 1).map((f) => JSON.parse(readFileSync(f, 'utf8')))
-  console.log(compare(before, after))
+  const { text, grew } = compare(before, after)
+  console.log(text)
+  // So a script, and `/land`, stops on it.
+  if (grew) process.exitCode = 1
 } else if (args.includes('--table')) {
   console.log(table(JSON.parse(readFileSync(option('table'), 'utf8'))))
 } else {
@@ -696,4 +718,28 @@ if (args.includes('--compare')) {
   if (result.rows['desk-reopen-beside-ship']) console.log(`\nReopen of the Desk just after Ship's (${result.as}):\n${reopenTable(result.rows['desk-reopen-beside-ship'])}`)
   if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(`\nReopen of Ship (${result.as}):\n${shipReopenTable(result)}`)
   console.error(`\nRaw runs: ${out}`)
+  // A long freeze names the functions behind it by itself (EVE-10), from further opens of that leg with the profiler on.
+  // Never one of the runs above: the profiler changes how fast the page runs. After the tables, which do not wait for it.
+  const frozen = together || args.includes('--no-profile') ? [] : legs.filter((leg) => leg !== 'agent' && !(leg in MOVES) && (summary(result.rows[leg] ?? []).freeze ?? 0) > LONG_FREEZE_MS)
+  // Each try of these repeats the whole wait or walk before the reopen: one is enough.
+  const tries = AWAY || LIVED_IN ? 1 : 3
+  for (const leg of frozen) {
+    // The profiled open is another open, and one build's freezes differ (0.8 to 4.1 s as Miky, EVE-10): up to three
+    // tries for one that froze at least half as long as the measured ones, and the longest of them if none did.
+    const measured = summary(result.rows[leg]).freeze
+    let best = null
+    let why = ''
+    for (let attempt = 1; attempt <= tries && !(best?.freeze.ms >= measured / 2); attempt++) {
+      if (pause) await new Promise((r) => setTimeout(r, pause))
+      const report = await browserLeg(leg, awaitFile, AS, SESSION, { PROBE_CPU_PROFILE: join(scratch, `${leg}-try${attempt}`) })
+      // The profile of the tab that reported: a tab the page opened itself (weekly-from-peek's Leaf) has none.
+      const freeze = report.profile && existsSync(report.profile) ? freezeInProfile(report) : null
+      if (!freeze) why = report.failure ?? (report.profile ? 'nothing froze in the 15 s the profile covers' : 'the tab it ends on is not one the kit can profile')
+      else if (freeze.ms > (best?.freeze.ms ?? 0)) best = { freeze, file: report.profile }
+    }
+    const lines = best
+      ? freezeLines(leg, { measured, froze: best.freeze.ms, ...(await freezeBehind(best.file, process.env.PROBE_SERVE, 12, best.freeze)) })
+      : [`${leg}: its longest freeze is ${sec(measured)}, and no profiled open caught one: ${why}.`]
+    console.log(`\n${lines.join('\n')}`)
+  }
 }

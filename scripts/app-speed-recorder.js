@@ -10,6 +10,15 @@
   if (!/^(leaf|ship|peek)\.estiva\.app$/.test(location.hostname)) return
   const now = () => Math.round(performance.now())
   const sp = (window.__sp = { href: location.href, origin: performance.timeOrigin, ws: [], http: [], refusals: [], marks: {}, placeholders: [] })
+  // Every stretch of 50 ms or more in which the page could not respond, as [started, ms] (EVE-10): an answer that
+  // arrives in one waits for its end, and looks like a slow relay. Null where the browser does not report them.
+  sp.freezes = null
+  if (PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame')) {
+    sp.freezes = []
+    new PerformanceObserver((list) => {
+      for (const frame of list.getEntries()) sp.freezes.push([Math.round(frame.startTime), Math.round(frame.duration)])
+    }).observe({ type: 'long-animation-frame', buffered: true })
+  }
   // The first document of this tab's sign-in: Estiva ID bounces the app to its origin twice, and the wait a person
   // sees starts at the first one.
   try {
@@ -424,7 +433,11 @@
     for (const h of reads) for (const [k, b] of Object.entries(h.kinds ?? {})) kinds[k] = (kinds[k] ?? 0) + b
     return JSON.stringify({
       label,
+      // After a move, only what froze from the click on: the frame the click is in began just before it.
+      freezes: sp.freezes?.filter(([at, ms]) => at + ms > from).map(([at, ms]) => [sinceMove(Math.max(at, from)), at + ms - Math.max(at, from)]) ?? null,
       href: location.href,
+      // When this document began, on the wall clock: places a freeze in a CPU profile (app-speed-freeze.mjs).
+      began: sp.origin,
       // The app's own bundle: tells a run on the old build from one on the new.
       build: [...document.querySelectorAll('script[type=module][src]')].map((s) => new URL(s.src).pathname).find((p) => /assets\//.test(p)) ?? null,
       at: now(),

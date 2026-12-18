@@ -78,7 +78,7 @@
  * same one `render-story.mjs` uses.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { chromium } from 'playwright-core'
@@ -145,6 +145,33 @@ const browser = keyed ? null : await chromium.launch({ executablePath })
 // which a `--cpu` step started from the page cannot see — open it in DevTools' Performance panel.
 if (process.env.PROBE_CHROME_TRACE)
   await browser.startTracing(undefined, { path: process.env.PROBE_CHROME_TRACE, categories: ['devtools.timeline', 'v8.execute', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.cpu_profiler', 'blink.user_timing', 'loading', 'v8', 'disabled-by-default-v8.compile'] })
+// PROBE_CPU_PROFILE=<prefix>: the CPU profile of each tab's first 15 s, from before its first byte (<prefix>-1.cpuprofile,
+// -2 for a --tab …), for a freeze a `--cpu` step started from the page cannot see. Read it with app-speed-freeze.mjs.
+const profiles = []
+/** Each tab's own profile file: a tab the page opened itself (--follow, --window) has none. */
+const profileOf = new Map()
+async function profiled(tab) {
+  const prefix = process.env.PROBE_CPU_PROFILE
+  if (!prefix) return
+  const file = `${prefix}-${profiles.length + 1}.cpuprofile`
+  profileOf.set(tab, file)
+  const session = await context.newCDPSession(tab)
+  await session.send('Profiler.enable')
+  await session.send('Profiler.setSamplingInterval', { interval: 500 })
+  await session.send('Profiler.start')
+  let ended
+  // With the wall clock at its end, which places the page's own times in it; a page's address without its query, which
+  // can hold the sign-in's code.
+  const save = () => {
+    const stoppedAt = Date.now()
+    return (ended ??= session.send('Profiler.stop').then(({ profile }) => {
+      for (const { callFrame } of profile.nodes) callFrame.url = callFrame.url.split(/[?#]/)[0]
+      writeFileSync(file, JSON.stringify({ ...profile, stoppedAt }))
+    }).catch(() => {}))
+  }
+  setTimeout(save, 15000).unref()
+  profiles.push(save)
+}
 let context = null
 try {
   // A service worker would answer from production's cache, around the routes below.
@@ -362,6 +389,7 @@ try {
     (url) => url.origin === idOrigin.origin,
     (route) => (idDown && !route.request().isNavigationRequest() ? route.abort('internetdisconnected') : route.fallback()),
   )
+  await profiled(page)
   await page.goto(new URL(options.url, options.base).href)
   report.signedIn = await signedIn(page)
   report.url = page.url()
@@ -378,7 +406,7 @@ try {
   }
 
   for (const [step, value] of steps) {
-    const entry = { [step]: value }
+    const entry = { [step]: value, ...(profileOf.has(page) ? { profile: profileOf.get(page) } : {}) }
     report.steps.push(entry)
     // PROBE_TRACE=1: each step on stderr as it starts, so a run that hangs says where.
     if (process.env.PROBE_TRACE) console.error(`${new Date().toISOString()} ${step} ${String(value).slice(0, 80)}`)
@@ -402,6 +430,7 @@ try {
         if (step === 'tab') await page.close()
         else other = page
         page = next
+        if (!opened) await profiled(page)
         if (!opened) await page.goto(new URL(value, options.base).href)
         entry.result = await signedIn(page, value)
         // Copied when the tab is signed in: what it loaded on the way in, not what a later step makes it load.
@@ -433,6 +462,7 @@ try {
 } catch (error) {
   report.failure = String(error.message ?? error).split('\n')[0]
 } finally {
+  await Promise.all(profiles.map((save) => save()))
   if (process.env.PROBE_CHROME_TRACE) await browser.stopTracing()
   if (browser) await browser.close()
   else await context?.close().catch(() => {})
