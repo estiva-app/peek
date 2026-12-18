@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ForeignObject } from '@estiva-app/interop'
 import { useForeignObjects } from '@/api'
 import type { StoredToken } from '@/auth/estivaId'
-import { resolveObjectAsViewer, type FileThreads } from '@/nostr/foreign'
+import { fileAddressAsViewer, resolveObjectAsViewer, type FileThreads } from '@/nostr/foreign'
 import {
   RelayReadError,
   classifyRelayFailure,
@@ -269,6 +269,18 @@ export function holdStartedFile(file: ForeignObject & { address: string }): Prom
 /** A started topic the relay refused is no file at all. */
 export function forgetStartedFile(address: string): Promise<void> {
   return resolvedCache.read(address, async () => ({ ok: true, value: null }))
+}
+
+/** The address behind a short link, read before its page is opened (PEE-109): kept where {@link useFileAddress} looks. */
+export async function loadFileAddressAhead(word: string, identifier: string, at: { relayUrl: string; token: StoredToken }): Promise<string | null> {
+  const known = knownAddresses.get(identifier)
+  if (known) return known
+  // A page opened on a visit before is in the copy on the device; its author never changes, so that answer is kept.
+  const address =
+    (await fileAddressAsViewer(word, identifier, at.relayUrl, at.token, 'copy').catch(() => null)) ??
+    (await fileAddressAsViewer(word, identifier, at.relayUrl, at.token, 'ahead'))
+  if (address) knownAddresses.set(identifier, address)
+  return address
 }
 
 /** Forget every remembered address — for tests. */

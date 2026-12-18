@@ -57,6 +57,7 @@ import {
   type FileTimes,
   type RelayAnswer,
 } from '@estiva-app/protocol'
+import { askNewestOfEach } from './newestOfEach'
 import { kindsAsked, quickable, waitingOn, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
 import { bindLegacySign, signOnDevice } from './deviceKeys'
@@ -69,6 +70,12 @@ import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from
  * (`socketRead.ts`, `socketFrames.ts`). Over HTTP it is a click's.
  */
 export type { QueryLane, SocketReader }
+/**
+ * Where a read waits: one of the socket reader's lanes, or `post`, over HTTP at once and asked once (PEE-109). For what
+ * Desk loads ahead while it still fills in: on the tab's connection those reads waited behind Desk's wide ones, and were
+ * lost with them for 10 s when the relay's queue to the tab was full. Beside it they neither wait nor take its turns.
+ */
+export type AskLane = QueryLane | 'post'
 import { SignerTokenExpired, signedOutOfEstivaId, signViaEstivaId as signViaPackage } from '@estiva-app/identity'
 import { ESTIVA_ID_ORIGIN, renew, validToken } from '@/auth/estivaId'
 import { noteSessionEnded } from '@/auth/heldSession'
@@ -431,7 +438,7 @@ export function queryRelay(
    * `ahead` for what Desk loads before it is asked for (PEE-5): after every click, over HTTP only when the reader lets
    * it. A function when the person may join the read while it waits: asked again then, and `click` sends it at once.
    */
-  lane: QueryLane | (() => QueryLane) = 'click',
+  lane: AskLane | (() => AskLane) = 'click',
 ): Promise<{ ok: boolean; events: SignedEvent[]; reason?: string }> {
   // The same question asked again while its answer is on the way joins it (THE-19): a team opened from the Desk asked
   // one file list five times within a second, from the screens that each draw a part of it.
@@ -537,13 +544,13 @@ async function askRelay(
   filters: Record<string, unknown>[],
   token: string,
   pubkey: string | undefined,
-  lane: QueryLane | (() => QueryLane),
+  lane: AskLane | (() => AskLane),
 ): Promise<{ ok: boolean; events: SignedEvent[]; reason?: string }> {
   const laneNow = typeof lane === 'function' ? lane : () => lane
   const asked = laneNow()
   const askedAt = Math.floor(Date.now() / 1000)
   if (!socketReader && asked === 'ahead') return { ok: false, events: [], reason: 'ahead: no socket reader' }
-  const click = asked !== 'ahead'
+  const click = asked !== 'ahead' && asked !== 'post'
   if (click) clickReads.open += 1
   let answer: { ok: boolean; events: SignedEvent[]; reason?: string } | null
   let kept = false
@@ -560,7 +567,7 @@ async function askRelay(
       events: [...answer.events],
     }))
   const askOnce = async (asking: Record<string, unknown>[]) => {
-    let answered = socketReader ? await socketReader(relayUrl, asking, pubkey, { lane: asked }) : null
+    let answered = socketReader && asked !== 'post' ? await socketReader(relayUrl, asking, pubkey, { lane: asked }) : null
     // Answered over the socket: that ends a silent relay as an HTTP answer does (5cd7579f).
     if (answered) recordReadAnswered(answered.ok)
     if (!answered) {
@@ -568,7 +575,7 @@ async function askRelay(
       try {
         // An ahead read asks once: it holds the one ahead slot while it waits, and a busy relay is the moment
         // to leave it alone, not to keep it for seconds of quiet retries. A read the person has joined is theirs.
-        const post = laneNow() === 'ahead' ? bridgePostOnce : bridgePost
+        const post = laneNow() === 'ahead' || laneNow() === 'post' ? bridgePostOnce : bridgePost
         const { status, text } = await post(relayUrl, '/query', asking, token, pubkey)
         answered = isRelayBusyResponse(status, text)
           ? { ok: false, events: [], reason: RELAY_BUSY_MESSAGE }
@@ -589,7 +596,7 @@ async function askRelay(
     // as before: falling back through the catch-up would send a pack's whole union over HTTP just when the relay said
     // to back off. A short pause is waited out by the catch-up itself (THE-15).
     const held =
-      reader?.reconcile && pubkey && (reader.canReconcile?.(relayUrl, pubkey) ?? true)
+      asked !== 'post' && reader?.reconcile && pubkey && (reader.canReconcile?.(relayUrl, pubkey) ?? true)
         ? await copyToCatchUp(relayUrl, pubkey)
         : null
     const copy = held && (asked !== 'first' || copyKeptBeforeOpen()) ? held : null
@@ -624,7 +631,8 @@ async function askRelay(
           })
         : null
     if (answer) kept = true
-    else answer = await ask(filters)
+    // Beside a Desk still filling in, a filter per file takes the relay longer than a request may wait (PEE-109).
+    else answer = asked === 'post' ? await askNewestOfEach(filters, ask) : await ask(filters)
     // Only what can be asked quickly: the rest would only say, on the device, which people and searches were asked.
     if (answer.ok && pubkey) caughtUpAt.noteCaughtUp(relayUrl, pubkey, filters.filter(quickable), askedAt)
   } catch (error) {
@@ -674,18 +682,21 @@ export function queryRelayTimes(
   filters: Record<string, unknown>[],
   token: string,
   pubkey?: string,
+  /** As {@link queryRelay}'s: `post` for what Desk loads before it is asked for (PEE-109). */
+  lane: AskLane | (() => AskLane) = 'click',
 ): Promise<FileTimes[]> {
+  const asked = typeof lane === 'function' ? lane() : lane
   // Asked twice within milliseconds by a team's listing, 162 KB each (THE-19): the second joins the first.
   // A question asked before is answered from the rows kept on the device, caught up by what is new (THE-21).
   const answer = () =>
     pubkey
       ? timesCopy.read(relayUrl, pubkey, filters, {
-          whole: (asking) => askTimes(relayUrl, asking, token, pubkey),
-          plain: (asking) => askPlain(relayUrl, asking, token, pubkey),
-          rosters: (teams) => queryRelay(relayUrl, [{ kinds: [39002], '#d': teams }], token, pubkey),
+          whole: (asking) => askTimes(relayUrl, asking, token, pubkey, asked),
+          plain: (asking) => askPlain(relayUrl, asking, token, pubkey, asked),
+          rosters: (teams) => queryRelay(relayUrl, [{ kinds: [39002], '#d': teams }], token, pubkey, lane),
         })
-      : askTimes(relayUrl, filters, token, pubkey)
-  return sharedWhileAsked(timesOnTheWay, [relayUrl, pubkey], filters, answer).then((rows) => [...rows])
+      : askTimes(relayUrl, filters, token, pubkey, asked)
+  return sharedWhileAsked(timesOnTheWay, [relayUrl, pubkey, asked], filters, answer).then((rows) => [...rows])
 }
 
 /**
@@ -698,10 +709,11 @@ async function askPlain(
   filters: Record<string, unknown>[],
   token: string,
   pubkey: string,
+  lane: AskLane,
 ): Promise<{ ok: boolean; events: SignedEvent[]; reason?: string }> {
-  const answered = socketReader ? await socketReader(relayUrl, filters, pubkey, { lane: 'click' }) : null
+  const answered = socketReader && lane !== 'post' ? await socketReader(relayUrl, filters, pubkey, { lane: 'click' }) : null
   if (answered) return answered
-  const { status, text } = await bridgePost(relayUrl, '/query', filters, token, pubkey)
+  const { status, text } = await (lane === 'post' ? bridgePostOnce : bridgePost)(relayUrl, '/query', filters, token, pubkey)
   if (isRelayBusyResponse(status, text)) return { ok: false, events: [], reason: RELAY_BUSY_MESSAGE }
   return parseQueryResponse(status, text)
 }
@@ -710,9 +722,10 @@ async function askTimes(
   relayUrl: string,
   filters: Record<string, unknown>[],
   token: string,
-  pubkey?: string,
+  pubkey: string | undefined,
+  lane: AskLane,
 ): Promise<FileTimes[]> {
-  const { status, text } = await bridgePost(relayUrl, '/query', filters, token, pubkey)
+  const { status, text } = await (lane === 'post' ? bridgePostOnce : bridgePost)(relayUrl, '/query', filters, token, pubkey)
   if (isRelayBusyResponse(status, text)) throw new RelayReadError(RELAY_BUSY_MESSAGE)
   try {
     return timesOf({ status, text })

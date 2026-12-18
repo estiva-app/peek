@@ -1087,6 +1087,42 @@ export function useForeignObjects() {
 }
 
 /**
+ * Files as a list names them (`useResolvedReferences`' `archivedWith` and `roots`), read before a screen asks (PEE-109):
+ * held where that hook looks first, so the screen's first render draws them. Only an answer is held, and only a file the
+ * relay handed back; a held one still fresh is not asked again. Throws what the relay refused.
+ */
+export async function loadRootsAhead(
+  references: readonly string[],
+  at: { relayUrl: string; token: StoredToken },
+  lane: Parameters<typeof resolveRootsAsViewer>[5],
+): Promise<Record<string, ForeignObject | null>> {
+  const keyOf = (ref: string) => heldKey(at.token.pubkey, ref, true, true)
+  const ask = references.filter((ref) => {
+    const held = heldObjects.peek(keyOf(ref))
+    return held?.value === undefined || Date.now() - held.at >= HELD_OBJECT_FRESH_MS
+  })
+  const read = ask.length ? await resolveRootsAsViewer(ask, at.relayUrl, at.token, 'relay', readOptionsOf(true, false), lane) : {}
+  await Promise.all(Object.entries(read).map(([ref, value]) => (value ? heldObjects.read(keyOf(ref), async () => ({ ok: true, value })) : undefined)))
+  return Object.fromEntries(references.map((ref) => [ref, ref in read ? (read[ref] ?? null) : (heldObjects.peek(keyOf(ref))?.value ?? null)]))
+}
+
+/**
+ * {@link loadRootsAhead} from the copy on the device: what it can name is drawn on a screen's first render, and that
+ * screen asks the relay for it all the same, as a seed is no answer. Files the copy cannot name are left out.
+ */
+export async function seedRootsFromCopy(references: readonly string[], at: { relayUrl: string; token: StoredToken }): Promise<Record<string, ForeignObject>> {
+  const keyOf = (ref: string) => heldKey(at.token.pubkey, ref, true, true)
+  const found = await resolveRootsAsViewer(references, at.relayUrl, at.token, 'copy', readOptionsOf(true, false))
+  for (const [ref, value] of Object.entries(found)) if (value) heldObjects.seed(keyOf(ref), value)
+  return Object.fromEntries(
+    references.flatMap((ref) => {
+      const value = heldObjects.peek(keyOf(ref))?.value
+      return value ? [[ref, value] as const] : []
+    }),
+  )
+}
+
+/**
  * A body's references, resolved once for the whole body — RIC-10.
  *
  * The widget below a message resolves itself, one round trip per widget, and

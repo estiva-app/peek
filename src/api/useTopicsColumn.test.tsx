@@ -82,10 +82,24 @@ vi.mock('./foreign', async () => ({
 }))
 vi.mock('@/nostr/foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/nostr/foreign')),
+  // Titles and archives as Desk loads them ahead (PEE-109), answered as `useResolvedReferences` is above.
+  resolveRootsAsViewer: async (refs: readonly string[], _relay: string, _token: unknown, source?: string, _options?: unknown, lane?: Lane) => {
+    if (source !== 'copy') ahead.titleLanes.push(laneNow(lane))
+    return Object.fromEntries(refs.map((ref) => [ref, resolveSeen(ref, true)]))
+  },
   resolveObjectAsViewer: async (ref: string, _relay: string, _token: unknown, options?: { archivedWith?: boolean }) => resolveSeen(ref, options?.archivedWith),
   // The places' conversations, as the copy on the device answers them (PEE-73): each place one comment.
   conversationsAsViewer: copyRead.fn,
 }))
+/** What the copy on the device answers to a question, or `null` for one it never held. */
+const deviceCopy = vi.hoisted(() => ({ answer: (() => null) as (filters: Array<Record<string, unknown>>) => Event[] | null }))
+vi.mock('@/nostr/deviceCopy', async () => ({
+  ...(await vi.importActual<Record<string, unknown>>('@/nostr/deviceCopy')),
+  readFromCopy: async (_relay: string, filters: Array<Record<string, unknown>>) => deviceCopy.answer(filters),
+}))
+type Lane = string | (() => string)
+const laneNow = (lane: Lane | undefined) => (typeof lane === 'function' ? lane() : (lane ?? 'click'))
+const ahead = vi.hoisted(() => ({ titleLanes: [] as string[] }))
 const copyRead = vi.hoisted(() => ({
   // (files, relayUrl, token, source)
   fn: vi.fn(async (...args: [files: Array<{ ref: string }>, relayUrl: string, token: unknown, source?: string]) =>
@@ -104,9 +118,10 @@ vi.mock('@/api/internal/membership', () => ({
   }),
 }))
 
-import { fileArchiveChanged, readTopicsAgain, resetTopicsColumn, topicListChanged, useListedNews, useTopicsColumn } from './useTopicsColumn'
+import { fileArchiveChanged, holdInitiativesFromCopy, loadInitiativesAhead, readTopicsAgain, resetTopicsColumn, topicListChanged, useListedNews, useTopicsColumn } from './useTopicsColumn'
 import { forgetSearchedKinds } from '@/nostr/projectFields'
 import { TOPIC_ORDER_KEY } from '@/lib/topicOrder'
+import { useMembership } from '@/api/internal/membership'
 import { useTeamTopics } from './useTeams'
 import { recalledBadges, resetBadgeMemoryForTest } from './badgeMemory'
 import type { ForeignObject } from '@estiva-app/interop'
@@ -786,5 +801,185 @@ describe('the places’ dots, ready before a team is opened (PEE-73)', () => {
     renderHook(() => useTeamTopics())
     await waitFor(() => expect(seen.resolved).toContain(ALPHA))
     expect(copyRead.fn).toHaveBeenCalledTimes(1)
+  })
+})
+
+/*
+  PEE-109: Desk loads what Initiatives and Teams draw their rows from before either is opened. Miky, 18 December: "I open
+  Initiative or Team, and only then the Initiative and Team starts loading. But that should be preload."
+*/
+describe('Initiatives loaded ahead from the Desk (PEE-109)', () => {
+  const viewer = { relayUrl: 'https://relay.test', token: { accessToken: 't', pubkey: VIEWER } } as Parameters<typeof loadInitiativesAhead>[0]
+  const membership = () => renderHook(() => useMembership()).result.current as ReturnType<Parameters<typeof loadInitiativesAhead>[1]>
+  const load = () => loadInitiativesAhead(viewer, membership)
+  /** The lane each relay read went in, as it stood when it was sent. */
+  let lanes: string[]
+
+  beforeEach(() => {
+    ahead.titleLanes.length = 0
+    lanes = []
+    const answered = relay.queryRelay.getMockImplementation()!
+    relay.queryRelay.mockImplementation((...args: unknown[]) => {
+      lanes.push(laneNow(args[4] as Lane | undefined))
+      return answered(...args)
+    })
+  })
+
+  it('draws its rows on the first render, with no list, order or address asked again', async () => {
+    relay.activity = [message(WIDGETS, 500)]
+    addOldTopic()
+    relay.changes = [oldJoin()]
+    await load()
+    const asked = relay.queryRelay.mock.calls.length
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(titlesOf(result.current.state)).toMatchObject({ mine: ['Widgets', 'alpha', 'Pitch'], archived: ['Old'] })
+    await act(async () => {})
+    const after = relay.queryRelay.mock.calls.slice(asked).flatMap(([, filters]) => filters as Array<Record<string, unknown>>)
+    expect(after.filter((f) => isListRead(f) || namesAPerson(f) || ((f.kinds as number[]) ?? []).includes(30840))).toEqual([])
+  })
+
+  it('asks for everything beside the connection the Desk reads on, and opens no live watch', async () => {
+    await load()
+    expect(lanes.length).toBeGreaterThan(0)
+    expect(new Set(lanes)).toEqual(new Set(['post']))
+    expect(ahead.titleLanes).toEqual(['post'])
+    expect(socket.subs.filter((sub) => !sub.closed)).toEqual([])
+  })
+
+  it('a failed load holds nothing and says why, and the screen opened after it asks for itself', async () => {
+    const answered = relay.queryRelay.getMockImplementation()!
+    relay.queryRelay.mockImplementation(async () => ({ ok: false, events: [], reason: 'ahead: no EOSE' }))
+    await expect(load()).rejects.toThrow()
+    relay.queryRelay.mockImplementation(answered)
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(result.current.state).toBe('loading')
+    await waitFor(() => expect(titlesOf(result.current.state)).toMatchObject({ mine: ['alpha', 'Widgets'] }))
+  })
+
+  it('a screen opened while a load ahead is out draws, even when that load then fails', async () => {
+    const answered = relay.queryRelay.getMockImplementation()!
+    let fail: () => void = () => {}
+    relay.queryRelay.mockImplementationOnce(() => new Promise((done) => (fail = () => done({ ok: false, events: [], reason: 'ahead: no EOSE' }))))
+    const loading = load().catch(() => 'failed')
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(result.current.state).toBe('loading')
+    relay.queryRelay.mockImplementation(answered)
+    await act(async () => fail())
+    await expect(loading).resolves.toBe('failed')
+    await waitFor(() => expect(titlesOf(result.current.state)).toMatchObject({ mine: ['alpha', 'Widgets'] }))
+  })
+
+  it('a second try asks only for what the first did not get', async () => {
+    const answered = relay.queryRelay.getMockImplementation()!
+    relay.queryRelay.mockImplementation(async (...args: unknown[]) =>
+      (args[1] as Array<Record<string, unknown>>).some(isListRead) ? { ok: false, events: [], reason: 'ahead: no EOSE' } : answered(...args),
+    )
+    await expect(load()).rejects.toThrow()
+    const roots = () => relay.queryRelay.mock.calls.filter(([, filters]) => (filters as Array<Record<string, unknown>>).some((f) => f.limit === 500 && (f.kinds as number[])?.includes(30840) && !f['#d'])).length
+    const before = roots()
+    relay.queryRelay.mockImplementation(answered)
+    await load()
+    expect(roots()).toBe(before)
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(titlesOf(result.current.state)).toMatchObject({ mine: ['alpha', 'Widgets'] })
+  })
+
+  it('asks nothing once Initiatives or Teams is open: the screen reads for itself', async () => {
+    const { result } = renderHook(() => useTopicsColumn())
+    await waitFor(() => expect(typeof result.current.state).toBe('object'))
+    const asked = relay.queryRelay.mock.calls.length
+    await load()
+    expect(relay.queryRelay.mock.calls.length).toBe(asked)
+  })
+})
+
+/*
+  On a reopen the copy on the device holds what both screens drew last time, while the relay is busy with the Desk for its
+  first 30 s: the rows come from the copy, and opening the screen asks the relay for all of it again.
+*/
+describe('Initiatives taken from the copy on a reopen (PEE-109)', () => {
+  const viewer = { relayUrl: 'https://relay.test', token: { accessToken: 't', pubkey: VIEWER } } as Parameters<typeof holdInitiativesFromCopy>[0]
+  const hold = () => holdInitiativesFromCopy(viewer, () => renderHook(() => useMembership()).result.current as ReturnType<Parameters<typeof holdInitiativesFromCopy>[1]>)
+  /** The copy holds what the relay answers now; what the relay says later is not in it. */
+  async function copyOfNow() {
+    const answered = relay.queryRelay.getMockImplementation()!
+    const [topics, entries, files, changes] = [relay.topics, relay.entries, relay.files, relay.changes].map((events) => [...events])
+    const kept = new Map<string, Event[]>()
+    const before = { topics: relay.topics, entries: relay.entries, files: relay.files, changes: relay.changes }
+    // Asked as the copy would have been: the same filters, answered over the events of now.
+    const ask = async (filters: Array<Record<string, unknown>>) => {
+      Object.assign(relay, { topics, entries, files, changes })
+      const { events } = (await answered('https://relay.test', filters)) as { events: Event[] }
+      return events
+    }
+    const asked: Array<Array<Record<string, unknown>>> = []
+    deviceCopy.answer = (filters) => {
+      const held = kept.get(JSON.stringify(filters))
+      if (!held) asked.push(filters)
+      return held ?? null
+    }
+    // Each question found missing is answered and the load tried again, until the copy holds them all.
+    for (let i = 0; i < 12; i++) {
+      asked.length = 0
+      await hold()
+      if (!asked.length) break
+      for (const filters of asked) kept.set(JSON.stringify(filters), await ask(filters))
+      resetTopicsColumn()
+    }
+    Object.assign(relay, before)
+    resetTopicsColumn()
+    relay.queryRelay.mockClear()
+  }
+
+  beforeEach(() => {
+    window.localStorage.setItem(`${TOPIC_ORDER_KEY}.${VIEWER}`, JSON.stringify({ [WIDGETS]: 900, [ALPHA]: 300 }))
+  })
+  afterEach(() => {
+    deviceCopy.answer = () => null
+  })
+
+  it('draws its rows on the first render, with the relay asked nothing before the screen opens', async () => {
+    await copyOfNow()
+    await expect(hold()).resolves.toBe(true)
+    expect(relay.queryRelay).not.toHaveBeenCalled()
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(titlesOf(result.current.state)).toMatchObject({ mine: ['Widgets', 'alpha'], archived: ['Old'] })
+  })
+
+  it('a topic left long ago on another device goes once the screen has asked the relay', async () => {
+    addOldTopic()
+    relay.changes = [oldJoin()]
+    await copyOfNow()
+    await expect(hold()).resolves.toBe(true)
+    // Left 95 days ago, on another device: outside the membership read, so only the history read can say it.
+    const at = Math.floor(Date.now() / 1000) - 95 * DAY
+    relay.changes = [oldJoin(), signedAs(VIEWER, 'left-old', at, buildMembershipChange(VIEWER, at * 1000, { file: OLD, folder: FOLDER, person: VIEWER, member: false }))]
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(titlesOf(result.current.state)).toMatchObject({ mine: ['Widgets', 'alpha', 'Pitch'] })
+    // In the relay's order now: nothing has happened in either.
+    await waitFor(() => expect(titlesOf(result.current.state)).toMatchObject({ mine: ['alpha', 'Widgets'] }))
+  })
+
+  it('a topic started since is added once the screen has asked the relay', async () => {
+    await copyOfNow()
+    await hold()
+    const NEW = topicAt('1e2f3a4b-0000-4000-8000-000000000009')
+    relay.topics.push({ ...event(30840, [['d', d(NEW)], ['h', FOLDER]]), pubkey: VIEWER })
+    seen.objects[NEW] = object(NEW, 'Started elsewhere')
+    const { result } = renderHook(() => useTopicsColumn())
+    await waitFor(() => expect((titlesOf(result.current.state) as { mine: string[] }).mine).toContain('Started elsewhere'))
+  })
+
+  it('a copy that never held the topics draws nothing and says so', async () => {
+    await expect(hold()).resolves.toBe(false)
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(result.current.state).toBe('loading')
+    await waitFor(() => expect(titlesOf(result.current.state)).toMatchObject({ mine: ['alpha', 'Widgets'] }))
+  })
+
+  it('with no order kept on this browser, says the rows still wait for the relay', async () => {
+    window.localStorage.clear()
+    await copyOfNow()
+    await expect(hold()).resolves.toBe(false)
   })
 })
