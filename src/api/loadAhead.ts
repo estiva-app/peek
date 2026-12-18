@@ -281,12 +281,16 @@ export function useLoadAhead(drawn: boolean): void {
       if (address && !reopen) await conversationOf(address)
     }
     const { topicsPath, foldersPath } = readRailMemory()
+    // Asked of the copy once: a second try after the relay refused goes on with the relay, from what is held.
+    let copyAsked = false
     const sections: AheadStep[] = [
       {
         label: 'Initiatives and Teams',
         run: async () => {
           await knownOrLater(membershipKnown)
-          if (reopen && (await holdInitiativesFromCopy(at, () => latest.current.membership))) return
+          const askCopy = reopen && !copyAsked
+          copyAsked = true
+          if (askCopy && (await holdInitiativesFromCopy(at, () => latest.current.membership))) return
           await loadInitiativesAhead(at, () => latest.current.membership)
         },
       },

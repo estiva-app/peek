@@ -275,10 +275,8 @@ export function forgetStartedFile(address: string): Promise<void> {
 export async function loadFileAddressAhead(word: string, identifier: string, at: { relayUrl: string; token: StoredToken }): Promise<string | null> {
   const known = knownAddresses.get(identifier)
   if (known) return known
-  // A page opened on a visit before is in the copy on the device; its author never changes, so that answer is kept.
-  const address =
-    (await fileAddressAsViewer(word, identifier, at.relayUrl, at.token, 'copy').catch(() => null)) ??
-    (await fileAddressAsViewer(word, identifier, at.relayUrl, at.token, 'ahead'))
+  // The relay's to say, never the copy's: the copy may hold one of two files with this `d`, and that names nothing (§13.1).
+  const address = await fileAddressAsViewer(word, identifier, at.relayUrl, at.token, 'post')
   if (address) knownAddresses.set(identifier, address)
   return address
 }

@@ -1088,9 +1088,11 @@ export function useForeignObjects() {
 
 /**
  * Files as a list names them (`useResolvedReferences`' `archivedWith` and `roots`), read before a screen asks (PEE-109):
- * held where that hook looks first, so the screen's first render draws them. Only an answer is held, and only a file the
- * relay handed back; a held one still fresh is not asked again. Throws what the relay refused.
+ * held where that hook looks first, so the screen's first render draws them. Held as a seed: the screen asks again, so a
+ * file renamed, archived or deleted between this read and the click is right a moment after it opens. Throws what the
+ * relay refused; a second try asks only for what the first did not answer.
  */
+const answeredAhead = new Set<string>()
 export async function loadRootsAhead(
   references: readonly string[],
   at: { relayUrl: string; token: StoredToken },
@@ -1099,10 +1101,15 @@ export async function loadRootsAhead(
   const keyOf = (ref: string) => heldKey(at.token.pubkey, ref, true, true)
   const ask = references.filter((ref) => {
     const held = heldObjects.peek(keyOf(ref))
-    return held?.value === undefined || Date.now() - held.at >= HELD_OBJECT_FRESH_MS
+    if (held?.value === undefined) return true
+    return held.seeded ? !answeredAhead.has(keyOf(ref)) : Date.now() - held.at >= HELD_OBJECT_FRESH_MS
   })
   const read = ask.length ? await resolveRootsAsViewer(ask, at.relayUrl, at.token, 'relay', readOptionsOf(true, false), lane) : {}
-  await Promise.all(Object.entries(read).map(([ref, value]) => (value ? heldObjects.read(keyOf(ref), async () => ({ ok: true, value })) : undefined)))
+  for (const [ref, value] of Object.entries(read)) {
+    answeredAhead.add(keyOf(ref))
+    // Nothing to draw is an answer too: what the copy on the device still had of a deleted file goes.
+    heldObjects.reseed(keyOf(ref), value ?? undefined)
+  }
   return Object.fromEntries(references.map((ref) => [ref, ref in read ? (read[ref] ?? null) : (heldObjects.peek(keyOf(ref))?.value ?? null)]))
 }
 
@@ -1248,6 +1255,8 @@ export function useResolvedReferences(
       void one.then(
         (value) => {
           if (value && pubkey) void heldObjects.read(key, async () => ({ ok: true, value }))
+          // A list's seed (`seedRootsFromCopy`) of a file that is gone: the relay's word, not the copy's, from now on.
+          else if (roots) heldObjects.reseed(key, undefined)
         },
         () => {},
       )

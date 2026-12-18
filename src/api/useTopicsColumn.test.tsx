@@ -825,17 +825,43 @@ describe('Initiatives loaded ahead from the Desk (PEE-109)', () => {
     })
   })
 
-  it('draws its rows on the first render, with no list, order or address asked again', async () => {
+  it('draws its rows on the first render, in an order it does not ask for again', async () => {
     relay.activity = [message(WIDGETS, 500)]
     addOldTopic()
     relay.changes = [oldJoin()]
     await load()
-    const asked = relay.queryRelay.mock.calls.length
     const { result } = renderHook(() => useTopicsColumn())
     expect(titlesOf(result.current.state)).toMatchObject({ mine: ['Widgets', 'alpha', 'Pitch'], archived: ['Old'] })
+    const orders = relay.queryRelayTimes.mock.calls.length
     await act(async () => {})
-    const after = relay.queryRelay.mock.calls.slice(asked).flatMap(([, filters]) => filters as Array<Record<string, unknown>>)
-    expect(after.filter((f) => isListRead(f) || namesAPerson(f) || ((f.kinds as number[]) ?? []).includes(30840))).toEqual([])
+    expect(relay.queryRelayTimes.mock.calls.length).toBe(orders)
+  })
+
+  it('a topic started elsewhere between the load and the click shows on the open screen', async () => {
+    await load()
+    const NEW = topicAt('1e2f3a4b-0000-4000-8000-000000000008')
+    relay.topics.push({ ...event(30840, [['d', d(NEW)], ['h', FOLDER]]), pubkey: VIEWER })
+    seen.objects[NEW] = object(NEW, 'Started meanwhile')
+    const { result } = renderHook(() => useTopicsColumn())
+    await waitFor(() => expect((titlesOf(result.current.state) as { mine: string[] }).mine).toContain('Started meanwhile'))
+  })
+
+  it('a topic started while the load was out shows on a screen opened meanwhile', async () => {
+    const answered = relay.queryRelay.getMockImplementation()!
+    let answerOld: () => void = () => {}
+    relay.queryRelay.mockImplementationOnce(async (...args: unknown[]) => {
+      const before = await answered(...args)
+      return new Promise((done) => (answerOld = () => done(before)))
+    })
+    const loading = load()
+    await act(async () => {})
+    const NEW = topicAt('1e2f3a4b-0000-4000-8000-000000000007')
+    relay.topics.push({ ...event(30840, [['d', d(NEW)], ['h', FOLDER]]), pubkey: VIEWER })
+    seen.objects[NEW] = object(NEW, 'Started meanwhile')
+    const { result } = renderHook(() => useTopicsColumn())
+    await act(async () => answerOld())
+    await loading
+    await waitFor(() => expect((titlesOf(result.current.state) as { mine: string[] }).mine).toContain('Started meanwhile'))
   })
 
   it('asks for everything beside the connection the Desk reads on, and opens no live watch', async () => {
@@ -968,6 +994,14 @@ describe('Initiatives taken from the copy on a reopen (PEE-109)', () => {
     seen.objects[NEW] = object(NEW, 'Started elsewhere')
     const { result } = renderHook(() => useTopicsColumn())
     await waitFor(() => expect((titlesOf(result.current.state) as { mine: string[] }).mine).toContain('Started elsewhere'))
+  })
+
+  it('someone removed from the workspace sees no topic the copy still had, and is told the read failed', async () => {
+    await copyOfNow()
+    await expect(hold()).resolves.toBe(true)
+    relay.queryRelay.mockImplementation(async () => ({ ok: false, events: [], reason: 'relay_membership_required: not a member' }))
+    const { result } = renderHook(() => useTopicsColumn())
+    await waitFor(() => expect(result.current.state).toEqual({ failed: true }))
   })
 
   it('a copy that never held the topics draws nothing and says so', async () => {

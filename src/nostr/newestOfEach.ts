@@ -11,6 +11,8 @@ import type { SignedEvent } from '@estiva-app/protocol'
 
 type Filter = Record<string, unknown>
 type Answer = { ok: boolean; events: SignedEvent[]; reason?: string }
+/** Filters alike but for the file they name, and the files not found yet. */
+type Shape = { kinds: number[]; tag: string; left: Set<string> }
 
 /** Files to one filter: the relay reads this many values of a tag at once, as interop's reads ask it. */
 export const FILES_PER_FILTER = 100
@@ -32,7 +34,7 @@ const newestFirst = (a: SignedEvent, b: SignedEvent) => b.created_at - a.created
 /** `filters` asked through `ask`, those of one shape together. A refused page refuses the whole: never a part of an answer. */
 export async function askNewestOfEach(filters: Filter[], ask: (filters: Filter[]) => Promise<Answer>): Promise<Answer> {
   const alone: Filter[] = []
-  const shapes = new Map<string, { kinds: number[]; tag: string; left: Set<string> }>()
+  const shapes = new Map<string, Shape>()
   for (const filter of filters) {
     const one = newestNaming(filter)
     if (!one) {
@@ -46,7 +48,15 @@ export async function askNewestOfEach(filters: Filter[], ask: (filters: Filter[]
   }
   // Nothing to put together: asked as it came.
   if (filters.length - alone.length <= shapes.size) return ask(filters)
+  if (alone.length === 0) return askPages(shapes, ask)
+  // In a request of their own: a page's other events would pass for answers to a filter with a time range or a limit.
+  const [plain, paged] = await Promise.all([ask(alone), askPages(shapes, ask)])
+  if (!plain.ok) return plain
+  if (!paged.ok) return paged
+  return { ok: true, events: [...new Map([...plain.events, ...paged.events].map((event) => [event.id, event])).values()] }
+}
 
+async function askPages(shapes: Map<string, Shape>, ask: (filters: Filter[]) => Promise<Answer>): Promise<Answer> {
   const events = new Map<string, SignedEvent>()
   for (let page = 0; ; page++) {
     const each = page >= PAGES_AT_MOST ? 1 : FILES_PER_FILTER
@@ -55,11 +65,9 @@ export async function askNewestOfEach(filters: Filter[], ask: (filters: Filter[]
       const values = [...shape.left]
       return Array.from({ length: Math.ceil(values.length / each) }, (_, i) => ({ shape, values: values.slice(i * each, (i + 1) * each) }))
     })
-    const others = page === 0 ? alone : []
-    if (asked.length + others.length === 0) return { ok: true, events: [...events.values()] }
-    const answer = await ask([...others, ...asked.map(({ shape, values }) => ({ kinds: shape.kinds, [shape.tag]: values, limit }))])
+    if (asked.length === 0) return { ok: true, events: [...events.values()] }
+    const answer = await ask(asked.map(({ shape, values }) => ({ kinds: shape.kinds, [shape.tag]: values, limit })))
     if (!answer.ok) return answer
-    if (others.length > 0) for (const event of answer.events) if (others.some((filter) => couldAnswer(filter, event))) events.set(event.id, event)
     for (const { shape, values } of asked) {
       const name = shape.tag.slice(1)
       const among = new Set(values)
@@ -78,12 +86,4 @@ export async function askNewestOfEach(filters: Filter[], ask: (filters: Filter[]
       if (each === 1) for (const value of values) shape.left.delete(value)
     }
   }
-}
-
-/** Whether an event may be an answer to a filter asked as it came, by kind and tag: enough to leave out a shared page's extras. */
-function couldAnswer(filter: Filter, event: SignedEvent): boolean {
-  if (Array.isArray(filter.kinds) && !filter.kinds.includes(event.kind)) return false
-  return Object.entries(filter).every(
-    ([key, values]) => !key.startsWith('#') || !Array.isArray(values) || event.tags.some((tag) => tag[0] === key.slice(1) && values.includes(tag[1])),
-  )
 }

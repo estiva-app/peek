@@ -408,9 +408,9 @@ export async function fileAddressAsViewer(
   identifier: string,
   relayUrl: string,
   token: StoredToken,
-  from: ReadFrom = 'click',
+  lane: AskLane = 'click',
 ): Promise<string | null> {
-  const query = queryFrom(from, relayUrl, token)
+  const query = viewerQuery(relayUrl, token, lane)
   const words = routeWordsOf(await urlManifests(query))
   const kinds = words.byWord[word.toLowerCase()] ?? declaredKinds(words)
   // Asks for two: a `d` two authors (or two kinds) hold names nothing (§13.1, OPT-19), as the pasted-link readers

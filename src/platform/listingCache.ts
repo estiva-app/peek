@@ -72,6 +72,8 @@ export interface ListingCache<T, F> {
    * asks; a read that fails after it keeps it, as after any answer.
    */
   seed(key: string, value: T): void
+  /** Replace a seed, or drop it with `undefined` (PEE-109). A read's answer is never touched. */
+  reseed(key: string, value: T | undefined): void
   /** Drop everything held — for a viewer who is no longer there, and for tests. */
   clear(): void
 }
@@ -133,6 +135,14 @@ export function createListingCache<T, F>(options: ListingCacheOptions = {}): Lis
       const held = entries.get(key)
       if (held?.value !== undefined || held?.failure !== undefined) return
       set(key, { ...held, value, at: held?.at ?? 0, seeded: true })
+    },
+    reseed(key, value) {
+      const held = entries.get(key)
+      if (held?.value !== undefined && !held.seeded) return
+      if (value !== undefined) return set(key, { ...held, value, at: 0, seeded: true })
+      if (!held) return
+      const { value: _dropped, seeded: _seeded, ...rest } = held
+      set(key, rest)
     },
     subscribe(key, listener) {
       const set = listeners.get(key) ?? new Set()

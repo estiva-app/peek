@@ -60,10 +60,25 @@ describe('the newest event of each of many files (PEE-109)', () => {
   it('asks any other filter as it came, beside them, and hands back its answer', async () => {
     const held = [comment('a', 'file-1', 2), comment('b', 'file-1', 1), comment('c', 'file-2', 1), comment('d', 'file-9', 3)]
     const all: Filter = { kinds: [1111], '#A': ['file-9', 'file-1'] }
-    const ask = relayOver(held)
-    const answer = await askNewestOfEach([all, newestOf('file-1'), newestOf('file-2')], ask)
+    const answer = await askNewestOfEach([all, newestOf('file-1'), newestOf('file-2')], relayOver(held))
     expect(idsOf(answer.events)).toEqual(['a', 'b', 'c', 'd'])
-    expect(ask.mock.calls[0][0][0]).toBe(all)
+  })
+
+  it('adds no event a filter beside them did not ask for: one with a limit of two gets two', async () => {
+    // Four comments on file-1; file-2's newest is its own. Only the two newest of file-1 were asked for.
+    const held = [4, 3, 2, 1].map((at) => comment(`c${at}`, 'file-1', at)).concat(comment('z', 'file-2', 1))
+    const filters = [{ kinds: [1111], '#A': ['file-1'], limit: 2 }, newestOf('file-1'), newestOf('file-2')]
+    const answer = await askNewestOfEach(filters, relayOver(held))
+    expect(idsOf(answer.events)).toEqual(idsOf((await relayOver(held)(filters)).events))
+  })
+
+  it('is refused whole when the filter beside them is refused', async () => {
+    const all: Filter = { kinds: [9], limit: 500 }
+    const relay = relayOver([comment('a', 'file-1', 1)])
+    const answer = await askNewestOfEach([all, newestOf('file-1'), newestOf('file-2')], (filters) =>
+      filters.includes(all) ? Promise.resolve({ ok: false, events: [], reason: 'busy' }) : relay(filters),
+    )
+    expect(answer).toEqual({ ok: false, events: [], reason: 'busy' })
   })
 
   it('asks as it came when there is nothing to put together', async () => {

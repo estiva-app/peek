@@ -43,6 +43,8 @@ interface Held {
   /** Each topic's root time, Unix seconds: its time in the order while nothing has happened in it. */
   createdAt: ReadonlyMap<string, number>
   topicsAt: number
+  /** The topics were read before a screen asked (PEE-109): drawn, and asked again by the first screen that opens. */
+  topicsAhead: boolean
   failed: boolean
   /** Each of your topics' listed files, with each file's team: what the order judges a change on it by. */
   lists: ReadonlyMap<string, readonly ActivityFile[]>
@@ -94,6 +96,7 @@ const EMPTY: Held = {
   topics: null,
   createdAt: new Map(),
   topicsAt: 0,
+  topicsAhead: false,
   failed: false,
   lists: new Map(),
   activity: null,
@@ -167,15 +170,21 @@ async function readTopics(viewer: Viewer, ahead = false) {
   try {
     const createdAt = await topicAddressesAsViewer(viewer.relayUrl, viewer.token, laneOf(ahead))
     // Every list held is from before this answer: each is read again, still drawn meanwhile.
-    if (held.pubkey === pubkey) put({ ...held, topics: [...createdAt.keys()], createdAt, topicsAt: Date.now(), failed: false, stale: new Set(held.lists.keys()) })
+    if (held.pubkey === pubkey) put({ ...held, topics: [...createdAt.keys()], createdAt, topicsAt: Date.now(), topicsAhead: ahead, failed: false, stale: new Set(held.lists.keys()) })
   } catch (error) {
     topicsReading = false
     if (ahead) failedAhead(error, () => readTopics(viewer))
     failedRead(error, 'topics')
+    // Removed from the workspace: what is held goes too, the copy's topics included, and the screen says so.
+    // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/someone-you-remove-loses-access-at-once.md
+    if (held.pubkey === pubkey && error instanceof RelayReadError && error.kind === 'not_a_member')
+      put({ ...EMPTY, pubkey, stored: held.stored, topicsAt: Date.now(), failed: true })
     // A failed read after a good one keeps the topics drawn; with none yet, it says so.
-    if (held.pubkey === pubkey) put({ ...held, topicsAt: Date.now(), failed: held.topics === null })
+    else if (held.pubkey === pubkey) put({ ...held, topicsAt: Date.now(), failed: held.topics === null })
   }
   topicsReading = false
+  // A screen that opened while this was out did not ask for itself: what changed since it was sent is its to hear.
+  if (ahead && screens > 0) void readTopics(viewer)
 }
 
 async function readLists(viewer: Viewer, topics: readonly string[], ahead = false) {
@@ -347,7 +356,8 @@ export async function holdInitiativesFromCopy(viewer: Viewer, membershipNow: () 
  * how you follow the ones the membership read has no word on, your topics' lists, and their order. Teams has its rows
  * after the second, Initiatives after the last. None takes a turn on Desk's connection (`laneOf`).
  *
- * It ends quietly once either screen opens: the screen goes on from what is held, and reads the rest itself. No live
+ * It ends quietly once either screen opens: the screen draws what is held, asks again for the topics, their titles and
+ * their lists, since somebody may have changed them since, and reads the rest itself. No live
  * watch is opened; the screen opens it, from when the order was read. Throws what the relay refused, with what was
  * answered before it held, so a second try asks only for the rest.
  */
@@ -809,7 +819,7 @@ function useReadableTopicsHeld() {
     if (!hasRelay || !v) return
     holdFor(v)
     if (held.pastFailed.size || held.activityFailed) put({ ...held, pastFailed: new Set(), activityFailed: null })
-    if (Date.now() - held.topicsAt >= FRESH_MS) void readTopics(v)
+    if (held.topicsAhead || Date.now() - held.topicsAt >= FRESH_MS) void readTopics(v)
   }, [viewer, pubkey])
 
   // `archivedWith`: a topic under an archived project is archived with it, and its own `archived` does not say so.

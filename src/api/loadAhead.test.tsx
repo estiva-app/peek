@@ -92,6 +92,21 @@ describe('loading ahead from the Desk', () => {
     await vi.waitFor(() => expect(ahead.initiatives).toHaveBeenCalledTimes(1))
   })
 
+  it('on a reopen whose copy lacks them, goes on with the relay after it was busy, not back to the copy (PEE-109)', async () => {
+    vi.useFakeTimers()
+    try {
+      kept.value = true
+      // The copy's topics are held by the first try, so asked again it would say there is nothing left to take.
+      ahead.fromCopy.mockResolvedValue(true).mockResolvedValueOnce(false)
+      ahead.initiatives.mockRejectedValueOnce(new Error('too many concurrent requests'))
+      await openDesk()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(ahead.initiatives).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('loads nothing ahead before Desk has drawn (PEE-109)', async () => {
     kept.value = true
     keepRailMemory({ ...NO_RAIL_MEMORY, topicsPath: `/topic/widgets-${PAGE}` })
