@@ -4,7 +4,7 @@ import { useLastSelection } from '@/lib/lastSelection'
 import { usePagePicture } from '@/lib/pagePicture'
 import { IconTrash } from '@tabler/icons-react'
 import { EmptyState, IconButton, Panel, ArchivedNotice, SkeletonList } from '@estiva-app/ui'
-import { StillLoading } from '@/components/StillLoading'
+import { useStillLoading } from '@/lib/stillLoading'
 import { TeamPage } from '@/components/views/TeamPage'
 import { TeamChat } from '@/components/views/TeamChat'
 import { PeekFrame } from '@/layouts/PeekFrame'
@@ -215,6 +215,9 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
       />
     ) : undefined
 
+  // The right side draws a loading shape, or "Opening…".
+  useStillLoading(findingProject || (isFolder && !!selected && !stateless && !team && !teamsFailed))
+
   return (
     <>
       <FoldersPageView
@@ -232,9 +235,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
             ) : teamsFailed ? (
               <EmptyState message="Couldn’t load this team. Reload to try again." />
             ) : (
-              <StillLoading>
-                <SkeletonList />
-              </StillLoading>
+              <SkeletonList />
             )
           ) : stateless && selected ? (
             <Panel

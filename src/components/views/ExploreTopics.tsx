@@ -4,7 +4,7 @@ import type { ForeignObject } from '@estiva-app/interop'
 import { findsTopic, formatActive, useExploreTopics, useFaceOf, type ExploreRow, type ExploreState, type ExploreTab } from '@/api'
 import { rememberOpenedFrom } from '@/lib/openedFrom'
 import type { FileControl } from '@/components/views/useFileControls'
-import { StillLoading } from '@/components/StillLoading'
+import { useStillLoading } from '@/lib/stillLoading'
 import { useReportFailure } from '@/lib/failureReports'
 
 const TAB_ORDER: ExploreTab[] = ['all', 'yours', 'others', 'archived']
@@ -81,13 +81,12 @@ export function ExploreTopicsView({
 }) {
   const [query, setQuery] = useState('')
   const asked = query.trim()
+  useStillLoading(state === 'loading')
   return (
     // 24px between the tabs and the list, the kit's step between a page's parts (Katerina, 16 November: 16 was too tight).
     <Panel title={WORDS.title} bodyClassName="flex flex-col gap-6 px-6 py-5">
       {state === 'loading' ? (
-        <StillLoading>
-          <SkeletonList rows={8} />
-        </StillLoading>
+        <SkeletonList rows={8} />
       ) : state === 'signedOut' ? (
         <EmptyState scope="page" message={WORDS.signedOut} />
       ) : 'failed' in state ? (

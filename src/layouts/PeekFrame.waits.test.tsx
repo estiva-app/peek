@@ -15,9 +15,15 @@ vi.mock('@/nostr/deviceKeys', async (importOriginal) => ({
 import { PeekDataProvider } from '@/api'
 import { DebugProvider } from '@/lib/debug'
 import { LastSelectionProvider } from '@/lib/lastSelection'
-import { StillLoading } from '@/components/StillLoading'
+import { useStillLoading } from '@/lib/stillLoading'
 import { recordReadAnswered, resetFreshnessForTests } from '@/nostr/freshness'
 import { PeekFrame } from './PeekFrame'
+
+/** A page still drawing its loading shape. */
+function Loading() {
+  useStillLoading()
+  return <p>loading shape</p>
+}
 
 const frame = (page = <p>the page</p>) =>
   render(
@@ -41,7 +47,7 @@ describe('Peek while the signer on the device is asked again', () => {
   it('says to wait while the page still loads, also long after the server first answered', () => {
     signer.silent = true
     recordReadAnswered(true)
-    frame(<StillLoading>loading shape</StillLoading>)
+    frame(<Loading />)
     expect(screen.getByText('Wait a moment…')).toBeTruthy()
   })
 
@@ -53,7 +59,7 @@ describe('Peek while the signer on the device is asked again', () => {
   })
 
   it('says nothing over a loading page while the signer answers', () => {
-    frame(<StillLoading>loading shape</StillLoading>)
+    frame(<Loading />)
     expect(screen.queryByText('Wait a moment…')).toBeNull()
   })
 })
