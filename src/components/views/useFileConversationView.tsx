@@ -42,7 +42,7 @@ import {
   topicTextBack,
   useRoomOf,
 } from '@/api'
-import { groupReactions, offersEditAndDelete, REACTION_HORIZON, type ReactionEvent } from '@estiva-app/conversation'
+import { COULD_NOT_LOAD, groupReactions, offersEditAndDelete, REACTION_HORIZON, type ReactionEvent } from '@estiva-app/conversation'
 import type { People } from '@estiva-app/interop'
 import { formatTimestamp } from '@/api/format'
 import { notSavedNote, notSentNote } from '@/lib/notSent'
@@ -216,7 +216,7 @@ export function useFileConversationView({
   closed,
   listed,
 }: UseFileConversationViewArgs): ViewSlots {
-  const { state, actions, viewerPubkey } = useFileConversation(container, rootIds, {
+  const { state, reload, actions, viewerPubkey } = useFileConversation(container, rootIds, {
     onActivity: () => void onCommented?.(),
   })
   const people = useWorkspaceDirectory()
@@ -716,8 +716,9 @@ export function useFileConversationView({
             : 'You are not a member of the team this file is in.'
           : failed === 'refused'
             ? 'The server refused to show this conversation.'
-            : 'The server could not be reached.'
+            : COULD_NOT_LOAD
       }
+      action={failed === 'not_a_member' || failed === 'refused' ? undefined : { label: 'Try again', onClick: () => void reload() }}
     />
   )
   const conversationParts: ConversationParts = {

@@ -8,6 +8,7 @@ import { useLastSelection } from '@/lib/lastSelection'
 import { fileThreadPath } from '@/lib/objectUrl'
 import { FilePage } from '@/pages/FilePage'
 import { channelDestination } from '@/lib/legacyTopicLinks'
+import { loadFailure } from '@estiva-app/conversation'
 import { EmptyState } from '@estiva-app/ui'
 
 /** The address an `/o/<naddr>` ref names, lowercased — compared by address, since one address has several `naddr` spellings. */
@@ -45,7 +46,9 @@ export function ObjectPage() {
   const { setPendingTopicMessage } = useLastSelection()
   // Drawn again when the manifests' words arrive: a file drawn here then moves to its word's link.
   useRouteWords()
-  const [state, setState] = useState<ReferencePlace | 'looking' | 'unopenable'>('looking')
+  const [state, setState] = useState<ReferencePlace | 'looking' | 'unopenable' | { failed: unknown }>('looking')
+  // Bumped by "Try again".
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!ref) {
@@ -83,18 +86,24 @@ export function ObjectPage() {
         }
         setState(place ?? 'unopenable')
       })
-      .catch(() => {
-        // A read that failed and a reference that names nothing are the same
-        // sentence to the person standing here: Peek cannot open it.
-        if (!cancelled) setState('unopenable')
+      .catch((error: unknown) => {
+        // A read that failed has not judged the link (PEEKS-26): only an answer says it names nothing.
+        if (!cancelled) setState({ failed: error })
       })
     return () => {
       cancelled = true
     }
-  }, [ref, placeForReference, setPendingTopicMessage])
+  }, [ref, placeForReference, setPendingTopicMessage, attempt])
 
   if (state === 'looking') return <ObjectPageView state="looking" />
   if (state === 'unopenable') return <ObjectPageView state="unopenable" />
+  if ('failed' in state) {
+    const retry = () => {
+      setState('looking')
+      setAttempt((n) => n + 1)
+    }
+    return <EmptyState className="min-h-screen" message={loadFailure(state.failed)} action={{ label: 'Try again', onClick: retry }} />
+  }
   /*
     A file opens at its own address — `/topic/<address>`, FOL-19.
 

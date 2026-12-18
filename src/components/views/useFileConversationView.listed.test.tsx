@@ -9,7 +9,7 @@
  * own). The cards are stubbed to what this test reads off them.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { People } from '@estiva-app/interop'
 import type { FileConversation, ListedSource } from '@/api'
 
@@ -125,6 +125,18 @@ function Topic({ listed, openThreadId }: { listed?: ListedView; openThreadId?: s
 afterEach(() => {
   relay.read.mockReset()
   left.at = null
+})
+
+describe('a conversation whose first read failed (PEEKS-26)', () => {
+  it('says it could not load, and Try again reads it anew', async () => {
+    relay.read.mockRejectedValueOnce(Object.assign(new Error('Estiva ID did not answer. Try again.'), { name: 'SignerNoAnswer' }))
+    relay.read.mockResolvedValue(conversationOf([first, last]))
+    render(<Topic />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    // Loading again, not failed, while it is read.
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(await screen.findByText('Kick-off notes')).toBeInTheDocument()
+  })
 })
 
 describe('a topic at All draws its files’ threads with its own (TOPI-3)', () => {

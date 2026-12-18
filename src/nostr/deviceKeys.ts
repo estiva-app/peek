@@ -74,9 +74,18 @@ const keys = (): DeviceKeys =>
     // 20 times a minute while every read failed).
     onSignedOut: () => endSignInSignedOutOfEstivaId(),
     onLost: report,
-    // The signer did not answer, or this page signs through Estiva ID: once per page each, never unseen (PEEKS-26).
+    // The signer did not answer, or this page signs through Estiva ID: never unseen (PEEKS-26).
     onSignerReport: report,
   }))
+
+/** Whether a read waits on a signer that has not answered yet, which is being asked again (PEEKS-26). */
+export function useSignerSilent(): boolean {
+  return useSyncExternalStore(
+    (listener) => keys().subscribe(listener),
+    () => keys().signerSilent(),
+    () => false,
+  )
+}
 
 /** The Continue card's address while no key is open on this browser; `null` otherwise. */
 export function useLockedKeyUrl(): string | null {
