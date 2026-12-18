@@ -141,8 +141,7 @@ export function createListingCache<T, F>(options: ListingCacheOptions = {}): Lis
       if (held?.value !== undefined && !held.seeded) return
       if (value !== undefined) return set(key, { ...held, value, at: 0, seeded: true })
       if (!held) return
-      const { value: _dropped, seeded: _seeded, ...rest } = held
-      set(key, rest)
+      set(key, { at: held.at, ...(held.failure === undefined ? {} : { failure: held.failure }), ...(held.inflight ? { inflight: held.inflight } : {}) })
     },
     subscribe(key, listener) {
       const set = listeners.get(key) ?? new Set()

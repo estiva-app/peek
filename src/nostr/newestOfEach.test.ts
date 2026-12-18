@@ -81,6 +81,19 @@ describe('the newest event of each of many files (PEE-109)', () => {
     expect(answer).toEqual({ ok: false, events: [], reason: 'busy' })
   })
 
+  it('never puts together filters that also name an author or a time: each is somebody’s own file, or nothing', async () => {
+    // Two people's topics, as a list names them: merged, anyone's file with the same id would pass for theirs.
+    const filters: Filter[] = [
+      { kinds: [30840], authors: ['ann'], '#d': ['a'], limit: 1, fields: 'newest' },
+      { kinds: [30840], authors: ['bob'], '#d': ['b'], limit: 1, fields: 'newest' },
+      { kinds: [1111], '#A': ['file-1'], limit: 1, since: 5 },
+      { kinds: [1111], '#A': ['file-2'], limit: 1, since: 5 },
+    ]
+    const ask = relayOver([])
+    await askNewestOfEach(filters, ask)
+    expect(ask.mock.calls).toEqual([[filters]])
+  })
+
   it('asks as it came when there is nothing to put together', async () => {
     const ask = relayOver([])
     const filters = [newestOf('file-1'), { kinds: [30840], limit: 500 }]
