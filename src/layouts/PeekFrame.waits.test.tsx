@@ -15,16 +15,17 @@ vi.mock('@/nostr/deviceKeys', async (importOriginal) => ({
 import { PeekDataProvider } from '@/api'
 import { DebugProvider } from '@/lib/debug'
 import { LastSelectionProvider } from '@/lib/lastSelection'
+import { StillLoading } from '@/components/StillLoading'
 import { recordReadAnswered, resetFreshnessForTests } from '@/nostr/freshness'
 import { PeekFrame } from './PeekFrame'
 
-const frame = () =>
+const frame = (page = <p>the page</p>) =>
   render(
     <MemoryRouter initialEntries={['/people']}>
       <DebugProvider>
         <PeekDataProvider>
           <LastSelectionProvider>
-            <PeekFrame leftPanel={null} rightPanel={<p>the page</p>} />
+            <PeekFrame leftPanel={null} rightPanel={page} />
           </LastSelectionProvider>
         </PeekDataProvider>
       </DebugProvider>
@@ -37,22 +38,22 @@ afterEach(() => {
 })
 
 describe('Peek while the signer on the device is asked again', () => {
-  it('says to wait while nothing has answered on this page yet', () => {
+  it('says to wait while the page still loads, also long after the server first answered', () => {
     signer.silent = true
-    frame()
+    recordReadAnswered(true)
+    frame(<StillLoading>loading shape</StillLoading>)
     expect(screen.getByText('Wait a moment…')).toBeTruthy()
   })
 
-  it('says nothing over a page the server has answered', () => {
+  it('says nothing over a drawn page, also one drawn from this device with nothing answered yet', () => {
     signer.silent = true
-    recordReadAnswered(true)
     frame()
     expect(screen.getByText('the page')).toBeTruthy()
     expect(screen.queryByText('Wait a moment…')).toBeNull()
   })
 
-  it('says nothing while the signer answers', () => {
-    frame()
+  it('says nothing over a loading page while the signer answers', () => {
+    frame(<StillLoading>loading shape</StillLoading>)
     expect(screen.queryByText('Wait a moment…')).toBeNull()
   })
 })

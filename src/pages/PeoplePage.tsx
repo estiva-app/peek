@@ -5,6 +5,7 @@ import { PeekFrame } from '@/layouts/PeekFrame'
 import { RailListColumn } from '@/layouts/RailListColumn'
 import { PersonItem } from '@/components/ui/PersonItem'
 import { Divider } from '@/components/ui/Divider'
+import { StillLoading } from '@/components/StillLoading'
 import { StarredSection, type StarredItem } from '@/components/ui/StarredSection'
 import { useDmConversationView } from '@/components/views/useDmConversationView'
 import {
@@ -216,7 +217,9 @@ export function PeoplePageView({
         /* No Sort by and no New conversation until they do something: only what can succeed is offered (Katerina, 2 November). */
         <RailListColumn title="DMs" rememberAs="dms">
           {loading ? (
-            <SkeletonList rows={8} />
+            <StillLoading>
+              <SkeletonList rows={8} />
+            </StillLoading>
           ) : (
             <>
               <StarredSection

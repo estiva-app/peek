@@ -37,6 +37,13 @@ describe('a link into Peek', () => {
     expect(await screen.findByText('the conversation')).toBeTruthy()
   })
 
+  it('refused by the server says it cannot be opened, with no Try again that could not help', async () => {
+    place.read.mockRejectedValue(new Error('restricted: not a channel member'))
+    open()
+    expect(await screen.findByText(UNOPENABLE)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
   it('that names nothing Peek can open still says so', async () => {
     place.read.mockResolvedValue(null)
     open()

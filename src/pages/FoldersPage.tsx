@@ -4,6 +4,7 @@ import { useLastSelection } from '@/lib/lastSelection'
 import { usePagePicture } from '@/lib/pagePicture'
 import { IconTrash } from '@tabler/icons-react'
 import { EmptyState, IconButton, Panel, ArchivedNotice, SkeletonList } from '@estiva-app/ui'
+import { StillLoading } from '@/components/StillLoading'
 import { TeamPage } from '@/components/views/TeamPage'
 import { TeamChat } from '@/components/views/TeamChat'
 import { PeekFrame } from '@/layouts/PeekFrame'
@@ -231,7 +232,9 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
             ) : teamsFailed ? (
               <EmptyState message="Couldn’t load this team. Reload to try again." />
             ) : (
-              <SkeletonList />
+              <StillLoading>
+                <SkeletonList />
+              </StillLoading>
             )
           ) : stateless && selected ? (
             <Panel

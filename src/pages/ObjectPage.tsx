@@ -8,7 +8,9 @@ import { useLastSelection } from '@/lib/lastSelection'
 import { fileThreadPath } from '@/lib/objectUrl'
 import { FilePage } from '@/pages/FilePage'
 import { channelDestination } from '@/lib/legacyTopicLinks'
-import { loadFailure } from '@estiva-app/conversation'
+import { loadFailure, WAITING_LINE } from '@estiva-app/conversation'
+import { useSignerSilent } from '@/nostr/deviceKeys'
+import { classifyRelayFailure, RelayReadError } from '@/nostr/relayRead'
 import { EmptyState } from '@estiva-app/ui'
 
 /** The address an `/o/<naddr>` ref names, lowercased — compared by address, since one address has several `naddr` spellings. */
@@ -47,6 +49,7 @@ export function ObjectPage() {
   // Drawn again when the manifests' words arrive: a file drawn here then moves to its word's link.
   useRouteWords()
   const [state, setState] = useState<ReferencePlace | 'looking' | 'unopenable' | { failed: unknown }>('looking')
+  const signerSilent = useSignerSilent()
   // Bumped by "Try again".
   const [attempt, setAttempt] = useState(0)
 
@@ -87,15 +90,18 @@ export function ObjectPage() {
         setState(place ?? 'unopenable')
       })
       .catch((error: unknown) => {
-        // A read that failed has not judged the link (PEEKS-26): only an answer says it names nothing.
-        if (!cancelled) setState({ failed: error })
+        if (cancelled) return
+        // A read that failed on the way has not judged the link (PEEKS-26). A refusal has: asking again cannot help.
+        const kind = error instanceof RelayReadError ? error.kind : classifyRelayFailure(error instanceof Error ? error.message : '')
+        setState(kind === 'refused' || kind === 'not_a_member' ? 'unopenable' : { failed: error })
       })
     return () => {
       cancelled = true
     }
   }, [ref, placeForReference, setPendingTopicMessage, attempt])
 
-  if (state === 'looking') return <ObjectPageView state="looking" />
+  // Outside the frame, so the wait on the signer is said here.
+  if (state === 'looking') return <ObjectPageView state={signerSilent ? 'waiting' : 'looking'} />
   if (state === 'unopenable') return <ObjectPageView state="unopenable" />
   if ('failed' in state) {
     const retry = () => {
@@ -161,7 +167,7 @@ export function ObjectPage() {
  * (D46). It used to sit near the top under a padding of its own, then in a
  * column of Peek's that gave it the height.
  */
-export function ObjectPageView({ state }: { state: 'looking' | 'unopenable' }) {
+export function ObjectPageView({ state }: { state: 'looking' | 'waiting' | 'unopenable' }) {
   return (
     <EmptyState
       // The window's height, so the line sits in its middle (D46).
@@ -169,6 +175,8 @@ export function ObjectPageView({ state }: { state: 'looking' | 'unopenable' }) {
       message={
         state === 'looking'
           ? 'Opening…'
+          : state === 'waiting'
+            ? WAITING_LINE
           : // A reference Peek cannot open says so. Another app's `naddr` is a
             // valid reference, and redirecting it somewhere arbitrary would be
             // worse than an honest empty state — the same argument the widget

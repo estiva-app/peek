@@ -34,6 +34,7 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
       signer.deliver = onReply
       return () => {}
     },
+    reload: async () => {},
     close: () => {},
   }),
 }))
@@ -53,7 +54,7 @@ vi.mock('@/lib/errorReports', () => ({
 }))
 
 import { KeyGate } from '@/auth/AuthGate'
-import { decryptOnDevice, forgetKeyAnswered, signOnDevice } from './deviceKeys'
+import { decryptOnDevice, forgetKeyAnswered, signOnDevice, useSignerSilent } from './deviceKeys'
 
 const ME = 'a1'.repeat(32)
 const unsigned = { kind: 1, pubkey: ME, created_at: 1765400000, tags: [], content: 'hi' }
@@ -349,6 +350,29 @@ describe('Peek when the signer on the device says nothing', () => {
       expect(reported).toEqual(['device signer did not answer'])
     } finally {
       vi.unstubAllGlobals()
+      signer.silent = false
+      vi.useRealTimers()
+    }
+  })
+
+  it('knows the wait while the signer is asked again, and that it ended once it gave up', async () => {
+    vi.useFakeTimers()
+    signer.silent = true
+    function Waits() {
+      return <p>{useSignerSilent() ? 'waiting' : 'not waiting'}</p>
+    }
+    try {
+      render(<Waits />)
+      const failed = decryptOnDevice('ciphertext', 'token').catch((error: unknown) => error)
+      expect(screen.getByText('not waiting')).toBeTruthy()
+      // 30 s at most before it counts as silent: less on a page it never answered on.
+      let waited = 0
+      while (!screen.queryByText('waiting') && waited++ < 30) await act(() => vi.advanceTimersByTimeAsync(1_000))
+      expect(screen.getByText('waiting')).toBeTruthy()
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(await failed).toMatchObject({ name: 'SignerNoAnswer' })
+      expect(screen.getByText('not waiting')).toBeTruthy()
+    } finally {
       signer.silent = false
       vi.useRealTimers()
     }

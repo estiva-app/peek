@@ -432,9 +432,6 @@ export function recordCredentialOk(): void {
   emit()
 }
 
-/** Whether the server has answered anything on this page: until it has, the page draws only its loading shape. */
-export const heardFromServer = (): boolean => observation.lastAnswerAt != null
-
 /** Test seam. */
 export function resetFreshnessForTests(): void {
   inFlight = 0

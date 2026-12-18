@@ -45,6 +45,7 @@ import {
 import { COULD_NOT_LOAD, groupReactions, offersEditAndDelete, REACTION_HORIZON, type ReactionEvent } from '@estiva-app/conversation'
 import type { People } from '@estiva-app/interop'
 import { formatTimestamp } from '@/api/format'
+import { useStillLoading } from '@/lib/stillLoading'
 import { notSavedNote, notSentNote } from '@/lib/notSent'
 import { putBackEdit } from '@/lib/refusedEdits'
 import type { ReactionAnswer } from '@/lib/reactions'
@@ -235,6 +236,8 @@ export function useFileConversationView({
   }
 
   const isLoading = state === 'loading'
+  // With no container there is nothing of Peek's to read: another app's file.
+  useStillLoading(isLoading && !!container)
   const failed = typeof state === 'object' && 'failed' in state ? state.failed : null
   useReportFailure(failed ? 'not-loaded' : undefined)
   const conversation: FileConversation | null = typeof state === 'object' && 'roots' in state ? state : null
