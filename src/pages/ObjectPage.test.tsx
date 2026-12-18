@@ -8,7 +8,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 */
 const place = vi.hoisted(() => ({ read: vi.fn<(ref: string) => Promise<unknown>>() }))
 vi.mock('@/api', () => ({ useForeignObjects: () => ({ placeForReference: place.read }), useRouteWords: () => null }))
-vi.mock('@/lib/lastSelection', () => ({ useLastSelection: () => ({ setPendingTopicMessage: () => {} }) }))
+// One value, as the provider hands out: a new function on each render would have the page read the link again each time.
+vi.mock('@/lib/lastSelection', () => {
+  const held = { setPendingTopicMessage: () => {} }
+  return { useLastSelection: () => held }
+})
 vi.mock('@/pages/FilePage', () => ({ FilePage: () => null }))
 
 import { ObjectPage } from './ObjectPage'
