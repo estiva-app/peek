@@ -31,7 +31,7 @@ import { BLOCK_ANCHOR_TAG, KIND, highlightChangeEvent, parseProfile, QUOTE_TAG, 
 export const KIND_TOPIC = 39000
 /** NIP-29 channel message — what a Peek message is on the wire. */
 const KIND_MESSAGE = 9
-import { publishSigned, queryRelay, queryRelayTimes, queryRelayWithMatches, signViaEstivaId, type QueryLane } from './bridge'
+import { publishSigned, queryRelay, queryRelayTimes, queryRelayWithMatches, signViaEstivaId, type AskLane } from './bridge'
 import { readFromCopy } from './deviceCopy'
 import { readFrom, type ReadSource } from './readFrom'
 import { MAX_FILTERS_PER_REQ } from '@estiva-app/platform'
@@ -171,13 +171,19 @@ export function firstReadQuery(relayUrl: string, token: StoredToken): QueryFn {
  * (`withTimes`), so a file the list read leaves out, a deleted one, is read by its current changes and still says who
  * deleted it, never by every change it ever had (aa0ddf0c).
  */
-function timesAsViewer(relayUrl: string, token: StoredToken): TimesFn {
-  return (filters) => waitingOut(() => queryRelayTimes(relayUrl, filters, token.accessToken, token.pubkey))
+/** Whether somebody waits on the read: what is loaded ahead is nobody's, until the person joins it (a lane that now answers `click`). */
+const waitedOn = (lane: AskLane | (() => AskLane)) => {
+  const now = typeof lane === 'function' ? lane() : lane
+  return now !== 'ahead' && now !== 'post'
 }
 
-export function viewerQuery(relayUrl: string, token: StoredToken, lane: QueryLane | (() => QueryLane) = 'click'): QueryFn {
-  // A read loaded ahead is nobody's wait; one the person has joined since (a lane that now answers `click`) is.
-  const asked = () => (typeof lane === 'function' ? lane() : lane) !== 'ahead'
+function timesAsViewer(relayUrl: string, token: StoredToken, lane: AskLane | (() => AskLane) = 'click'): TimesFn {
+  const waits = () => waitedOn(lane)
+  return (filters) => waitingOut(() => queryRelayTimes(relayUrl, filters, token.accessToken, token.pubkey, lane), { waits })
+}
+
+export function viewerQuery(relayUrl: string, token: StoredToken, lane: AskLane | (() => AskLane) = 'click'): QueryFn {
+  const asked = () => waitedOn(lane)
   // A list read asked again is caught up from the copy (`queryRelay`, platform 0.14), so a Folder finds its projects in
   // the workspace project list rather than by the relay's own `#buzz-channel` tag (THE-11, SPEC §6.13).
   return catchingUpLists(
@@ -191,7 +197,7 @@ export function viewerQuery(relayUrl: string, token: StoredToken, lane: QueryLan
           },
           { waits: asked },
         ),
-      timesAsViewer(relayUrl, token),
+      timesAsViewer(relayUrl, token, lane),
     ),
   )
 }
@@ -227,6 +233,11 @@ export function copyQuery(relayUrl: string, token: StoredToken): QueryFn {
     return result.events
   })
 }
+
+/** The relay, in the lane a read waits in, or the copy on the device. */
+export type ReadFrom = 'copy' | AskLane | (() => AskLane)
+const queryFrom = (from: ReadFrom, relayUrl: string, token: StoredToken): QueryFn =>
+  from === 'copy' ? copyQuery(relayUrl, token) : viewerQuery(relayUrl, token, from)
 
 /**
  * Profiles already looked up this session (FEE-1), now from the runtime.
@@ -397,8 +408,9 @@ export async function fileAddressAsViewer(
   identifier: string,
   relayUrl: string,
   token: StoredToken,
+  lane: AskLane = 'click',
 ): Promise<string | null> {
-  const query = viewerQuery(relayUrl, token)
+  const query = viewerQuery(relayUrl, token, lane)
   const words = routeWordsOf(await urlManifests(query))
   const kinds = words.byWord[word.toLowerCase()] ?? declaredKinds(words)
   // Asks for two: a `d` two authors (or two kinds) hold names nothing (§13.1, OPT-19), as the pasted-link readers
@@ -779,6 +791,7 @@ export async function resolveRootsAsViewer(
   token: StoredToken,
   source: ReadSource = 'relay',
   options?: ArchiveReadOptions,
+  lane: AskLane | (() => AskLane) = 'click',
 ): Promise<Record<string, ForeignObject | null>> {
   const addressOf = (reference: string) => {
     try {
@@ -804,7 +817,7 @@ export async function resolveRootsAsViewer(
     const byAddress = new Map(objects.map((object) => [object.address, drawOnly(object)]))
     return Object.fromEntries(asked.flatMap(([reference, address]) => (byAddress.has(address) ? [[reference, byAddress.get(address)!]] : [])))
   }
-  const objects = await resolveForeignRoots(addresses, viewerQuery(relayUrl, token), manifests, options)
+  const objects = await resolveForeignRoots(addresses, viewerQuery(relayUrl, token, lane), manifests, options)
   const byAddress = new Map(objects.map((object) => [object.address, object]))
   return Object.fromEntries(references.map((reference) => [reference, byAddress.get(addressOf(reference) ?? '') ?? null]))
 }
@@ -1105,8 +1118,12 @@ export async function publishAsViewer(event: UnsignedEvent, relayUrl: string, to
  *
  * **Throws {@link RelayReadError} when the read failed.**
  */
-export async function topicAddressesAsViewer(relayUrl: string, token: StoredToken): Promise<Map<string, number>> {
-  const events = await viewerQuery(relayUrl, token)([{ kinds: [KIND_BARE_FILE], limit: 500 }])
+export async function topicAddressesAsViewer(
+  relayUrl: string,
+  token: StoredToken,
+  from: ReadFrom = 'click',
+): Promise<Map<string, number>> {
+  const events = await queryFrom(from, relayUrl, token)([{ kinds: [KIND_BARE_FILE], limit: 500 }])
   const topics = new Map<string, number>()
   for (const event of events) {
     const d = event.tags.find((tag) => tag[0] === 'd')?.[1]
@@ -1127,8 +1144,13 @@ export async function topicAddressesAsViewer(relayUrl: string, token: StoredToke
  *
  * **Throws {@link RelayReadError} when the read failed.**
  */
-export async function topicListsAsViewer(topics: readonly string[], relayUrl: string, token: StoredToken): Promise<Map<string, ActivityFile[]>> {
-  const lists = await topicLists(viewerQuery(relayUrl, token), topics)
+export async function topicListsAsViewer(
+  topics: readonly string[],
+  relayUrl: string,
+  token: StoredToken,
+  from: ReadFrom = 'click',
+): Promise<Map<string, ActivityFile[]>> {
+  const lists = await topicLists(queryFrom(from, relayUrl, token), topics)
   return new Map([...lists].map(([topic, listed]) => [topic, listed.flatMap((entry) => (entry.address ? [{ address: entry.address, folder: entry.folder }] : []))]))
 }
 
@@ -1138,10 +1160,15 @@ export async function topicListsAsViewer(topics: readonly string[], relayUrl: st
  *
  * **Throws {@link RelayReadError} when the read failed.**
  */
-export async function topicActivityAsViewer(topics: readonly ActivityTopic[], relayUrl: string, token: StoredToken): Promise<TopicActivity> {
+export async function topicActivityAsViewer(
+  topics: readonly ActivityTopic[],
+  relayUrl: string,
+  token: StoredToken,
+  lane: AskLane | (() => AskLane) = 'click',
+): Promise<TopicActivity> {
   // Listed files' changes and the files under them are learnt as times, not read whole.
   // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-relay-may-answer-when-a-file-changed-without-the-change.md
-  return readTopicActivity(viewerQuery(relayUrl, token), topics, { times: timesAsViewer(relayUrl, token) })
+  return readTopicActivity(viewerQuery(relayUrl, token, lane), topics, { times: timesAsViewer(relayUrl, token, lane) })
 }
 
 /**

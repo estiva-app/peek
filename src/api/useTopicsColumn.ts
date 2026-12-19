@@ -9,8 +9,9 @@ import { readTopicOrder, writeTopicOrder } from '@/lib/topicOrder'
 import { RelayReadError, classifyRelayFailure, isOutage } from '@/nostr/relayRead'
 import { recordReadFailure } from '@/nostr/freshness'
 import { useMembership } from '@/api/internal/membership'
+import type { AskLane } from '@/nostr/bridge'
 import { fetchChangesNaming } from '@/nostr/fileMembers'
-import { useRelayViewer, useResolvedReferences } from './foreign'
+import { loadRootsAhead, seedRootsFromCopy, useRelayViewer, useResolvedReferences } from './foreign'
 import { topicFollowingOf, type ListedNews, type TeamFacts } from './placeDots'
 import { hasRelay } from './relayUrl'
 import { allRemembered, endWarm, rememberBadges, startWarm } from './badgeMemory'
@@ -42,6 +43,8 @@ interface Held {
   /** Each topic's root time, Unix seconds: its time in the order while nothing has happened in it. */
   createdAt: ReadonlyMap<string, number>
   topicsAt: number
+  /** The topics were read before a screen asked (PEE-109): drawn, and asked again by the first screen that opens. */
+  topicsAhead: boolean
   failed: boolean
   /** Each of your topics' listed files, with each file's team: what the order judges a change on it by. */
   lists: ReadonlyMap<string, readonly ActivityFile[]>
@@ -81,6 +84,8 @@ interface Held {
    * than its horizon changes, so an answer is kept for the tab.
    */
   past: ReadonlyMap<string, readonly SignedEvent[]>
+  /** Of `past`, the topics the copy on the device answered: drawn by, and asked of the relay when a screen opens (PEE-109). */
+  pastFromCopy: ReadonlySet<string>
   /** Topics whose past read failed: drawn as the membership read has them, and asked again on the next mount. */
   pastFailed: ReadonlySet<string>
 }
@@ -91,6 +96,7 @@ const EMPTY: Held = {
   topics: null,
   createdAt: new Map(),
   topicsAt: 0,
+  topicsAhead: false,
   failed: false,
   lists: new Map(),
   activity: null,
@@ -99,6 +105,7 @@ const EMPTY: Held = {
   stale: new Set(),
   rearchived: new Map(),
   past: new Map(),
+  pastFromCopy: new Set(),
   pastFailed: new Set(),
 }
 let held: Held = EMPTY
@@ -139,30 +146,56 @@ function failedRead(error: unknown, what: string) {
 
 type Viewer = NonNullable<ReturnType<ReturnType<typeof useRelayViewer>>>
 
-async function readTopics(viewer: Viewer) {
+/** The mounts drawing these topics now: Initiatives, Teams, a team's page. With none, a read here is loaded ahead. */
+let screens = 0
+/**
+ * A read Desk loads ahead (PEE-109) goes over HTTP, beside the connection Desk is still filling in on, until a screen that
+ * draws its answer opens: it is that screen's then.
+ */
+const laneOf = (ahead: boolean): AskLane | (() => AskLane) => (ahead ? () => (screens > 0 ? 'click' : 'post') : 'click')
+
+/**
+ * A read loaded ahead failed. Nobody was shown it, so nothing is held, and the loader hears why. A screen that opened
+ * meanwhile did not ask for itself, since this read was out: it is asked again as that screen's, which says if it fails.
+ */
+function failedAhead(error: unknown, again: () => Promise<void>): never {
+  if (screens > 0) void again()
+  throw error
+}
+
+async function readTopics(viewer: Viewer, ahead = false) {
   if (topicsReading) return
   topicsReading = true
   const pubkey = viewer.token.pubkey
   try {
-    const createdAt = await topicAddressesAsViewer(viewer.relayUrl, viewer.token)
+    const createdAt = await topicAddressesAsViewer(viewer.relayUrl, viewer.token, laneOf(ahead))
     // Every list held is from before this answer: each is read again, still drawn meanwhile.
-    if (held.pubkey === pubkey) put({ ...held, topics: [...createdAt.keys()], createdAt, topicsAt: Date.now(), failed: false, stale: new Set(held.lists.keys()) })
+    if (held.pubkey === pubkey) put({ ...held, topics: [...createdAt.keys()], createdAt, topicsAt: Date.now(), topicsAhead: ahead, failed: false, stale: new Set(held.lists.keys()) })
   } catch (error) {
-    failedRead(error, 'topics')
-    // A failed read after a good one keeps the topics drawn; with none yet, it says so.
-    if (held.pubkey === pubkey) put({ ...held, topicsAt: Date.now(), failed: held.topics === null })
-  } finally {
     topicsReading = false
+    if (ahead) failedAhead(error, () => readTopics(viewer))
+    failedRead(error, 'topics')
+    // Removed from the workspace: what is held goes too, the copy's topics included, and the screen says so.
+    // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/someone-you-remove-loses-access-at-once.md
+    if (held.pubkey === pubkey && error instanceof RelayReadError && error.kind === 'not_a_member')
+      put({ ...EMPTY, pubkey, stored: held.stored, topicsAt: Date.now(), failed: true })
+    // A failed read after a good one keeps the topics drawn; with none yet, it says so.
+    else if (held.pubkey === pubkey) put({ ...held, topicsAt: Date.now(), failed: held.topics === null })
   }
+  topicsReading = false
+  // A screen that opened while this was out did not ask for itself: what changed since it was sent is its to hear.
+  if (ahead && screens > 0) void readTopics(viewer)
 }
 
-async function readLists(viewer: Viewer, topics: readonly string[]) {
+async function readLists(viewer: Viewer, topics: readonly string[], ahead = false) {
   const ask = topics.filter((topic) => !listsReading.has(topic))
   if (!ask.length) return
   for (const topic of ask) listsReading.add(topic)
+  const done = () => ask.forEach((topic) => listsReading.delete(topic))
   const pubkey = viewer.token.pubkey
   try {
-    const lists = await topicListsAsViewer(ask, viewer.relayUrl, viewer.token)
+    const lists = await topicListsAsViewer(ask, viewer.relayUrl, viewer.token, laneOf(ahead))
+    done()
     if (held.pubkey !== pubkey) return
     const next = new Map(held.lists)
     const stale = new Set(held.stale)
@@ -172,32 +205,38 @@ async function readLists(viewer: Viewer, topics: readonly string[]) {
     }
     put({ ...held, lists: next, stale })
   } catch (error) {
+    done()
+    if (ahead) failedAhead(error, () => readLists(viewer, ask))
     failedRead(error, 'topic lists')
     // The last answer stays; a topic never answered is read on the next mount.
     if (held.pubkey === pubkey) put({ ...held, failed: held.failed || ask.some((topic) => !held.lists.has(topic)) })
-  } finally {
-    for (const topic of ask) listsReading.delete(topic)
   }
 }
 
-async function readPast(viewer: Viewer, topics: readonly string[]) {
+/** `held.past` with the changes naming you on each of these topics. */
+const withPast = (topics: readonly string[], changes: readonly SignedEvent[]): Map<string, readonly SignedEvent[]> =>
+  new Map([...held.past, ...topics.map((topic) => [topic, changes.filter((change) => change.tags.some((t) => t[0] === 'a' && t[1] === topic))] as const)])
+
+async function readPast(viewer: Viewer, topics: readonly string[], ahead = false) {
   const pubkey = viewer.token.pubkey
   // Per viewer: a read still out for whoever was signed in before must not hold back the next one's.
   const ask = topics.filter((topic) => !pastReading.has(`${pubkey}:${topic}`))
   if (!ask.length) return
   for (const topic of ask) pastReading.add(`${pubkey}:${topic}`)
+  const done = () => ask.forEach((topic) => pastReading.delete(`${pubkey}:${topic}`))
   try {
-    const changes = await fetchChangesNaming({ relayUrl: viewer.relayUrl, accessToken: viewer.token.accessToken, pubkey }, ask)
+    const changes = await fetchChangesNaming({ relayUrl: viewer.relayUrl, accessToken: viewer.token.accessToken, pubkey }, ask, laneOf(ahead))
+    done()
     if (!changes) throw new Error('the server did not answer')
     if (held.pubkey !== pubkey) return
-    const past = new Map(held.past)
-    for (const topic of ask) past.set(topic, changes.filter((change) => change.tags.some((t) => t[0] === 'a' && t[1] === topic)))
-    put({ ...held, past })
+    const pastFromCopy = new Set(held.pastFromCopy)
+    for (const topic of ask) pastFromCopy.delete(topic)
+    put({ ...held, past: withPast(ask, changes), pastFromCopy })
   } catch (error) {
+    done()
+    if (ahead) failedAhead(error, () => readPast(viewer, ask))
     failedRead(error, 'topic memberships')
     if (held.pubkey === pubkey) put({ ...held, pastFailed: new Set([...held.pastFailed, ...ask]) })
-  } finally {
-    for (const topic of ask) pastReading.delete(`${pubkey}:${topic}`)
   }
 }
 
@@ -205,7 +244,7 @@ async function readPast(viewer: Viewer, topics: readonly string[]) {
  * Your topics' newest activity (TOPI-10): one read over every topic and the
  * files it lists, then the live watch keeps it current while a mount wants it.
  */
-async function readActivity(viewer: Viewer, key: string, topics: readonly ForeignObject[]) {
+async function readActivity(viewer: Viewer, key: string, topics: readonly ForeignObject[], ahead = false) {
   if (activityReading === key) return
   activityReading = key
   const pubkey = viewer.token.pubkey
@@ -222,8 +261,12 @@ async function readActivity(viewer: Viewer, key: string, topics: readonly Foreig
       })),
       viewer.relayUrl,
       viewer.token,
+      laneOf(ahead),
     )
-    if (held.pubkey !== pubkey || activityReading !== key) return
+    if (held.pubkey !== pubkey || activityReading !== key) {
+      if (activityReading === key) activityReading = null
+      return
+    }
     stopWatch()
     current = { key, activity, since, relayUrl: viewer.relayUrl, watch: null }
     startWatch()
@@ -234,11 +277,125 @@ async function readActivity(viewer: Viewer, key: string, topics: readonly Foreig
     })
     writeTopicOrder(pubkey, activity.at)
   } catch (error) {
+    if (ahead) {
+      if (activityReading === key) activityReading = null
+      failedAhead(error, () => readActivity(viewer, key, topics))
+    }
     failedRead(error, 'topic activity')
     if (held.pubkey === pubkey && activityReading === key) put({ ...held, activityFailed: key })
-  } finally {
-    if (activityReading === key) activityReading = null
   }
+  if (activityReading === key) activityReading = null
+}
+
+/** Hold for this viewer from now on: somebody else's topics and order are not theirs to draw or hear. */
+function holdFor(viewer: Viewer) {
+  lastViewer = viewer
+  if (held.pubkey === viewer.token.pubkey) return
+  // The watch closes, and the next read is the new viewer's.
+  stopWatch()
+  current = null
+  activityReading = null
+  put({ ...EMPTY, pubkey: viewer.token.pubkey, stored: readTopicOrder(viewer.token.pubkey) })
+}
+
+/**
+ * What Initiatives and Teams draw their rows from, as the copy on the device has it (PEE-109): nothing is asked of the
+ * relay, which a reopened Desk keeps busy for its first 30 s. Both screens then draw on their first render, and read all
+ * of it from the relay once open, as they would have: each answer held here is one they ask for again.
+ *
+ * Says whether Initiatives has its rows. What the copy never held is {@link loadInitiativesAhead}'s to read.
+ */
+export async function holdInitiativesFromCopy(viewer: Viewer, membershipNow: () => MembershipFacts): Promise<boolean> {
+  if (!hasRelay) return false
+  holdFor(viewer)
+  const { relayUrl, token } = viewer
+  const { pubkey } = token
+  const wanted = () => held.pubkey === pubkey && held.topics === null && screens === 0
+  // Already open, or read: the relay's answer is never drawn over.
+  if (!wanted()) return true
+  try {
+    const createdAt = await topicAddressesAsViewer(relayUrl, token, 'copy')
+    const topics = [...createdAt.keys()]
+    const objects = await seedRootsFromCopy(topics, viewer)
+    const live = Object.values(objects).filter((topic) => !!topic.address && !isArchived(topic))
+    if (!live.length) return false
+    const membership = membershipNow()
+    const unheard = live.map((topic) => topic.address!).filter((topic) => !heardIn(membership, topic))
+    const changes =
+      membership.state === 'unknown' ? undefined : unheard.length ? await fetchChangesNaming({ relayUrl, accessToken: token.accessToken, pubkey }, unheard, 'copy') : []
+    const past = changes ? withPast(unheard, changes) : held.past
+    const mine = changes ? live.filter((topic) => followingIn(membership, past, topic)?.in) : []
+    // Teams has its rows without them, so a list the copy lacks is not its loss.
+    const lists = mine.length
+      ? await topicListsAsViewer(mine.map((topic) => topic.address!), relayUrl, token, 'copy').catch(() => null)
+      : new Map<string, ActivityFile[]>()
+    if (!wanted()) return true
+    resolvedOnce.add(pubkey)
+    put({
+      ...held,
+      topics,
+      createdAt,
+      ...(changes ? { past, pastFromCopy: new Set(unheard) } : {}),
+      // Read again with the topics, once a screen asks the relay for those (`readTopics`).
+      ...(lists ? { lists } : {}),
+    })
+    warmBadgesFromCopy(viewer, live)
+    return !!changes && !!lists && (!mine.length || mine.some((topic) => held.stored.has(topic.address!)))
+  } catch (error) {
+    // A question the copy never held: the relay's to answer, as before there was a copy.
+    if (error instanceof RelayReadError) return false
+    throw error
+  }
+}
+
+/**
+ * What Initiatives and Teams draw their rows from, read before either is opened (PEE-109). Miky, 18 December: "I open
+ * Initiative or Team, and only then the Initiative and Team starts loading. But that should be preload."
+ *
+ * The reads are the screens' own, in their order, into what they hold: every topic you can read, its title and archive,
+ * how you follow the ones the membership read has no word on, your topics' lists, and their order. Teams has its rows
+ * after the second, Initiatives after the last. None takes a turn on Desk's connection (`laneOf`).
+ *
+ * It ends quietly once either screen opens: the screen draws what is held, asks again for the topics, their titles and
+ * their lists, since somebody may have changed them since, and reads the rest itself. No live
+ * watch is opened; the screen opens it, from when the order was read. Throws what the relay refused, with what was
+ * answered before it held, so a second try asks only for the rest.
+ */
+export async function loadInitiativesAhead(viewer: Viewer, membershipNow: () => MembershipFacts): Promise<void> {
+  if (!hasRelay) return
+  holdFor(viewer)
+  const { pubkey } = viewer.token
+  const wanted = () => held.pubkey === pubkey && screens === 0
+  if (!wanted()) return
+  if (held.topics === null || Date.now() - held.topicsAt >= FRESH_MS) await readTopics(viewer, true)
+  if (!wanted() || held.topics === null) return
+  const unheardOf = (topics: readonly string[]) =>
+    topics.filter((topic) => !heardIn(membershipNow(), topic) && (!held.past.has(topic) || held.pastFromCopy.has(topic)))
+  // Beside the titles, which take as long: asked of archived topics too, as which are archived is not known yet.
+  const known = membershipNow().state !== 'unknown'
+  const past = known ? readPast(viewer, unheardOf(held.topics), true) : Promise.resolve()
+  // Its failure is told below, after the titles: Teams needs only those.
+  past.catch(() => {})
+  const objects = await loadRootsAhead(held.topics, viewer, laneOf(true))
+  if (held.pubkey !== pubkey) return
+  resolvedOnce.add(pubkey)
+  if (!wanted()) return
+  const live = Object.values(objects).filter((topic): topic is ForeignObject => !!topic?.address && !isArchived(topic))
+  warmBadgesFromCopy(viewer, live)
+
+  // Which are yours is not judged before the membership read answers: Teams has its rows, Initiatives waits for it.
+  if (!known) return
+  await past
+  // A topic the membership read let go of meanwhile.
+  await readPast(viewer, unheardOf(live.map((topic) => topic.address!)), true)
+  if (!wanted()) return
+  const mine = live.filter((topic) => followingIn(membershipNow(), held.past, topic)?.in)
+  if (!mine.length) return
+  const unlisted = mine.map((topic) => topic.address!).filter((topic) => !held.lists.has(topic) || held.stale.has(topic))
+  if (unlisted.length) await readLists(viewer, unlisted, true)
+  if (!wanted() || !mine.every((topic) => held.lists.has(topic.address!))) return
+  const key = activityKeyOf(mine, held.lists)
+  if (held.activity?.key !== key || Date.now() - held.activity.readAt >= FRESH_MS) await readActivity(viewer, key, mine, true)
 }
 
 /** Open the live watch over the last answer, when a mount wants it and none is open. */
@@ -474,6 +631,7 @@ export function resetTopicsColumn(): void {
   stopWatch()
   current = null
   watchUsers = 0
+  screens = 0
   put(EMPTY)
 }
 
@@ -649,19 +807,19 @@ function useReadableTopicsHeld() {
   const now = useSyncExternalStore(subscribe, snapshot, snapshot)
   const mineHeld = now.pubkey === pubkey ? now : EMPTY
 
+  // Before the read below, so a read Desk is loading ahead is this screen's from its first moment (PEE-109).
+  useEffect(() => {
+    screens++
+    return () => {
+      screens--
+    }
+  }, [])
   useEffect(() => {
     const v = viewer()
     if (!hasRelay || !v) return
-    lastViewer = v
-    if (held.pubkey !== v.token.pubkey) {
-      // Somebody else's order is not theirs to hear: the watch closes, and the next read is the new viewer's.
-      stopWatch()
-      current = null
-      activityReading = null
-      put({ ...EMPTY, pubkey: v.token.pubkey, stored: readTopicOrder(v.token.pubkey) })
-    }
+    holdFor(v)
     if (held.pastFailed.size || held.activityFailed) put({ ...held, pastFailed: new Set(), activityFailed: null })
-    if (Date.now() - held.topicsAt >= FRESH_MS) void readTopics(v)
+    if (held.topicsAhead || Date.now() - held.topicsAt >= FRESH_MS) void readTopics(v)
   }, [viewer, pubkey])
 
   // `archivedWith`: a topic under an archived project is archived with it, and its own `archived` does not say so.
@@ -703,34 +861,65 @@ function useBadgesWarmFromCopy(viewer: ReturnType<typeof useRelayViewer>, places
   useEffect(() => {
     const v = viewer()
     if (!v || !key) return
-    const pubkey = v.token.pubkey
-    if (allRemembered(pubkey, places)) return
-    const warmKey = `${pubkey} ${key}`
-    let cancelled = false
-    const run = () => {
-      if (cancelled || !startWarm(warmKey)) return
-      void Promise.resolve()
-        .then(() => conversationsAsViewer([...places], v.relayUrl, v.token, 'copy'))
-        .then((answer) => rememberBadges(pubkey, answer, false))
-        // Not in the copy: the list asks for itself when it opens.
-        .catch(() => {})
-        .finally(() => endWarm(warmKey))
-    }
-    if (typeof requestIdleCallback === 'function') {
-      const id = requestIdleCallback(run, { timeout: 2_000 })
-      return () => {
-        cancelled = true
-        cancelIdleCallback(id)
-      }
-    }
-    const id = setTimeout(run, 200)
-    return () => {
-      cancelled = true
-      clearTimeout(id)
-    }
+    return warmBadgesFromCopy(v, places)
     // `places` is identified by `key`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, viewer])
+}
+
+/** {@link useBadgesWarmFromCopy}'s ask, once the tab is idle; the answer cancels it while it has not run. */
+function warmBadgesFromCopy(v: Viewer, places: readonly ForeignObject[]): (() => void) | undefined {
+  const pubkey = v.token.pubkey
+  if (!places.length || allRemembered(pubkey, places)) return undefined
+  const warmKey = `${pubkey} ${places.map((place) => place.address).join(',')}`
+  let cancelled = false
+  const run = () => {
+    if (cancelled || !startWarm(warmKey)) return
+    void Promise.resolve()
+      .then(() => conversationsAsViewer([...places], v.relayUrl, v.token, 'copy'))
+      .then((answer) => rememberBadges(pubkey, answer, false))
+      // Not in the copy: the list asks for itself when it opens.
+      .catch(() => {})
+      .finally(() => endWarm(warmKey))
+  }
+  if (typeof requestIdleCallback === 'function') {
+    const id = requestIdleCallback(run, { timeout: 2_000 })
+    return () => {
+      cancelled = true
+      cancelIdleCallback(id)
+    }
+  }
+  const id = setTimeout(run, 200)
+  return () => {
+    cancelled = true
+    clearTimeout(id)
+  }
+}
+
+/** What of the membership read says how you follow a topic. */
+type MembershipFacts = Pick<ReturnType<typeof useMembership>, 'state' | 'me' | 'changesOf' | 'floor' | 'termsOf'>
+
+/**
+ * The membership read has a word on you in a topic when a change naming you
+ * on it is inside its horizon, or you made it: the newest change decides, so
+ * nothing older can change the answer.
+ */
+const heardIn = ({ me, changesOf }: Pick<MembershipFacts, 'me' | 'changesOf'>, address: string): boolean =>
+  address.split(':')[1] === me || changesOf(address).length > 0
+
+/** {@link useTopicFollowingHeld}'s rule, for the column and for what Desk loads ahead of it alike. */
+function followingIn(
+  { me, changesOf, floor, termsOf }: Omit<MembershipFacts, 'state'>,
+  past: Held['past'],
+  topic: ForeignObject,
+  team?: TeamFacts,
+): Following | undefined {
+  const address = topic.address
+  if (!address || !me || termsOf(address).muted) return undefined
+  const old = !heardIn({ me, changesOf }, address)
+  const changes = old ? past.get(address) : changesOf(address)
+  if (!changes) return undefined
+  return topicFollowingOf({ address, folder: topic.folder ?? '', me, changes, floor: old ? 0 : floor, ...(team ? { team } : {}) })
 }
 
 /**
@@ -744,13 +933,8 @@ function useTopicFollowingHeld(viewer: ReturnType<typeof useRelayViewer>, mineHe
   const membership = useMembership()
   const { me, changesOf, floor, termsOf } = membership
   const known = membership.state !== 'unknown'
-  const { past, pastFailed } = mineHeld
-  /*
-    The membership read has a word on you in a topic when a change naming you
-    on it is inside its horizon, or you made it: the newest change decides, so
-    nothing older can change the answer.
-  */
-  const heard = useCallback((address: string) => address.split(':')[1] === me || changesOf(address).length > 0, [me, changesOf])
+  const { past, pastFailed, pastFromCopy } = mineHeld
+  const heard = useCallback((address: string) => heardIn({ me, changesOf }, address), [me, changesOf])
   // The topics the membership read has no word on: how you follow them is read over all history.
   const unheardKey = useMemo(
     () => (known ? live.filter((topic) => !heard(topic.address!)).map((topic) => topic.address!) : []).join(','),
@@ -759,20 +943,13 @@ function useTopicFollowingHeld(viewer: ReturnType<typeof useRelayViewer>, mineHe
   useEffect(() => {
     const v = viewer()
     if (!hasRelay || !v || !unheardKey) return
-    const want = unheardKey.split(',').filter((topic) => !past.has(topic) && !pastFailed.has(topic))
+    const want = unheardKey.split(',').filter((topic) => (!past.has(topic) || pastFromCopy.has(topic)) && !pastFailed.has(topic))
     if (want.length) void readPast(v, want)
-  }, [viewer, unheardKey, past, pastFailed])
+  }, [viewer, unheardKey, past, pastFailed, pastFromCopy])
   const pastUnread = !!unheardKey && unheardKey.split(',').every((topic) => !past.has(topic) && !pastFailed.has(topic))
   const followingOf = useCallback(
-    (topic: ForeignObject, team?: TeamFacts): Following | undefined => {
-      const address = topic.address
-      if (!address || !me || termsOf(address).muted) return undefined
-      const old = !heard(address)
-      const changes = old ? past.get(address) : changesOf(address)
-      if (!changes) return undefined
-      return topicFollowingOf({ address, folder: topic.folder ?? '', me, changes, floor: old ? 0 : floor, ...(team ? { team } : {}) })
-    },
-    [me, termsOf, heard, past, changesOf, floor],
+    (topic: ForeignObject, team?: TeamFacts): Following | undefined => followingIn({ me, changesOf, floor, termsOf }, past, topic, team),
+    [me, termsOf, past, changesOf, floor],
   )
   return { followingOf, pastUnread, known }
 }

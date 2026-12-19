@@ -276,6 +276,33 @@ describe("the loader's HTTP reads (PEE-5)", () => {
     return { answerClicks: () => open.splice(0).forEach((resolve) => resolve({ ok: true, events: [] })) }
   }
 
+  it('a `post` read asks for many files’ newest in one filter; the person’s own read asks as it came (PEE-109)', async () => {
+    const filters = Array.from({ length: 150 }, (_, i) => ({ kinds: [1111], '#A': [`file-${i}`], limit: 1 }))
+    const asked: number[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
+      if (!String(url).endsWith('/query')) return new Response(JSON.stringify({ event: {} }))
+      asked.push(JSON.parse(init.body).length)
+      return new Response(JSON.stringify([{ id: 'x', kind: 1111, pubkey: ME, created_at: 1, tags: [['A', 'file-3']], content: '', sig: '' }]))
+    }))
+    expect((await queryRelay('https://relay', filters, 'token', ME, 'post')).events.map((event) => event.id)).toEqual(['x'])
+    await queryRelay('https://relay', filters, 'token', ME)
+    expect(asked).toEqual([2, 150])
+  })
+
+  it('a `post` read goes over HTTP at once, while the person’s reads hold the connection, and asks it nothing (PEE-109)', async () => {
+    const socket = socketHoldingClicks()
+    const click = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    const early = queryRelay('https://relay', [{ kinds: [1851] }], 'token', ME, 'post')
+    const times = queryRelayTimes('https://relay', [{ fields: 'times', kinds: [30851] }], 'token', ME, 'post').catch(() => [])
+    await vi.advanceTimersByTimeAsync(0)
+    await expect(early).resolves.toMatchObject({ ok: true })
+    expect(posts).toHaveLength(2)
+    socket.answerClicks()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await Promise.all([click, times])
+    expect(posts).toHaveLength(2)
+  })
+
   it('waits while a click read is open, then for 2 s of quiet', async () => {
     const socket = socketHoldingClicks()
     const click = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)

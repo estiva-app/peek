@@ -6,6 +6,8 @@
  * Decided at shaping, and the Screener added at PEE-4's kickoff: once Desk has
  * drawn, in this order —
  *
+ * 0. what Initiatives and Teams draw their rows from, then the page the rail's
+ *    Initiatives and Teams each go back to (PEE-109);
  * 1. Topics: the Folder listing, each Folder's files, and the Folders' streams;
  * 2. the {@link AHEAD_EACH} most recently active Open work topics;
  * 3. the {@link AHEAD_EACH} Starred people with the newest messages;
@@ -25,17 +27,21 @@
  *
  * Loading ahead marks nothing read: the read marker is the open view's.
  *
- * Only on an open with no copy on the device (Miky, 29 Nov, THE-22 kickoff). A
- * reopen from the copy loads nothing ahead: what you open next draws from the
- * copy at once and catches up when you open it. Loading it ahead asked about
- * half a reopen's questions again (as Miky: the relay quiet at 37 s with it,
- * 17 s without), which Ship and Leaf wait behind.
+ * Steps 1 to 4 only on an open with no copy on the device (Miky, 29 Nov, THE-22
+ * kickoff): what they load draws from the copy at once and catches up when you
+ * open it, and loading it ahead asked about half a reopen's questions again (as
+ * Miky: the relay quiet at 37 s with it, 17 s without), which Ship and Leaf wait
+ * behind. Step 0 on every open (Miky, 18 Dec), before the rest: both screens
+ * waited for the relay before their first row, copy or not — 2 to 15 s on his
+ * workspace. From the copy where it holds them, which asks the relay nothing;
+ * else from the relay over HTTP, beside the connection Desk is still filling in
+ * on, so it does not slow the Desk.
  *
  * `localStorage['peek.ahead'] = 'off'` turns it off, for the probe's comparison.
  */
 import { useEffect, useRef, useState } from 'react'
 import { loadAhead, type AheadOutcome, type AheadStep } from '@estiva-app/platform'
-import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
+import { identifierFromRef, type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { StoredToken } from '@/auth/estivaId'
 import { getSocketReader, whenClickReadsQuiet } from '@/nostr/bridge'
@@ -46,6 +52,8 @@ import type { ChannelStore } from '@/platform/channelStore'
 import { placeStreams, teamHasMemberStream, unlistedFiles } from './teamUnread'
 import { loadFileParentsAhead } from './useFileParents'
 import { idOfAddress } from '@/lib/listing'
+import { fileRouteFromPath } from '@/lib/objectUrl'
+import { readRailMemory } from '@/lib/railMemory'
 import { useRelayViewer } from './foreign'
 import { useDeskItems, useScreenerItems } from './desk'
 import { useStarred } from './internal/starred'
@@ -53,7 +61,8 @@ import { useDmChannels } from './internal/dms'
 import { useMembership } from './internal/membership'
 import { channelsAskedFor, trackAhead, useHeldChannelEvents, useTabChannelStoreForAhead } from './useChannelStreams'
 import { loadFoldersAhead } from './useFolderContents'
-import { loadForeignObjectAhead } from './useForeignConversation'
+import { loadFileAddressAhead, loadForeignObjectAhead } from './useForeignConversation'
+import { holdInitiativesFromCopy, loadInitiativesAhead } from './useTopicsColumn'
 import { loadConversationAhead } from './useFileConversation'
 
 /** How many of each group are loaded ahead (Miky, 12 Oct). */
@@ -63,7 +72,9 @@ export const AHEAD_EACH = 5
 interface AheadRecord {
   startedAt: number
   steps: { label: string; ms: number }[]
-  outcome?: { loaded: string[]; stoppedBy?: string; skipped?: 'reopen from the copy' }
+  outcome?: { loaded: string[]; stoppedBy?: string }
+  /** A reopen from the copy: only Initiatives, Teams and the pages they go back to. */
+  reopen: boolean
 }
 
 /** Once per page load: "then stop until the next open". */
@@ -111,10 +122,10 @@ const knownOrLater = (known: Promise<void>) => Promise.race([known, new Promise(
  */
 const AHEAD_RETRIES = 2
 const AHEAD_RETRY_MS = 6_000
-const PASSING = /socket paused|not live|no EOSE|rate-limited|quota exceeded|reconnecting|connecting|too many concurrent|database error/i
+const PASSING = /socket paused|not live|no EOSE|rate-limited|quota exceeded|reconnecting|connecting|too many concurrent|database error|did not answer/i
 
 function passing(error: unknown): boolean {
-  if (error instanceof RelayReadError && (error.kind === 'rate_limited' || error.kind === 'unreachable' || error.kind === 'silent')) return true
+  if (error instanceof RelayReadError && (error.kind === 'rate_limited' || error.kind === 'busy' || error.kind === 'unreachable' || error.kind === 'silent')) return true
   return PASSING.test(String(error))
 }
 
@@ -226,12 +237,8 @@ export function useLoadAhead(drawn: boolean): void {
 
   useEffect(() => {
     if (!drawn || started || aheadOff) return
-    // A reopen from the copy: the copy holds what an open with none would load ahead.
-    if (copyKeptBeforeOpen()) {
-      started = true
-      ;(window as unknown as { __loadAhead?: AheadRecord }).__loadAhead = { startedAt: performance.now(), steps: [], outcome: { loaded: [], skipped: 'reopen from the copy' } }
-      return
-    }
+    // A reopen from the copy: the copy holds what an open with none would load ahead, but not Initiatives' and Teams' rows.
+    const reopen = copyKeptBeforeOpen()
     const at = viewer()
     // The store arrives once the socket is live, which can be after Desk draws from the copy: it is a dependency.
     const { openWork, starred, held } = latest.current
@@ -265,8 +272,35 @@ export function useLoadAhead(drawn: boolean): void {
     )
     const people = mostRecent(starred, (entry) => byChannel.get(channelOf(entry.dmId) ?? '') ?? 0)
 
+    // The file the rail's item goes back to; none when it goes back to the list alone, or to a page that is no file's.
+    const pageOf = async (path: string) => {
+      const route = fileRouteFromPath(path.split(/[?#]/)[0]!)
+      const identifier = route ? identifierFromRef(route.ref) : null
+      const address = route && identifier ? await loadFileAddressAhead(route.word, identifier, at) : null
+      // On a reopen the page draws from the copy, as any page read before does.
+      if (address && !reopen) await conversationOf(address)
+    }
+    const { topicsPath, foldersPath } = readRailMemory()
+    // Asked of the copy once: a second try after the relay refused goes on with the relay, from what is held.
+    let copyAsked = false
+    const sections: AheadStep[] = [
+      {
+        label: 'Initiatives and Teams',
+        run: async () => {
+          await knownOrLater(membershipKnown)
+          const askCopy = reopen && !copyAsked
+          copyAsked = true
+          if (askCopy && (await holdInitiativesFromCopy(at, () => latest.current.membership))) return
+          await loadInitiativesAhead(at, () => latest.current.membership)
+        },
+      },
+      ...[...new Set([topicsPath, foldersPath])].flatMap((path) =>
+        path ? [{ label: `Goes back to: ${path}`, run: () => pageOf(path) }] : [],
+      ),
+    ]
+
     let releaseFolders: (() => void) | null = null
-    const steps: AheadStep[] = [
+    const steps: AheadStep[] = reopen ? [] : [
       {
         label: 'Topics',
         run: async () => {
@@ -310,9 +344,9 @@ export function useLoadAhead(drawn: boolean): void {
       })),
     ]
 
-    const record: AheadRecord = { startedAt: performance.now(), steps: [] }
+    const record: AheadRecord = { startedAt: performance.now(), steps: [], reopen }
     ;(window as unknown as { __loadAhead?: AheadRecord }).__loadAhead = record
-    const timed = steps.map((step) => ({
+    const timed = (step: AheadStep): AheadStep => ({
       label: step.label,
       run: async () => {
         const began = performance.now()
@@ -321,14 +355,17 @@ export function useLoadAhead(drawn: boolean): void {
             await step.run()
             break
           } catch (error) {
-            if (attempt > AHEAD_RETRIES || !passing(error)) throw error
+            if (attempt > AHEAD_RETRIES || !passing(error)) {
+              record.steps.push({ label: `${step.label}: stopped by ${String(error).slice(0, 80)}`, ms: Math.round(performance.now() - began) })
+              throw error
+            }
             record.steps.push({ label: `${step.label}: again after ${String(error).slice(0, 80)}`, ms: Math.round(performance.now() - began) })
             await new Promise((resolve) => setTimeout(resolve, AHEAD_RETRY_MS))
           }
         }
         record.steps.push({ label: step.label, ms: Math.round(performance.now() - began) })
       },
-    }))
+    })
 
     // A click goes first, including a click on what the loader has already asked for.
     const promote = () => {
@@ -340,7 +377,13 @@ export function useLoadAhead(drawn: boolean): void {
     // @estiva-escape(no-rebuilt-behaviour): as above, for a key that opens something; the key goes on to its target untouched
     window.addEventListener('keydown', promote, true)
 
-    void loadAhead(timed).done.then((outcome: AheadOutcome) => {
+    // Initiatives, Teams and their pages first, one at a time: what they are stopped by does not stop the rest.
+    const all = async (): Promise<AheadOutcome> => {
+      const first = await loadAhead(sections.map(timed), { concurrency: 1 }).done
+      const rest = await loadAhead(steps.map(timed)).done
+      return { loaded: [...first.loaded, ...rest.loaded], stoppedBy: first.stoppedBy ?? rest.stoppedBy }
+    }
+    void all().then((outcome) => {
       window.removeEventListener('pointerdown', promote, true)
       window.removeEventListener('keydown', promote, true)
       ;(releaseFolders as (() => void) | null)?.()

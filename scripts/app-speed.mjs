@@ -349,16 +349,21 @@ const MOVES = {
   'ship-move': { base: 'https://ship.estiva.app', from: () => ship('/topics'), settle: 60000, area: 'aside, nav', link: 'ef4834fb-e16a-4b23-bffa-907930c063d8', texts: ['Peek stays fast', 'Overview'] },
   // Peek: the Desk, then "Planning and sequencing" in Open work, opened in the Desk's pane; its first message.
   'desk-move': { base: 'https://peek.estiva.app', from: () => '/app/desk', settle: 60000, area: 'main', link: 'fd4257be-1ace-4710-9284-c620507c3278', texts: ['My latest thinking on planning next steps'] },
+  // Peek: the Desk, then the rail's Teams or Initiatives 20 s after it drew, whatever the relay is still answering
+  // (PEE-109: both lists are loaded by then). Two rows of each that the Desk does not show.
+  'desk-to-teams': { base: 'https://peek.estiva.app', from: () => '/app/desk', settle: 60000, rest: 20000, href: '/app/teams', texts: ['Estiva HQ', 'Product Building'] },
+  'desk-to-initiatives': { base: 'https://peek.estiva.app', from: () => '/app/desk', settle: 60000, rest: 20000, href: '/app/initiatives', texts: ['Osnova Application Protocol', 'Widgets'] },
   // Leaf: Weekly Plans, then Miky's call of 7 Dec (the `meeting` leg's page), from the sidebar.
   'leaf-move': { base: 'https://leaf.estiva.app', from: () => WEEKLY.path, settle: 150000, area: 'aside, nav', link: MEETING.id, texts: MEETING.texts },
 }
 const moveLeg = (leg) => {
-  const { base, from, settle: ms, area, link, texts } = MOVES[leg]
+  const { base, from, settle: ms, rest, href, area, link, texts } = MOVES[leg]
   // Only in the area the move starts from: the same file linked elsewhere (a sidebar row) would time another move.
-  const target = `document.querySelector('${area.split(', ').map((a) => `${a} a[href*="${link}"]`).join(', ')}')`
-  return ['--refuse-kind', '30078', '--base', base, '--url', from(), ...settle(ms), ...wholeAll,
+  const target = href ? `document.querySelector('a[href="${href}"]')` : `document.querySelector('${area.split(', ').map((a) => `${a} a[href*="${link}"]`).join(', ')}')`
+  return ['--refuse-kind', '30078', '--base', base, '--url', from(), ...settle(ms),
+    ...(rest ? ['--until', `performance.now() > (__sp.marks.allNoPlaceholder ?? ${ms}) + ${rest}`] : wholeAll),
     '--until', `!!${target} || performance.now() > 150000`,
-    '--eval', `(() => { const a = ${target}; if (!a) throw new Error('no link to ${link} on ${from()}: change MOVES in app-speed.mjs'); __sp.move(${JSON.stringify(texts)}); a.click(); return 'moved' })()`,
+    '--eval', `(() => { const a = ${target}; if (!a) throw new Error('no link to ${href ?? link} on ${from()}: change MOVES in app-speed.mjs'); __sp.move(${JSON.stringify(texts)}); a.click(); return 'moved' })()`,
     '--until', `'allNoPlaceholder' in __sp.marks || performance.now() - __sp.moveAt > ${ms}`,
     '--wait', '1000', '--until', '__sp.quietAll() > 5000 || performance.now() - __sp.moveAt > 120000',
     ...report(leg)]
@@ -414,7 +419,8 @@ async function browserLeg(leg, awaitFile, as = 'qa1', session = undefined, env =
   // Why the probe itself died (its exit and last stderr line), when it printed no report.
   let died = ''
   try {
-    const signIn = session ? ['--as', as, '--session', session] : ['--as', as]
+    // A person's own session: nothing the kit opens may turn read for them, and read state only moves forward.
+    const signIn = session ? ['--as', as, '--session', session, ...(LEGS[leg]().includes('--refuse-kind') ? [] : ['--refuse-kind', '30078'])] : ['--as', as]
     ;({ stdout } = await run('node', [PROBE, ...signIn, '--init', awaitFile, '--timeout', '200000', ...LEGS[leg]()], { env: { ...process.env, PROBE_CPU_PROFILE: '', ...env }, maxBuffer: 1 << 26, timeout: 600000 + (AWAY ? Number(AWAY) * 60000 : 0) + LIVED_IN * 12000 + (WITH_PEEK || leg === 'desk-reopen-beside-ship' ? 300000 : 0) }))
   } catch (error) {
     stdout = error.stdout

@@ -109,8 +109,13 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
   const { teams, failed: teamsFailed } = useTeams()
   useReportFailure(teamsFailed ? 'not-loaded' : undefined)
   const team = teams?.find((candidate) => candidate.id === id)
-  // "Not a DM" is not "a Folder" (PEE-42): a Folder is one the relay lists to this viewer.
-  const isFolder = dmCheck != null && dmCheck.id === id && dmCheck.isFolder && !!selected
+  /*
+    "Not a DM" is not "a Folder" (PEE-42): a Folder is one the relay lists to this viewer. One listed with state is a
+    team, drawn before the DM question is answered (PEE-109: the page Teams goes back to waited up to 1.2 s for it);
+    an answer that it is a DM still wins. A channel with no state waits, since only there is Delete offered.
+  */
+  const notDm = dmCheck?.id === id ? dmCheck?.isFolder : undefined
+  const isFolder = !!selected && (notDm ?? selected.hasState)
   // Said only on an answer: a listing that failed is empty without meaning it.
   const notAFolder =
     !!id &&

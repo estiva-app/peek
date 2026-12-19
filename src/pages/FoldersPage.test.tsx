@@ -491,6 +491,25 @@ describe("a team's page and its chat, at their own links (TEA-5)", () => {
     expect(screen.queryByText(/to read its chat/)).toBeNull()
   })
 
+  it('draws a listed team before the relay has said it is no DM, and gives way when it is one (PEE-109)', async () => {
+    teamsRead.teams = [teamOf(FOLDER, 'Folders', { isMember: true })]
+    let answer: (dm: string) => void = () => {}
+    dms.forChannel.mockImplementationOnce(() => new Promise<string>((resolve) => (answer = resolve)))
+    mount(`/app/teams/${FOLDER}/chat`)
+    expect((await screen.findByTestId('team-chat')).textContent).toBe('Folders')
+    answer(PARTNER)
+    await waitFor(() => expect(screen.getByTestId('url').textContent).toBe(`/app/dms/${PARTNER}`))
+  })
+
+  it('offers no Delete on a channel with no state before the relay has said it is no DM', async () => {
+    deletable.check.mockClear()
+    dms.forChannel.mockImplementationOnce(() => new Promise<string>(() => {}))
+    mount(`/app/teams/${BARE_CHANNEL}`)
+    await waitFor(() => expect(dms.forChannel).toHaveBeenCalledWith(BARE_CHANNEL))
+    expect(screen.queryByRole('button', { name: 'Delete team' })).toBeNull()
+    expect(deletable.check).not.toHaveBeenCalled()
+  })
+
   it('draws a skeleton while the teams are read, and neither the page nor No file selected', async () => {
     teamsRead.teams = null
     mount(`/app/teams/${FOLDER}`)

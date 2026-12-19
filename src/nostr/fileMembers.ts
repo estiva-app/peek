@@ -12,6 +12,7 @@ import type { SignedEvent } from '@estiva-app/protocol'
 import { KIND_CHANGE, membersOf, type Membership } from '@estiva-app/conversation'
 import { personOf } from './agentOwners'
 import { queryRelay } from './bridge'
+import { readFrom } from './readFrom'
 import type { RelaySeam } from './stars'
 
 const KIND_COMMENT = 1111
@@ -63,7 +64,15 @@ export async function fetchFileMembers(seam: RelaySeam, file: string, people?: r
  * (7525c414): a topic followed before the membership read's horizon, with
  * nothing since, is still yours.
  */
-export async function fetchChangesNaming(seam: RelaySeam, files: readonly string[]): Promise<SignedEvent[] | undefined> {
-  const { ok, events } = await queryRelay(seam.relayUrl, [{ kinds: [KIND_CHANGE], '#a': files, '#p': [seam.pubkey] }], seam.accessToken, seam.pubkey)
+export async function fetchChangesNaming(
+  seam: RelaySeam,
+  files: readonly string[],
+  /** The lane the relay is asked in, or the copy on the device: `undefined` when it never held the answer. */
+  from: 'copy' | Parameters<typeof queryRelay>[4] = 'click',
+): Promise<SignedEvent[] | undefined> {
+  const filters = [{ kinds: [KIND_CHANGE], '#a': files, '#p': [seam.pubkey] }]
+  const { ok, events } = await (from === 'copy'
+    ? readFrom('copy', seam.relayUrl, filters, seam.accessToken, seam.pubkey)
+    : queryRelay(seam.relayUrl, filters, seam.accessToken, seam.pubkey, from))
   return ok ? events : undefined
 }

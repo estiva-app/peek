@@ -16,7 +16,8 @@ vi.mock('@/nostr/readFrom', async (original) => ({ ...(await original<typeof imp
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
 vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: 'v'.repeat(64) }) }))
 
-import { useResolvedReferences } from './foreign'
+import { loadRootsAhead, seedRootsFromCopy, useResolvedReferences } from './foreign'
+import { clearListingCaches } from '@/platform/listingCache'
 import { relayAnswer } from '@/test/listRead'
 
 const AUTHOR = 'a'.repeat(64)
@@ -50,6 +51,7 @@ const answer = (filters: Record<string, unknown>[]): SignedEvent[] => relayAnswe
 const sent = () => queryRelay.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
 
 beforeEach(() => {
+  clearListingCaches()
   queryRelay.mockReset()
   queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => ({ ok: true, events: answer(filters) }))
   readFrom.mockReset()
@@ -71,5 +73,49 @@ describe('the topics Teams and Topics name', () => {
     expect(result.current[topics[2]]?.slots.title?.value).toBe('Topic 2')
     // Not handed back (deleted, or in a Folder you cannot read): no row, rather than a row with no title.
     expect(result.current[GONE]).toBeNull()
+  })
+})
+
+describe('the topics’ titles, held before Teams or Initiatives is open (PEE-109)', () => {
+  const at = { relayUrl: 'https://relay.test', token: { accessToken: 't', pubkey: 'v'.repeat(64) } } as Parameters<typeof loadRootsAhead>[1]
+  const READ = { archivedWith: true, roots: true }
+  const titles = (objects: ReturnType<typeof useResolvedReferences>) => topics.map((topic) => objects[topic]?.slots.title?.value ?? null)
+  const loads = [
+    ['from the relay', () => loadRootsAhead(topics, at, 'post')],
+    [
+      'from the copy on the device',
+      () => {
+        readFrom.mockImplementation(async (_source: string, _url: string, filters: Record<string, unknown>[]) => ({ ok: true, events: answer(filters) }))
+        return seedRootsFromCopy(topics, at)
+      },
+    ],
+  ] as const
+
+  it.each(loads)('%s: a topic deleted since leaves the list once the relay has answered, and a renamed one has its new name', async (_from, load) => {
+    await load()
+    const now = [
+      ...events.filter((e) => !e.tags.some((tag) => tag[0] === 'd' && tag[1] === 't1')),
+      event({ kind: 1851, tags: [['a', topics[2]], ['h', FOLDER], ['field', 'title'], ['value', 'Renamed since']] }),
+    ]
+    queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => ({ ok: true, events: relayAnswer(now, filters) }))
+    const { result } = renderHook(() => useResolvedReferences(topics, READ))
+    expect(titles(result.current)).toEqual(['Renamed', 'Topic 1', 'Topic 2'])
+    await waitFor(() => expect(titles(result.current)).toEqual(['Renamed', null, 'Renamed since']))
+  })
+
+  it('what was held stays drawn when the relay refuses', async () => {
+    await loadRootsAhead(topics, at, 'post')
+    queryRelay.mockImplementation(async () => ({ ok: false, events: [], reason: 'unreachable' }))
+    const asked = queryRelay.mock.calls.length
+    const { result } = renderHook(() => useResolvedReferences(topics, READ))
+    await waitFor(() => expect(queryRelay.mock.calls.length).toBeGreaterThan(asked))
+    await waitFor(() => expect(titles(result.current)).toEqual(['Renamed', 'Topic 1', 'Topic 2']))
+  })
+
+  it('a second load ahead asks for no title the first one brought', async () => {
+    await loadRootsAhead(topics, at, 'post')
+    queryRelay.mockClear()
+    await loadRootsAhead(topics, at, 'post')
+    expect(queryRelay).not.toHaveBeenCalled()
   })
 })
