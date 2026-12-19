@@ -42,6 +42,9 @@ vi.mock('./useChannelStreams', () => ({
 const PAGE = '7a384136-31a6-4d91-80ac-1d599464d2f2'
 const OTHER_PAGE = '0ebd5fdd-c58a-416e-b8a7-cbdcec77b77f'
 
+/** The browser's idle moment after Desk is painted: at once, unless a test holds it back and calls `run` itself. */
+const idle = { atOnce: true, run: () => {} }
+
 async function openDesk(drawn = true) {
   const { useLoadAhead } = await import('./loadAhead')
   renderHook(() => useLoadAhead(drawn))
@@ -56,8 +59,15 @@ describe('loading ahead from the Desk', () => {
     ahead.fromCopy.mockResolvedValue(true)
     for (const asked of [ahead.initiatives, ahead.fromCopy, ahead.address, ahead.file, ahead.quiet]) asked.mockClear()
     clearRailMemory()
+    idle.atOnce = true
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => {
+      idle.run = run
+      if (idle.atOnce) run()
+      return 1
+    })
   })
   afterEach(() => {
+    vi.unstubAllGlobals()
     kept.value = false
     clearRailMemory()
   })
@@ -114,6 +124,20 @@ describe('loading ahead from the Desk', () => {
     expect(ahead.fromCopy).not.toHaveBeenCalled()
     expect(ahead.initiatives).not.toHaveBeenCalled()
     expect(ahead.address).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an open with no copy', false],
+    ['a reopen from the copy', true],
+  ])('on %s, starts only once the browser has painted Desk and is idle (PEE-109)', async (_open, reopen) => {
+    kept.value = reopen
+    ahead.fromCopy.mockResolvedValue(false)
+    idle.atOnce = false
+    await openDesk()
+    expect(ahead.fromCopy).not.toHaveBeenCalled()
+    expect(ahead.initiatives).not.toHaveBeenCalled()
+    idle.run()
+    await vi.waitFor(() => expect(ahead.initiatives).toHaveBeenCalledTimes(1))
   })
 
   it('loads the page Initiatives and Teams each go back to (PEE-109)', async () => {

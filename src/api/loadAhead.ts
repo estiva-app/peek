@@ -98,6 +98,17 @@ const CLICK_QUIET_AT_MOST_MS = 5_000
  */
 const KNOWN_AT_MOST_MS = 10_000
 
+/**
+ * Settles once the browser has painted Desk and has nothing to do, at most 2 s later (PEE-109). Desk says it has drawn
+ * before its rows are on the screen: what the loader did at that moment, in the same stretch of work, held them back by
+ * about 30 ms in a reopened tab.
+ */
+const deskPainted = () =>
+  new Promise<void>((resolve) => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 2_000 })
+    else setTimeout(resolve, 0)
+  })
+
 /** Settles the first time `ready` is true. */
 function useOnceTrue(ready: boolean): Promise<void> {
   const [once] = useState(() => {
@@ -379,6 +390,7 @@ export function useLoadAhead(drawn: boolean): void {
 
     // Initiatives, Teams and their pages first, one at a time: what they are stopped by does not stop the rest.
     const all = async (): Promise<AheadOutcome> => {
+      await deskPainted()
       const first = await loadAhead(sections.map(timed), { concurrency: 1 }).done
       const rest = await loadAhead(steps.map(timed)).done
       return { loaded: [...first.loaded, ...rest.loaded], stoppedBy: first.stoppedBy ?? rest.stoppedBy }
