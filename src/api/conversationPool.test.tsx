@@ -9,17 +9,17 @@ import { renderHook } from '@testing-library/react'
 import type { ForeignObject } from '@estiva-app/interop'
 
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
+const relay = vi.hoisted(() => ({ reads: [] as string[][], readers: [] as string[], viewer: 'v', fail: false }))
 vi.mock('@/auth/heldSession', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/auth/heldSession')),
-  heldToken: () => ({ accessToken: 't', pubkey: 'v'.repeat(64) }),
+  heldToken: () => ({ accessToken: `t-${relay.viewer}`, pubkey: relay.viewer.repeat(64) }),
 }))
-
-const relay = vi.hoisted(() => ({ reads: [] as string[][], fail: false }))
 vi.mock('@/nostr/foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/nostr/foreign')),
-  conversationsAsViewer: async (files: ForeignObject[], _relayUrl: string, _token: unknown, source = 'relay') => {
+  conversationsAsViewer: async (files: ForeignObject[], _relayUrl: string, token: { pubkey: string }, source = 'relay') => {
     if (source !== 'relay') return {}
     relay.reads.push(files.map((file) => file.ref))
+    relay.readers.push(token.pubkey)
     if (relay.fail) throw new Error('relay busy')
     return Object.fromEntries(files.map((file) => [file.ref, [{ id: `on-${file.ref}`, root: `on-${file.ref}`, at: 1, by: 'b'.repeat(64) }]]))
   },
@@ -33,6 +33,8 @@ const fileAt = (n: number) => {
 beforeEach(() => {
   vi.useFakeTimers()
   relay.reads = []
+  relay.readers = []
+  relay.viewer = 'v'
   relay.fail = false
 })
 afterEach(() => vi.useRealTimers())
@@ -62,6 +64,18 @@ describe('link cards’ conversation badges', () => {
 
     expect(relay.reads).toEqual([[fileAt(1).ref]])
     expect((await both).map((answer) => Object.keys(answer))).toEqual([[fileAt(1).ref], [fileAt(1).ref]])
+  })
+
+  it('reads with each person’s own sign-in when someone else signs in while cards are still asking', async () => {
+    const conversations = await conversationsOf()
+    const before = conversations([fileAt(1)])
+    relay.viewer = 'w'
+    const after = conversations([fileAt(2)])
+    await vi.runAllTimersAsync()
+
+    expect(relay.readers.sort()).toEqual(['v'.repeat(64), 'w'.repeat(64)])
+    expect(Object.keys(await before)).toEqual([fileAt(1).ref])
+    expect(Object.keys(await after)).toEqual([fileAt(2).ref])
   })
 
   it('tells every card of the read that the relay refused it', async () => {
