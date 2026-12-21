@@ -507,6 +507,43 @@ function pooledResolve(reference: string, relayUrl: string, token: StoredToken, 
   })
 }
 
+/*
+  Conversation badges asked in the same tick share one read (2335526f). Each
+  link card under a message asks for its one file, so a conversation with 20
+  cards sent 20 reads, each a statement at the relay; a list's rows ask beside
+  them. The files of every ask in the tick go in one `conversationsAsViewer`,
+  and each asker gets its own files' answers back.
+*/
+type ConversationAsk = { files: ForeignObject[]; resolve: (value: Record<string, ConversationMessage[]>) => void; reject: (error: unknown) => void }
+const conversationPools = new Map<string, { relayUrl: string; token: StoredToken; asks: ConversationAsk[] }>()
+
+function pooledConversations(files: ForeignObject[], relayUrl: string, token: StoredToken): Promise<Record<string, ConversationMessage[]>> {
+  const key = `${relayUrl}\u0000${token.pubkey}`
+  let pool = conversationPools.get(key)
+  if (!pool) {
+    const fresh = { relayUrl, token, asks: [] as ConversationAsk[] }
+    conversationPools.set(key, fresh)
+    pool = fresh
+    setTimeout(() => {
+      conversationPools.delete(key)
+      const byRef = new Map<string, ForeignObject>()
+      for (const ask of fresh.asks) for (const file of ask.files) if (!byRef.has(file.ref)) byRef.set(file.ref, file)
+      conversationsAsViewer([...byRef.values()], fresh.relayUrl, fresh.token, 'relay').then(
+        (answer) => {
+          for (const ask of fresh.asks) ask.resolve(Object.fromEntries(ask.files.flatMap((file) => (answer[file.ref] ? [[file.ref, answer[file.ref]]] : []))))
+        },
+        (error) => {
+          for (const ask of fresh.asks) ask.reject(error)
+        },
+      )
+    }, 0)
+  }
+  const asks = pool.asks
+  return new Promise((resolve, reject) => {
+    asks.push({ files, resolve, reject })
+  })
+}
+
 /**
  * One reference's object for a message's widget, held for the tab: drawn at
  * once when it was resolved before, asked again only once it is older than
@@ -677,7 +714,9 @@ export function useForeignObjects() {
   const conversations = useCallback(
     async (files: ForeignObject[], source: ReadSource = 'relay'): Promise<Record<string, ConversationMessage[]>> => {
       const v = viewer()
-      return v ? conversationsAsViewer(files, v.relayUrl, v.token, source) : {}
+      if (!v) return {}
+      // The copy is on the device: nothing to pool.
+      return source === 'relay' ? pooledConversations(files, v.relayUrl, v.token) : conversationsAsViewer(files, v.relayUrl, v.token, source)
     },
     [viewer],
   )
