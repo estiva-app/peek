@@ -376,7 +376,8 @@ const moveLeg = (leg) => {
   current, its reads and MB, and what it would put in a copy, against the copy's limit (app-speed-reopen.mjs). Until
   Leaf keeps a copy the second open is a whole open again: the baseline the project is measured against. Run them
   --as miky --session <file> --pause 75; read state is refused at the relay, so nothing they open turns read.
-  `leaf-from-peek-*` is Weekly Plans opened from its Peek conversation ("Open ↗"), the new tab by the same click again.
+  `leaf-from-peek-*` is Weekly Plans opened from its Peek conversation ("Open ↗"), the new tab by the
+  same click again in the same Peek tab, the Leaf tab closed first (`--back`), so no second Peek tab reads meanwhile.
 */
 const LEAF = 'https://leaf.estiva.app'
 // Miky's Performance initiative, in Estiva HQ: two of its rows, a document and a project, drawn once its lists are read.
@@ -391,7 +392,7 @@ const LEAF_SCREENS = {
   'leaf-home': { first: ['--base', LEAF, '--url', '/'], tab: ['--tab', '/'] },
   'leaf-doc': { first: ['--base', LEAF, '--url', MEETING.path], tab: ['--tab', MEETING.path] },
   'leaf-topic': { first: ['--base', LEAF, '--url', LEAF_TOPIC.path], tab: ['--tab', LEAF_TOPIC.path] },
-  'leaf-from-peek': { first: ['--base', 'https://peek.estiva.app', '--url', WEEKLY_IN_PEEK, ...PEEK_TO_LEAF], tab: ['--tab', WEEKLY_IN_PEEK, ...PEEK_TO_LEAF] },
+  'leaf-from-peek': { first: ['--base', 'https://peek.estiva.app', '--url', WEEKLY_IN_PEEK, ...PEEK_TO_LEAF], tab: ['--back', '-', ...PEEK_TO_LEAF] },
 }
 const leafAgain = (screen, way) => {
   const { first, tab } = LEAF_SCREENS[screen]
