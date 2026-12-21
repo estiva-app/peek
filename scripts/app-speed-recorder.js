@@ -21,8 +21,10 @@
   }
   // The first document of this tab's sign-in: Estiva ID bounces the app to its origin twice, and the wait a person
   // sees starts at the first one.
+  // A reload keeps the tab's sessionStorage but starts a new wait: its own document is the first (leaf-*-reload).
   try {
-    if (!sessionStorage.getItem('sp.first')) sessionStorage.setItem('sp.first', String(performance.timeOrigin))
+    const reloaded = performance.getEntriesByType('navigation')[0]?.type === 'reload'
+    if (reloaded || !sessionStorage.getItem('sp.first')) sessionStorage.setItem('sp.first', String(performance.timeOrigin))
     sp.first = Number(sessionStorage.getItem('sp.first'))
   } catch {
     sp.first = performance.timeOrigin
@@ -337,9 +339,10 @@
     const all = texts.length > 0 && texts.every((t) => key(t) in sp.marks)
     if (all && !('allTexts' in sp.marks)) sp.marks.allTexts = now()
     if (all && !ph && !('allNoPlaceholder' in sp.marks)) sp.marks.allNoPlaceholder = now()
-    // The whole screen: the page's texts and no placeholder anywhere, the sidebar's included (Miky, 2 Dec: a Ship screen
-    // has reopened when the page and the sidebar are both there). Leaf's sidebar keeps some for good: Ship legs only.
-    if (all && !('wholeScreen' in sp.marks) && !body.querySelector(PLACEHOLDER)) sp.marks.wholeScreen = now()
+    // The whole screen: the page's texts and no placeholder a person can see anywhere, the sidebar's included (Miky,
+    // 2 Dec: a Ship screen has reopened when the page and the sidebar are both there). Only visible ones: Leaf's sidebar
+    // keeps skeleton rows for good inside its closed sections (hidden="until-found", 0 px tall), which nobody sees.
+    if (all && !('wholeScreen' in sp.marks) && ![...body.querySelectorAll(PLACEHOLDER)].some((el) => el.checkVisibility())) sp.marks.wholeScreen = now()
   }, 25)
 
   /*
@@ -460,10 +463,10 @@
       app,
       timings: sp.timings,
       // desk-reopen: every question both ways, for app-speed.mjs to find the Desk's own and when they were answered.
-      ...(label.startsWith('desk-reopen') || label.endsWith('-reopen') ? { wire: sp.asks() } : {}),
-      // A Ship reopen leg: what this open would put in a copy (above), and this document's start, so the Peek tab's
-      // refusals can be told apart by time (app-speed.mjs --with-peek).
-      ...(label.startsWith('ship-') && label.endsWith('-reopen') ? { kept: [...sp.kept], lists: [...sp.lists], origin: sp.first } : {}),
+      ...(label.startsWith('desk-reopen') || label.endsWith('-reopen') || label.endsWith('-reload') ? { wire: sp.asks() } : {}),
+      // A Ship or Leaf reopen or reload leg: what this open would put in a copy (above), and this document's start, so
+      // the Peek tab's refusals can be told apart by time (app-speed.mjs --with-peek).
+      ...(/^(ship|leaf)-.+-(reopen|reload)$/.test(label) ? { kept: [...sp.kept], lists: [...sp.lists], origin: sp.first } : {}),
       statuses: reads.reduce((s, h) => ({ ...s, [h.status ?? h.error ?? 'pending']: (s[h.status ?? h.error ?? 'pending'] ?? 0) + 1 }), {}),
       refusals: sp.refusals.filter((r) => r.at >= from),
       ...(sp.squeeze ? { squeeze: sp.squeeze } : {}),

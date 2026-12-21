@@ -166,19 +166,39 @@ const mb1 = (x) => (x == null ? '–' : `${x.toFixed(1)} MB`)
 
 /** Ship's reopen legs as a table, medians per screen, then one visit to every screen measured against the copy's limits. */
 export function shipReopenTable(result) {
-  const legs = Object.keys(result.rows).filter((l) => l.startsWith('ship-') && l.endsWith('-reopen'))
+  return reopenLegsTable(result, 'ship')
+}
+
+/**
+ * Leaf's reopen legs ("Leaf opens instantly", milestone 1): each screen opened, then again in a new tab (`-reopen`)
+ * and by a reload (`-reload`), as Ship's, with what Leaf's own timing said it kept.
+ */
+export function leafReopenTable(result) {
+  return reopenLegsTable(result, 'leaf')
+}
+
+/** One app's reopen and reload legs, `<app>-<screen>-reopen|reload`. */
+const isReopenLeg = (app) => (l) => l.startsWith(`${app}-`) && /-(reopen|reload)$/.test(l)
+
+function reopenLegsTable(result, app) {
+  const legs = Object.keys(result.rows).filter(isReopenLeg(app))
+  const keptSaid = app === 'leaf'
   const withPeek = legs.some((l) => result.rows[l].some((r) => r.peekRefusals))
   const livedIn = legs.some((l) => result.rows[l].some((r) => r.copy))
+  const App = app === 'leaf' ? 'Leaf' : 'Ship'
   const lines = [
-    `| Screen | Runs | Drawn | Whole screen | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: Ship${withPeek ? ' / Peek' : ''} |${livedIn ? ' Reopened from a copy of |' : ''}`,
-    `| --- | --- | --- | --- | --- | --- | --- | --- | --- |${livedIn ? ' --- |' : ''}`,
+    `| Screen | Runs | Drawn | Whole screen | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: ${App}${withPeek ? ' / Peek' : ''} |${livedIn ? ' Reopened from a copy of |' : ''}${keptSaid ? ' Leaf said kept |' : ''}`,
+    `| --- | --- | --- | --- | --- | --- | --- | --- | --- |${livedIn ? ' --- |' : ''}${keptSaid ? ' --- |' : ''}`,
   ]
   for (const leg of legs) {
     const runs = result.rows[leg]
     const ss = runs.map(shipReopenSummary).filter(Boolean)
     const never = ss.filter((s) => s.drawn === null).length
     const refused = `${ss.reduce((n, s) => n + s.refusedShip, 0)}${withPeek ? ` / ${ss.reduce((n, s) => n + (s.refusedPeek ?? 0), 0)}` : ''}`
-    lines.push(`| ${leg.replace(/^ship-|-reopen$/g, '')} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.whole)))} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |${livedIn ? ` ${mid(ss.map((s) => s.copyEvents))?.toLocaleString('en') ?? '–'} events, ${mb1(mid(ss.map((s) => s.copyMb)))} |` : ''}`)
+    // What the app's own page-open timing said about the copy on this open: false, true, or not said (an old bundle).
+    const said = keptSaid ? ` ${[...new Set(runs.map((r) => (r.app?.kept === undefined ? 'not said' : String(r.app.kept))))].join(', ')} |` : ''
+    const screen = app === 'ship' ? leg.replace(/^ship-|-reopen$/g, '') : leg.replace(/^leaf-/, '').replace(/-reopen$/, ', new tab').replace(/-reload$/, ', reload')
+    lines.push(`| ${screen} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.whole)))} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |${livedIn ? ` ${mid(ss.map((s) => s.copyEvents))?.toLocaleString('en') ?? '–'} events, ${mb1(mid(ss.map((s) => s.copyMb)))} |` : ''}${said}`)
   }
   // One visit to every screen measured: the same run of each leg, its sets joined, the largest run.
   const runCount = Math.max(0, ...legs.map((l) => result.rows[l].length))
@@ -192,7 +212,7 @@ export function shipReopenTable(result) {
   if (visit) lines.push('', `One visit to these ${legs.length} screens would put ${visit.events.toLocaleString('en')} events and ${visit.lists} lists in a copy, against its limits of ${COPY_MAX_EVENTS.toLocaleString('en')} and ${COPY_MAX_LISTS}${visit.events > COPY_MAX_EVENTS || visit.lists > COPY_MAX_LISTS ? ': OVER' : ''}. (Events counted as the copy keeps them, a replaceable one once; lists as distinct \`#d\` filters asked, an upper bound.)`)
   for (const leg of legs) for (const r of result.rows[leg]) {
     if (r.failure) lines.push(`- ${leg} failed: ${String(r.failure).slice(0, 200)}`)
-    for (const f of r.refusals ?? []) lines.push(`- ${leg}: Ship refused at ${s1(f.at)}: ${(f.body ?? f.path ?? '').slice(0, 100)}`)
+    for (const f of r.refusals ?? []) lines.push(`- ${leg}: ${App} refused at ${s1(f.at)}: ${(f.body ?? f.path ?? '').slice(0, 100)}`)
     for (const f of r.peekRefusals ?? []) lines.push(`- ${leg}: Peek refused at ${s1(f.wall - r.origin)}: ${(f.body ?? f.path ?? '').slice(0, 100)}`)
   }
   return lines.join('\n')
@@ -200,7 +220,8 @@ export function shipReopenTable(result) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const result = JSON.parse(readFileSync(process.argv[2], 'utf8'))
-  if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(shipReopenTable(result))
+  if (Object.keys(result.rows).some(isReopenLeg('ship'))) console.log(shipReopenTable(result))
+  if (Object.keys(result.rows).some(isReopenLeg('leaf'))) console.log(leafReopenTable(result))
   const runs = result.rows['desk-reopen'] ?? []
   if (runs.length) console.log(reopenTable(runs))
   for (const [i, r] of runs.entries()) {
