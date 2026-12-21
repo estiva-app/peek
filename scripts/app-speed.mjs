@@ -2,7 +2,7 @@
  * How long Leaf, Ship and the Estiva agent take to show a page, on production — the measure every issue in "Apps
  * read only what they show" proves its Done when with (APP-1). Run it before and after a change, the same way.
  *
- *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,ship-*-reopen,leaf-home,ship-move,desk-move,leaf-move] [--runs 5]
+ *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,ship-*-reopen,leaf-home,leaf-{home,doc,topic,from-peek}-{reopen,reload},ship-move,desk-move,leaf-move] [--runs 5]
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
  *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
  *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
@@ -82,7 +82,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { freezeBehind, freezeGrew, freezeInProfile, freezeLines, longestFreeze, LONG_FREEZE_MS } from './app-speed-freeze.mjs'
-import { reopenTable, shipReopenTable } from './app-speed-reopen.mjs'
+import { leafReopenTable, reopenTable, shipReopenTable } from './app-speed-reopen.mjs'
 
 const run = promisify(execFile)
 const args = process.argv.slice(2)
@@ -369,15 +369,45 @@ const moveLeg = (leg) => {
     ...report(leg)]
 }
 
+/*
+  Leaf's opens as Miky ("Leaf opens instantly", milestone 1): each screen opened cold and left until both doors are
+  quiet, then opened again in the same browser, either in a new tab with the first one closed (`-reopen`) or by the
+  browser's reload of that tab (`-reload`). The report is the second open's alone: when it was drawn, when it was
+  current, its reads and MB, and what it would put in a copy, against the copy's limit (app-speed-reopen.mjs). Until
+  Leaf keeps a copy the second open is a whole open again: the baseline the project is measured against. Run them
+  --as miky --session <file> --pause 75; read state is refused at the relay, so nothing they open turns read.
+  `leaf-from-peek-*` is Weekly Plans opened from its Peek conversation ("Open ↗"), the new tab by the
+  same click again in the same Peek tab, the Leaf tab closed first (`--back`), so no second Peek tab reads meanwhile.
+*/
+const LEAF = 'https://leaf.estiva.app'
+// Miky's Performance initiative, in Estiva HQ: two of its rows, a document and a project, drawn once its lists are read.
+const LEAF_TOPIC = { path: '/topic/c3ab408a-e9ca-40be-85e9-cae4a86e985d', texts: ['Intelligence planning', 'Ship opens instantly'] }
+// Weekly Plans' conversation in Peek, at /document/<d> (its /topic/<address> draws nothing since the Teams rework), and
+// the conversation's "Open in Leaf" (a new tab at Leaf's /o/<naddr>): not the first Leaf link on the page, which can be
+// a link to one of its blocks inside a message.
+const WEEKLY_IN_PEEK = `https://peek.estiva.app/document/${WEEKLY.address.split(':')[2]}`
+const OPEN_IN_LEAF = `document.querySelector('main a[aria-label="Open in Leaf"]')`
+const PEEK_TO_LEAF = ['--until', `!!${OPEN_IN_LEAF}`, '--follow', `${OPEN_IN_LEAF}.click()`]
+const LEAF_SCREENS = {
+  'leaf-home': { first: ['--base', LEAF, '--url', '/'], tab: ['--tab', '/'] },
+  'leaf-doc': { first: ['--base', LEAF, '--url', MEETING.path], tab: ['--tab', MEETING.path] },
+  'leaf-topic': { first: ['--base', LEAF, '--url', LEAF_TOPIC.path], tab: ['--tab', LEAF_TOPIC.path] },
+  'leaf-from-peek': { first: ['--base', 'https://peek.estiva.app', '--url', WEEKLY_IN_PEEK, ...PEEK_TO_LEAF], tab: ['--back', '-', ...PEEK_TO_LEAF] },
+}
+const leafAgain = (screen, way) => {
+  const { first, tab } = LEAF_SCREENS[screen]
+  return [...first, ...settle(150000), ...wholeAll, '--wait', '5000',
+    ...(way === 'reopen' ? tab : ['--reload', '-']), ...settle(150000), ...wholeAll, ...report(`${screen}-${way}`)]
+}
+
 const LEGS = {
   ...Object.fromEntries(Object.keys(MOVES).map((leg) => [leg, () => moveLeg(leg)])),
+  ...Object.fromEntries(Object.keys(LEAF_SCREENS).flatMap((screen) => ['reopen', 'reload'].map((way) => [`${screen}-${way}`, () => leafAgain(screen, way)]))),
   // Leaf's Home in a new tab, the Leaf wait Miky named (7.6 s, 8 Dec): its Recent list.
   'leaf-home': () => ['--base', 'https://leaf.estiva.app', '--url', '/', ...settle(150000), ...whole, ...report('leaf-home')],
   weekly: () => ['--base', 'https://leaf.estiva.app', '--url', WEEKLY.path, ...settle(150000), ...whole, ...report('weekly')],
   meeting: () => ['--base', 'https://leaf.estiva.app', '--url', MEETING.path, ...settle(150000), ...whole, ...report('meeting')],
-  'weekly-from-peek': () => ['--base', 'https://peek.estiva.app', '--url', `/topic/${WEEKLY.address}`,
-    '--until', `!!document.querySelector('a[href^="https://leaf.estiva.app/"]')`,
-    '--follow', `document.querySelector('a[href^="https://leaf.estiva.app/"]').click()`,
+  'weekly-from-peek': () => ['--base', 'https://peek.estiva.app', '--url', WEEKLY_IN_PEEK, ...PEEK_TO_LEAF,
     ...settle(150000), ...whole, ...report('weekly-from-peek')],
   'ship-project': () => ['--base', 'https://ship.estiva.app', '--url', SHIP_PROJECT, ...settle(60000), ...whole, ...report('ship-project')],
   'ship-issue': () => ['--base', 'https://ship.estiva.app', '--url', SHIP_ISSUE, ...settle(60000), ...whole, ...report('ship-issue')],
@@ -658,10 +688,12 @@ if (args.includes('--compare')) {
   if (AS !== 'miky') for (const leg of legs) if (MOVES[leg]) throw new Error(`--legs ${leg} moves to one of Miky's files: run it --as miky --session <file>`)
   const awaitList = [...SHIP_AWAIT]
   // Before Weekly Plans' entry, whose path pattern takes any Leaf page.
-  if (legs.includes('meeting') || legs.includes('leaf-move')) awaitList.push(['^leaf\\.', `^/document/(.*-)?${escapeRe(MEETING.id)}$`, MEETING.texts])
-  // Leaf's Home (EVE-6): its Recent list's heading, drawn once the list is read.
-  if (legs.includes('leaf-home')) awaitList.push(['^leaf\\.', '^/$', ['RECENT']])
-  if (legs.some((l) => l.startsWith('weekly') || l === 'peek' || l === 'leaf-move')) {
+  if (legs.some((l) => l === 'meeting' || l === 'leaf-move' || l.startsWith('leaf-doc-'))) awaitList.push(['^leaf\\.', `^/document/(.*-)?${escapeRe(MEETING.id)}$`, MEETING.texts])
+  // Leaf's Home (EVE-6): the first row of its Recent list. Not the heading alone, which Leaf draws before the list is
+  // read (over skeleton rows), nor its connection line ("Signing in to …"), which can sit under the heading first.
+  if (legs.some((l) => l === 'leaf-home' || l.startsWith('leaf-home-'))) awaitList.push(['^leaf\\.', '^/$', [{ re: 'RECENT\\n(?!(Connecting|Signing in|Reconnecting|Could not connect|Connected) to )[^\\n]+' }]])
+  if (legs.some((l) => l.startsWith('leaf-topic-'))) awaitList.push(['^leaf\\.', `^/topic/(.*-)?${escapeRe(LEAF_TOPIC.path.split('/').pop())}$`, LEAF_TOPIC.texts])
+  if (legs.some((l) => l.startsWith('weekly') || l === 'peek' || l === 'leaf-move' || l.startsWith('leaf-from-peek-'))) {
     const texts = await weeklyTexts()
     console.error(`Weekly Plans: waiting for ${JSON.stringify(texts)}`)
     awaitList.push(['^leaf\\.', '^/(document|f)/', texts])
@@ -683,7 +715,7 @@ if (args.includes('--compare')) {
   for (const leg of legs) if (PAGES[leg]) awaitList.unshift(['^peek\\.', `${escapeRe(PAGES[leg][0].split('?')[0].replace(/^\/(topic|document)\//, '/'))}/?$`, [PAGES[leg][1]]])
   const awaitFile = join(scratch, 'recorder.js')
   // desk-reopen's extra recording (every socket frame's moment, the page's changes) stays off for the other legs.
-  const watch = legs.some((l) => l.includes('-reopen')) ? 'window.__spWatch = true;\n' : ''
+  const watch = legs.some((l) => l.includes('-reopen') || l.endsWith('-reload')) ? 'window.__spWatch = true;\n' : ''
   if (WITH_PEEK && !legs.every((l) => SHIP_SCREENS[l.replace(/-reopen$/, '')] && l.endsWith('-reopen'))) throw new Error('--with-peek measures the ship-*-reopen legs only')
   // `--pause <s>`: a rest before each browser leg but the first, so one leg's reads do not spend the next one's quota
   // (about 75 s as Miky).
@@ -723,6 +755,7 @@ if (args.includes('--compare')) {
   if (result.rows['desk-reopen']) console.log(`\nReopen of the Desk from the copy (${result.as}):\n${reopenTable(result.rows['desk-reopen'])}`)
   if (result.rows['desk-reopen-beside-ship']) console.log(`\nReopen of the Desk just after Ship's (${result.as}):\n${reopenTable(result.rows['desk-reopen-beside-ship'])}`)
   if (Object.keys(result.rows).some((l) => l.startsWith('ship-') && l.endsWith('-reopen'))) console.log(`\nReopen of Ship (${result.as}):\n${shipReopenTable(result)}`)
+  if (Object.keys(result.rows).some((l) => LEAF_SCREENS[l.replace(/-(reopen|reload)$/, '')])) console.log(`\nReopen and reload of Leaf (${result.as}):\n${leafReopenTable(result)}`)
   console.error(`\nRaw runs: ${out}`)
   // A long freeze names the functions behind it by itself (EVE-10), from further opens of that leg with the profiler on.
   // Never one of the runs above: the profiler changes how fast the page runs. After the tables, which do not wait for it.

@@ -88,10 +88,10 @@ const usage = `usage: probe.mjs --as <qa1|qa2|qa3|name> [--session file] [--base
   [--tapped-ago s] [--last-used-ago s] [--relogin -] [--start signed-out] [--key none]
   [--url path] [--click label] [--fill label=text] [--press key] [--type text] [--hover css] [--tap css (needs PROBE_PHONE=1 or PROBE_TOUCH=1)] [--drag "from => to"]
   [--wait ms] [--until expr] [--timeout ms] [--eval expr] [--screenshot file] [--cpu start|file] [--net file]
-  [--init file] [--tab path] [--also path] [--window path] [--switch -] [--follow expr]
+  [--init file] [--tab path] [--also path] [--window path] [--switch -] [--follow expr] [--reload -]
   [--refuse text[|text…]] [--refuse-e id[|id…]] [--refuse-kind kind[|kind…]] [--refuse-hold ms]`
 
-const STEPS = new Set(['--click', '--fill', '--press', '--type', '--hover', '--tap', '--drag', '--wait', '--until', '--eval', '--screenshot', '--cpu', '--tab', '--also', '--window', '--switch', '--relogin', '--follow'])
+const STEPS = new Set(['--click', '--fill', '--press', '--type', '--hover', '--tap', '--drag', '--wait', '--until', '--eval', '--screenshot', '--cpu', '--tab', '--also', '--window', '--switch', '--relogin', '--follow', '--reload', '--back'])
 const options = { base: 'https://peek.estiva.app', id: 'https://id.estiva.app', url: '/', timeout: '30000' }
 /** The page's DevTools session, opened by the first `--cpu` step. */
 let cdp = null
@@ -281,6 +281,8 @@ try {
   let page = context.pages()[0] ?? (await context.newPage())
   /** The tab `--also` left open, which `--switch` returns to. */
   let other = null
+  // The tab a --follow click was made in, for --back.
+  let opener = null
   // Every WebSocket the tab opens, and whether it closed before the run ended:
   // "one relay connection per tab" is otherwise invisible from the page.
   report.sockets = []
@@ -441,9 +443,27 @@ try {
         // and act in the tab it opens from then on, whatever its origin. Not checked for a sign-in: the other app's
         // own sign-in is part of what app-speed.mjs measures.
         entry.clickedAt = Date.now()
+        opener = page
         ;[page] = await Promise.all([context.waitForEvent('page', { timeout: 10000 }), page.evaluate(value)])
         watchErrors(page)
         await page.waitForLoadState('domcontentloaded')
+        entry.result = page.url()
+      } else if (step === 'reload') {
+        // --reload <any>: the browser's reload of this tab, as a person presses it — same tab, same sessionStorage,
+        // and every page's --init script again. Signed in again before the next step, like --tab.
+        servedAfterTab()
+        await page.reload()
+        entry.result = await signedIn(page, page.url())
+        if (!entry.result) throw new Error(`not signed in after the reload; ended on ${page.url()}`)
+      } else if (step === 'back') {
+        // --back <any>: close this tab and act again in the tab that opened it with --follow, which stayed open all
+        // along — a person closing the Leaf tab and clicking "Open ↗" in Peek again, with no second Peek tab reading.
+        if (!opener || opener.isClosed()) throw new Error('--back needs a tab opened with --follow, its opener still open')
+        servedAfterTab()
+        await page.close()
+        page = opener
+        opener = null
+        await page.bringToFront()
         entry.result = page.url()
       } else if (step === 'switch') {
         if (!other) throw new Error('--switch needs a tab opened with --also')
