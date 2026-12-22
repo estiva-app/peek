@@ -379,6 +379,24 @@ try {
         return route.fulfill({ response, body })
       },
     )
+    // The app reports a refused write to Estiva ID's /report, which passes it to Sentry. The run made this refusal, so
+    // its report is kept in `report.heldReports` and never sent: 150 of them read as "a save as the agent is refused
+    // (http-401)" and were filed as bugs in all three apps (PEE-116, SHI-94). A crash, a failed read, or a refusal
+    // with another code is still sent.
+    report.heldReports = []
+    await context.route(
+      (url) => url.origin === idOrigin.origin && url.pathname === '/report',
+      (route) => {
+        let sent = null
+        try {
+          sent = JSON.parse(route.request().postData() ?? '')
+        } catch {}
+        const ours = sent?.how === 'refused' && report.refused.some(({ status }) => sent.named === `http-${status}`)
+        if (!ours) return route.fallback()
+        report.heldReports.push({ at: Date.now(), named: sent.named, screen: sent.screen })
+        return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } })
+      },
+    )
   }
 
   // PROBE_HOOK=<url>: `window.__probeHook(query)` GETs `<url><query>` from node and returns the text, for a run
