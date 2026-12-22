@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -46,6 +46,21 @@ describe('a link into Peek', () => {
     open()
     expect(await screen.findByText(UNOPENABLE)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('opened while the server restarts says to wait, then opens (PEE-99)', async () => {
+    vi.useFakeTimers()
+    try {
+      place.read.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      place.read.mockResolvedValue({ folder: 'dm', dm: 'cath' })
+      open()
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)))
+      expect(screen.getByText('Wait a moment…')).toBeTruthy()
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)))
+      expect(screen.getByText('the conversation')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('that names nothing Peek can open still says so', async () => {

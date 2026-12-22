@@ -423,6 +423,20 @@ describe('useFileConversation — a new root keeps the conversation (SID-1)', ()
     await waitFor(() => expect(result.current.state).toEqual({ failed: 'rate_limited' }))
   })
 
+  it('a first read made while the relay restarts keeps loading, then draws (PEE-99)', async () => {
+    vi.useFakeTimers()
+    try {
+      relay.read.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const { result } = mount({ container, rootIds: ['r1'] })
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)))
+      expect(result.current.state).toBe('loading')
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)))
+      expect(result.current.state).toHaveProperty('roots')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('the copy on the device draws a first open until the relay answers, and only the relay’s is held (PEE-4)', async () => {
     let answer: () => void = () => {}
     relay.read.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve({ value: two, events: [] }))))

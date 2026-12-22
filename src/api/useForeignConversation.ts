@@ -10,6 +10,7 @@ import {
   type RelayFailureKind,
 } from '@/nostr/relayRead'
 import { recordReadFailure } from '@/nostr/freshness'
+import { waitingOutAway } from '@/nostr/relayAway'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { createListingCache, type ListingLoad } from '@/platform/listingCache'
 import { useListing } from '@/platform/useListing'
@@ -97,7 +98,9 @@ function useResolvedForeign(naddr: string | null | undefined): {
         the tree's expanded project lists no archived issue.
       */
       // A relay that never answered is a failure the page says and reports; nothing found is a file you can't open (PRI-15).
-      return resolveObject(target, { archivedWith: true }, 'throw')
+      const resolve = () => resolveObject(target, { archivedWith: true }, 'throw')
+      // With nothing to draw yet, a relay that is restarting or busy is waited out first (PEE-99).
+      return (resolvedCache.peek(target)?.value === undefined ? waitingOutAway(resolve) : resolve())
         // A Ship project placed by `buzz-channel` resolves with its Folder too (interop 0.61, PEE-33).
         .then((object) => ({ ok: true as const, value: object }))
         .catch((error: unknown) => {
@@ -313,7 +316,7 @@ export function useFileAddress(word: string, identifier: string | null | undefin
   useEffect(() => {
     if (!identifier || knownAddresses.has(identifier)) return
     let cancelled = false
-    resolveFileAddress(word, identifier)
+    waitingOutAway(() => resolveFileAddress(word, identifier))
       .then((address) => {
         if (address) knownAddresses.set(identifier, address)
         return { identifier, address }

@@ -10,6 +10,7 @@ import { FilePage } from '@/pages/FilePage'
 import { channelDestination } from '@/lib/legacyTopicLinks'
 import { loadFailure, WAITING_LINE } from '@estiva-app/conversation'
 import { useSignerSilent } from '@/nostr/deviceKeys'
+import { useRelayAway, waitingOutAway } from '@/nostr/relayAway'
 import { classifyRelayFailure, RelayReadError } from '@/nostr/relayRead'
 import { EmptyState } from '@estiva-app/ui'
 
@@ -50,6 +51,7 @@ export function ObjectPage() {
   useRouteWords()
   const [state, setState] = useState<ReferencePlace | 'looking' | 'unopenable' | { failed: unknown }>('looking')
   const signerSilent = useSignerSilent()
+  const relayAway = useRelayAway()
   // Bumped by "Try again".
   const [attempt, setAttempt] = useState(0)
 
@@ -66,7 +68,7 @@ export function ObjectPage() {
       passed through untouched.
     */
     const decoded = decodeURIComponent(ref)
-    placeForReference(eventIdFromRef(decoded) ?? decoded)
+    waitingOutAway(() => placeForReference(eventIdFromRef(decoded) ?? decoded))
       .then((place) => {
         if (cancelled) return
         /*
@@ -100,8 +102,8 @@ export function ObjectPage() {
     }
   }, [ref, placeForReference, setPendingTopicMessage, attempt])
 
-  // Outside the frame, so the wait on the signer is said here.
-  if (state === 'looking') return <ObjectPageView state={signerSilent ? 'waiting' : 'looking'} />
+  // Outside the frame, so the wait on the signer or the relay is said here.
+  if (state === 'looking') return <ObjectPageView state={signerSilent || relayAway ? 'waiting' : 'looking'} />
   if (state === 'unopenable') return <ObjectPageView state="unopenable" />
   if ('failed' in state) {
     const retry = () => {

@@ -38,6 +38,7 @@ import {
   type RelayFailureKind,
 } from '@/nostr/relayRead'
 import { recordReadFailure } from '@/nostr/freshness'
+import { waitingOutAway } from '@/nostr/relayAway'
 import { REFRESH_INTERVAL_MS, useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { useLiveFile } from '@/nostr/useLiveFile'
 import { TOPIC_NOT_CREATED, waitOnTopic } from './pendingTopics'
@@ -686,7 +687,8 @@ export function useFileConversation(
               .catch(() => {})
           }
           const whole = container.kind === 'file' && !paged ? first : query
-          const read = await readConversation(container, toRead, whole)
+          // Nothing is held yet: a relay that is restarting or busy is waited out (PEE-99).
+          const read = await waitingOutAway(() => readConversation(container, toRead, whole))
           sentBeforeRead.delete(key)
           // A catch-up that settled meanwhile is newer than this.
           await holdRead(where, read, startedAt, () => conversations.value(key) === before)
