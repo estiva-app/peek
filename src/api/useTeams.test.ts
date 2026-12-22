@@ -10,7 +10,7 @@ import { encodeNpub, type SignedEvent } from '@estiva-app/protocol'
 import { signed } from '@/test/wireRelay'
 import { topicFollowingOf } from './placeDots'
 import { topicFollowTarget } from './usePlaceFollow'
-import { chatHasUnread, chatNews, leavesTopicIn, mayChangeTopicIn, mayMove, teamFactsOf, teamFilesOf, teamOf, type Team } from './useTeams'
+import { chatHasUnread, chatNews, leavesTopicIn, mayChangeTopicIn, mayMove, mayStartTopicIn, teamFactsOf, teamFilesOf, teamOf, type Team } from './useTeams'
 import type { TeamsRead } from '@/nostr/teams'
 
 const RELAY = 'b'.repeat(64)
@@ -155,6 +155,16 @@ describe('mayChangeTopicIn (TOPI-5)', () => {
   it('offers it while the team is not held: a refusal then says why', () => {
     expect(mayChangeTopicIn(null, TEAM)).toBe(true)
     expect(mayChangeTopicIn([], TEAM)).toBe(true)
+  })
+})
+
+describe('mayStartTopicIn (PEE-122)', () => {
+  it('offers a team’s topics to its members only, an open team’s too, and by its front as by itself', () => {
+    const FRONT = 'f'.repeat(8) + '-0000-4000-8000-000000000000'
+    const privateTeam: FolderSummary = { ...folder, private: true, front: FRONT }
+    expect(mayStartTopicIn([teamOf(folder, read([MIKY]), MIKY)], TEAM)).toBe(true)
+    expect(mayStartTopicIn([teamOf(folder, read([MIKY]), KATERINA)], TEAM)).toBe(false)
+    expect(mayStartTopicIn([teamOf(privateTeam, read([MIKY]), KATERINA)], FRONT)).toBe(false)
   })
 })
 

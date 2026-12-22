@@ -25,14 +25,14 @@ const everyTeam = [
   { id: PRIVATE, isMember: false, private: true },
 ]
 
-/** The teams this tab holds: null until the first read lands. */
-const held: { teams: typeof everyTeam | null } = { teams: everyTeam }
+/** The teams this tab holds: null until the first read lands, or when it failed. */
+const held: { teams: typeof everyTeam | null; failed: boolean } = { teams: everyTeam, failed: false }
 
 vi.mock('@/api', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/api')),
   useForeignObjects: () => ({ createTopic: vi.fn() }),
   useFolders: () => ({ folders }),
-  useTeams: () => ({ teams: held.teams, failed: false, reload: async () => {} }),
+  useTeams: () => ({ teams: held.teams, failed: held.failed, reload: async () => {} }),
   useCurrentUser: () => ({ id: 'a'.repeat(64) }),
 }))
 vi.mock('@/lib/toast', () => ({ useToast: () => ({ showToast: vi.fn() }) }))
@@ -61,6 +61,7 @@ const offered = (column: 'folders' | 'topics', defaultFolder?: string) => {
 
 afterEach(() => {
   held.teams = everyTeam
+  held.failed = false
 })
 
 describe('New topic from a column header', () => {
@@ -85,6 +86,12 @@ describe('New topic from a column header', () => {
     held.teams = everyTeam
     rerender(dialog('folders', FOLLOWED))
     expect(await choices()).toEqual({ chosen: 'Design', options: ['Design'] })
+  })
+
+  it('when your teams could not be read, still opens and offers every team, for the relay to answer', async () => {
+    held.teams = null
+    held.failed = true
+    expect(await offered('folders', MINE)).toEqual({ chosen: 'Design', options: ['Sales', 'Design', 'Leadership'] })
   })
 
   it('from Initiatives offers any open team, and no private one you are outside of', async () => {
