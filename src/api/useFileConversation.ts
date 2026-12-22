@@ -8,12 +8,11 @@ import {
   applyHeardEvents,
   applyLiveEvents,
   catchUpConversation,
-  confirmOwnEvent,
   readConversation,
-  showOwnEvent,
-  withdrawOwnEvent,
 } from '@/nostr/conversationCatchUp'
-import { announceFileNews, conversationKey, conversationsFor } from './conversations'
+import { keepingEvents, type ReadConversation } from '@/nostr/heldKinds'
+import { announceFileNews, conversationKey, conversationsFor, viewerConversations } from './conversations'
+import { confirmOwn, conversationShown, drawMeanwhile, drawOwn, dropConversation, holdRead, onlySent, withdrawOwn, type ConversationAt } from './ownEvents'
 import { KIND, type Embed, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import {
   composeCommentAsViewer,
@@ -96,13 +95,13 @@ type Viewer = NonNullable<ReturnType<ReturnType<typeof useRelayViewer>>>
 
 /** The comment a held reply answers, by id: an edit of the reply earns no `q` for it, as the reply's send did not. */
 function parentIn(key: string, v: Viewer, id: string): string | undefined {
-  const replies = conversationsFor(v.relayUrl, v.token.pubkey).value(key)?.replies ?? {}
+  const replies = conversationShown(v.relayUrl, v.token.pubkey, key)?.replies ?? {}
   return Object.keys(replies).find((root) => replies[root].some((reply) => reply.id === id))
 }
 
 /** A message the conversation holds, by id — a comment or a reply at any depth: whose a reaction to it names (ACT-6). */
 function heldIn(key: string, v: Viewer, id: string): ConversationEvent | undefined {
-  const held = conversationsFor(v.relayUrl, v.token.pubkey).value(key)
+  const held = conversationShown(v.relayUrl, v.token.pubkey, key)
   if (!held) return undefined
   return held.roots.find((root) => root.id === id) ?? Object.values(held.replies).flat().find((reply) => reply.id === id)
 }
@@ -112,7 +111,7 @@ const REACTION_TARGET_NOT_HELD = 'This message is no longer here, so your reacti
 
 /** The Folder of the thread `id` opens, as the shared fold read it: where its resolve is written (§6.4, C51). */
 function folderIn(key: string, relayUrl: string, pubkey: string, id: string): string | undefined {
-  return conversationsFor(relayUrl, pubkey).value(key)?.threads[id]?.folder
+  return conversationShown(relayUrl, pubkey, key)?.threads[id]?.folder
 }
 
 /** Your own messages drawn and not yet answered by the relay, by id, with the answer to come. */
@@ -177,7 +176,8 @@ export async function loadConversationAhead(
   rootIds: readonly string[],
   at: { relayUrl: string; token: StoredToken },
 ): Promise<'read' | 'held' | 'syncing'> {
-  const conversations = conversationsFor(at.relayUrl, at.token.pubkey)
+  const held = viewerConversations(at.relayUrl, at.token.pubkey)
+  const conversations = held.store
   const key = conversationKey(container)
   if (conversations.value(key) !== undefined) return 'held'
   if (syncs.has(key)) return 'syncing'
@@ -190,8 +190,9 @@ export async function loadConversationAhead(
     if (conversations.value(key) !== undefined) return
     try {
       const startedAt = Date.now()
-      const { value, events } = await readConversation(container, [...rootIds], query)
-      if (conversations.value(key) === undefined) conversations.replace(key, value, events, startedAt)
+      const read = await readConversation(container, [...rootIds], query)
+      const where = { viewer: held, container, rootIds, query }
+      await holdRead(where, read, startedAt, () => conversations.value(key) === undefined)
     } catch (error) {
       failed = { error }
     }
@@ -261,11 +262,19 @@ export function conversationActions({
     return result
   }
 
+  /** Where your own events are drawn: this conversation, as this viewer reads it. */
+  const placeOf = (v: Viewer, where: ConversationContainer): ConversationAt => ({
+    viewer: viewerConversations(v.relayUrl, v.token.pubkey),
+    container: where,
+    rootIds: ids ? ids.split(',') : [],
+    query: viewerQuery(v.relayUrl, v.token),
+  })
+
   /*
     A message or a reply (OPT-6): built, drawn under the id it will have, then
     signed and sent. Nothing is read after it — the socket's echo of it is
-    already held. Drawn only into a conversation that is held; one still on
-    its first read finds it by a catch-up once the relay has it.
+    already held. Into a conversation still on its first read too (PEE-111,
+    `drawOwn`), which a catch-up then follows once the relay has it.
   */
   const send = async (args: Omit<ComposeArgs, 'container'>): Promise<WriteResult> => {
     if (args.parent) {
@@ -327,7 +336,7 @@ export function conversationActions({
       } catch (error) {
         console.warn('[nostr] building a change failed:', error)
         if (drafted) {
-          await withdrawOwnEvent(conversationsFor(v.relayUrl, v.token.pubkey), key, container, ids ? ids.split(',') : [], drafted, viewerQuery(v.relayUrl, v.token)).catch(
+          await withdrawOwn(placeOf(v, container), drafted).catch(
             (failure: unknown) => console.warn('[nostr] withdrawing your draft failed:', failure),
           )
         }
@@ -349,19 +358,20 @@ export function conversationActions({
   /** A change drawn before its signed event is built: its id when it was drawn. */
   const drawDraft = async (v: Viewer, draft: (v: Viewer) => Promise<UnsignedEvent>): Promise<string | undefined> => {
     if (!container || !key) return undefined
-    const conversations = conversationsFor(v.relayUrl, v.token.pubkey)
-    const roots = ids ? ids.split(',') : []
-    const query = viewerQuery(v.relayUrl, v.token)
+    const at = placeOf(v, container)
     let id: string | undefined
     try {
       const event = await draft(v)
       id = await eventIdOf(event)
-      const shown = await showOwnEvent(conversations, key, container, roots, { ...event, id, sig: '' }, query)
-      return shown ? id : undefined
+      const shown = await drawOwn(at, { ...event, id, sig: '' })
+      if (shown) return id
+      // Not drawn, so nothing withdraws it later: it must not wait for the read either, beside the signed one.
+      await withdrawOwn(at, id)
+      return undefined
     } catch (error) {
       console.warn('[nostr] drawing your change failed:', error)
       // Withdrawn even so, as `publishOwn` does: the draw may have merged it before its fold threw.
-      if (id) await withdrawOwnEvent(conversations, key, container, roots, id, query).catch((failure: unknown) => console.warn('[nostr] withdrawing your draft failed:', failure))
+      if (id) await withdrawOwn(at, id).catch((failure: unknown) => console.warn('[nostr] withdrawing your draft failed:', failure))
       return undefined
     }
   }
@@ -369,14 +379,13 @@ export function conversationActions({
   /*
     Signed and sent while it is drawn; the relay's answer confirms it or takes
     it out again. Nothing is read after an accepted one — the socket's echo of
-    it is already held — unless it could not be drawn. A draft drawn under
+    it is already held — unless it could not be drawn, or the conversation is
+    still on its first read. A draft drawn under
     another id is taken out once this one is in.
   */
   const publishOwn = async (v: Viewer, event: UnsignedEvent, id: string, refusal: string, drafted?: string): Promise<WriteResult> => {
     if (!container || !key) return SIGNED_OUT
-    const conversations = conversationsFor(v.relayUrl, v.token.pubkey)
-    const roots = ids ? ids.split(',') : []
-    const query = viewerQuery(v.relayUrl, v.token)
+    const at = placeOf(v, container)
     /*
       Into a topic just started (PEE-6): drawn now, sent once the topic is
       written, and not sent at all if it is refused — its text goes back to
@@ -391,20 +400,21 @@ export function conversationActions({
     sending.set(id, flight)
     const drawn =
       drafted === id ||
-      (await showOwnEvent(conversations, key, container, roots, { ...event, id, sig: '' }, query).catch((error: unknown) => {
+      (await drawOwn(at, { ...event, id, sig: '' }).catch((error: unknown) => {
         console.warn('[nostr] drawing your own event failed:', error)
         return false
       }))
     if (drafted && drafted !== id) {
-      await withdrawOwnEvent(conversations, key, container, roots, drafted, query).catch((error: unknown) =>
+      await withdrawOwn(at, drafted).catch((error: unknown) =>
         console.warn('[nostr] withdrawing your draft failed:', error),
       )
     }
     const result = await flight
     sending.delete(id)
     if (result.ok && result.id === id) {
-      confirmOwnEvent(id)
-      if (!drawn) void sync()
+      confirmOwn(at, id)
+      // Not held, or held by a read that lacks it: its first read may have failed, or landed without it.
+      if (!drawn || !at.viewer.store.ids(key).includes(id)) void sync()
       return result
     }
     /*
@@ -412,7 +422,7 @@ export function conversationActions({
       relay holds is found by a catch-up. Withdrawn even when the draw
       failed, which may have merged it before its fold threw.
     */
-    await withdrawOwnEvent(conversations, key, container, roots, id, query).catch((error: unknown) =>
+    await withdrawOwn(at, id).catch((error: unknown) =>
       console.warn('[nostr] withdrawing your refused event failed:', error),
     )
     if (result.ok) void sync()
@@ -584,7 +594,7 @@ export function useFileConversation(
 } {
   const viewer = useRelayViewer()
   const v = viewer()
-  const store = v ? conversationsFor(v.relayUrl, v.token.pubkey) : null
+  const { store, drawn } = v ? viewerConversations(v.relayUrl, v.token.pubkey) : { store: null, drawn: null }
   // The conversation is the container's; the root ids are only what to read in it.
   const key = container ? conversationKey(container) : ''
   // The identity of the array changes every render; the comment ids do not.
@@ -604,15 +614,18 @@ export function useFileConversation(
   */
   const [failure, setFailure] = useState<{ key: string; failed: RelayFailureKind }>()
   /*
-    What is drawn while the first read from the relay is out, and never held:
-    the conversation as the copy on the device answers the same read (PEE-4),
-    or else a long file's newest comments (PEE-7). Whichever is drawn first
-    stays until the whole read lands. The store holds only the relay's whole
-    answer, so the catch-ups after it start from the relay's word.
+    What is drawn while the first read from the relay is out, and held apart
+    (`ViewerConversations.drawn`): the conversation as the copy on the device answers the same
+    read (PEE-4), or else a long file's newest comments (PEE-7), with what you
+    send meanwhile (PEE-111). Whichever is drawn first stays until the whole
+    read lands. The store holds only the relay's whole answer, so the catch-ups
+    after it start from the relay's word.
   */
-  const [meanwhile, setMeanwhile] = useState<{ key: string; value: FileConversation }>()
-  const drawFirst = (key: string, value: FileConversation) =>
-    setMeanwhile((drawn) => (drawn?.key === key ? drawn : { key, value }))
+  const subscribeDrawn = useCallback(
+    (listener: () => void) => (drawn && key ? drawn.subscribe(key, listener) : () => {}),
+    [drawn, key],
+  )
+  const meanwhile = useSyncExternalStore(subscribeDrawn, () => (drawn && key ? drawn.value(key) : undefined))
 
   // Written in an effect rather than during render; read from a socket frame or a timer.
   const latestActivity = useRef(onActivity)
@@ -630,14 +643,18 @@ export function useFileConversation(
     const at = viewer()
     // Before the roots are known there is nothing to read; what the socket delivers meanwhile, the first read finds.
     if (!key || !container || !at || ids === null) return
-    const conversations = conversationsFor(at.relayUrl, at.token.pubkey)
+    const held = viewerConversations(at.relayUrl, at.token.pubkey)
+    const conversations = held.store
     const roots = ids ? ids.split(',') : []
     const query = viewerQuery(at.relayUrl, at.token)
+    const where: ConversationAt = { viewer: held, container, rootIds: roots, query }
     want(key, event)
     await coalesced(key, async () => {
       const asked = wanted.get(key)
       wanted.delete(key)
       if (!asked) return
+      // The first read's answer is in, or the conversation is not the viewer's: what was to be drawn meanwhile is not.
+      let over = false
       try {
         const before = conversations.value(key)
         if (before === undefined) {
@@ -645,10 +662,14 @@ export function useFileConversation(
           const startedAt = Date.now()
           const sent = sentBeforeRead.get(key) ?? []
           const toRead = [...new Set([...roots, ...sent])]
+          let drawnFirst = false
+          const drawFirst = (read: ReadConversation) => {
+            if (drawnFirst || conversations.value(key) !== undefined) return
+            drawnFirst = true
+            void drawMeanwhile(where, read, startedAt, () => !over)
+          }
           conversationFromCopy(container, roots, at.relayUrl, at.token)
-            .then((value) => {
-              if (conversations.value(key) === undefined) drawFirst(key, value)
-            })
+            .then(drawFirst)
             .catch(() => {})
           /*
             A long file's newest comments first (PEE-7): asking replies and decorations over every comment is
@@ -660,17 +681,16 @@ export function useFileConversation(
           const first = viewerQuery(at.relayUrl, at.token, 'first')
           const paged = container.kind === 'file' && toRead.length > FIRST_PAGE
           if (paged) {
-            await firstPageWith(container, toRead, first)
-              .then((value) => {
-                if (conversations.value(key) === undefined) drawFirst(key, value)
-              })
+            await keepingEvents(first, (reading) => firstPageWith(container, toRead, reading))
+              .then(drawFirst)
               .catch(() => {})
           }
           const whole = container.kind === 'file' && !paged ? first : query
-          const { value, events } = await readConversation(container, toRead, whole)
+          const read = await readConversation(container, toRead, whole)
           sentBeforeRead.delete(key)
           // A catch-up that settled meanwhile is newer than this.
-          if (conversations.value(key) === before) conversations.replace(key, value, events, startedAt)
+          await holdRead(where, read, startedAt, () => conversations.value(key) === before)
+          over = true
           return
         }
         const found = asked.catchUp
@@ -678,12 +698,9 @@ export function useFileConversation(
           : await applyLiveEvents(conversations, key, container, roots, asked.events, query)
         if (found.lost) {
           // The Folder is no longer the viewer's: nothing held is drawn again, and the page reads what it may now see.
-          conversations.drop(key)
-          // Nor the copy's: it is older still.
-          setMeanwhile(undefined)
+          dropConversation(where, key)
           const startedAt = Date.now()
-          const { value, events } = await readConversation(container, roots, query)
-          conversations.replace(key, value, events, startedAt)
+          await holdRead(where, await readConversation(container, roots, query), startedAt)
           latestActivity.current?.()
           if (container.kind === 'file') announceFileNews(container.address, { object: true, mentions: true, authors: [] })
           return
@@ -698,8 +715,8 @@ export function useFileConversation(
         if (isOutage(kind)) recordReadFailure(kind)
         console.warn('[nostr] file conversation read failed:', error)
         if (kind === 'not_a_member') {
-          conversations.drop(key)
-          setMeanwhile(undefined)
+          over = true
+          dropConversation(where, key)
         }
         if (kind === 'not_a_member' || conversations.value(key) === undefined) setFailure({ key, failed: kind })
       }
@@ -741,14 +758,16 @@ export function useFileConversation(
     A first read that failed keeps the copy's conversation on screen, unless the Folder is no longer the viewer's.
     Not a long file's newest comments (PEE-7): they say more is coming, and nothing is — the failure is drawn.
   */
-  const copied = meanwhile?.key === key ? meanwhile.value : undefined
   const state: FileConversationState = !key
     ? 'loading'
     : held
       ? held
-      : failure?.key === key && (failure.failed === 'not_a_member' || !copied || copied.earlier)
+      : failure?.key === key && (failure.failed === 'not_a_member' || !meanwhile || meanwhile.earlier)
         ? { failed: failure.failed }
-        : (copied ?? 'loading')
+        : // What you sent over the placeholder, taken back again: the placeholder.
+          !meanwhile || (onlySent(meanwhile) && meanwhile.roots.length === 0)
+          ? 'loading'
+          : meanwhile
 
   return { state, reload, actions, viewerPubkey: v?.token.pubkey ?? null }
 }

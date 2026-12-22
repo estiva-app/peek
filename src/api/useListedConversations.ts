@@ -19,7 +19,8 @@ import { peekRelay } from '@/nostr/relayInfo'
 import { RelayReadError, classifyRelayFailure, isOutage, type RelayFailureKind } from '@/nostr/relayRead'
 import { recordReadFailure } from '@/nostr/freshness'
 import { matchesFilter } from '@/platform/conversationStore'
-import { conversationKey, conversationsFor } from './conversations'
+import { conversationKey, conversationsFor, viewerConversations } from './conversations'
+import { holdRead } from './ownEvents'
 import { useRelayViewer } from './foreign'
 import { conversationActions, syncHeld, type ConversationContainer, type FileConversation, type FileConversationActions } from './useFileConversation'
 import type { TopicFile } from './useTopicFiles'
@@ -98,7 +99,8 @@ export function useListedConversations(
     let stopped = false
     let watch: ListedWatch | undefined
     const query = viewerQuery(at.relayUrl, at.token)
-    const store = conversationsFor(at.relayUrl, at.token.pubkey)
+    const mine = viewerConversations(at.relayUrl, at.token.pubkey)
+    const store = mine.store
 
     /** Hear each file's new events live, from what `answer` holds: opened again after every read, for the ids it found. */
     const listen = (answer: ListedConversations, held: readonly HeldFile[]) => {
@@ -174,7 +176,8 @@ export function useListedConversations(
               }
               const { value, events } = await readConversation(container ?? { kind: 'file', address: one.address, h: '' }, roots, heldOrRelay(local, query))
               if (container && storeKey) {
-                store.replace(storeKey, value, events, startedAt)
+                // With what you sent in the file's own pane before this read held it (PEE-111).
+                await holdRead({ viewer: mine, container, rootIds: roots, query }, { value, events }, startedAt)
                 store.touch(storeKey)
               }
               held.push({ file: one.file, address: one.address, folder: one.folder, container, roots, fixed: value })

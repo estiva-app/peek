@@ -43,7 +43,7 @@ const drawing = vi.hoisted(() => ({ throws: new Set<string>() }))
 /** The same read against the copy on the device (PEE-4): holds nothing unless a case says so. */
 const copy = vi.hoisted(() => ({ read: vi.fn<(container: unknown, rootIds: readonly string[]) => Promise<FileConversation>>() }))
 vi.mock('@/nostr/conversationFromCopy', () => ({
-  conversationFromCopy: (container: unknown, rootIds: readonly string[]) => copy.read(container, rootIds),
+  conversationFromCopy: async (container: unknown, rootIds: readonly string[]) => ({ value: await copy.read(container, rootIds), events: [] }),
 }))
 vi.mock('@/nostr/conversationCatchUp', () => ({
   readConversation: (container: unknown, rootIds: readonly string[]) => relay.read(container, rootIds),
@@ -51,8 +51,11 @@ vi.mock('@/nostr/conversationCatchUp', () => ({
     relay.catchUp(store, key, container, rootIds),
   applyLiveEvents: (store: ConversationStore<FileConversation>, key: string, container: unknown, rootIds: readonly string[], events: readonly SignedEvent[]) =>
     relay.apply(store, key, container, rootIds, events),
-  showOwnEvent: async (_store: unknown, _key: string, _container: unknown, _roots: unknown, event: SignedEvent) => {
+  showOwnEvent: async (store: ConversationStore<FileConversation>, key: string, _container: unknown, _roots: unknown, event: SignedEvent) => {
+    // Nothing is held to draw it in.
+    if (store.since(key) === undefined) return false
     relay.own.push(`shown ${event.id}`)
+    store.merge(key, [event])
     // Merged, then the fold threw: what the real one does when settling fails.
     if (drawing.throws.has(event.id)) throw new Error('the fold failed')
     return true
@@ -690,6 +693,45 @@ describe('useFileConversation — a channel (REM-1)', () => {
     const withdrawn = relay.own.filter((line) => line.startsWith('withdrawn')).map((line) => line.slice(10))
     expect(drawn).toEqual([idOf(1), idOf(2)])
     expect(withdrawn.sort()).toEqual(drawn.sort())
+  })
+
+  it('a refused edit made before anything is drawn is not in the conversation when its read lands, nor is its draft (PEE-111)', async () => {
+    links.named = true
+    relay.publish.mockResolvedValueOnce(refused)
+    let land!: (answer: { value: FileConversation; events: [] }) => void
+    relay.read.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    const { result } = mount({ container: channel, rootIds: [] })
+    await waitFor(() => expect(relay.read).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      expect(await result.current.actions.edit('e'.repeat(64), 'new text', [])).toEqual(refused)
+    })
+    await act(async () => land({ value: empty, events: [] }))
+    expect(result.current.state).toBe(empty)
+    expect(relay.own.filter((line) => line.startsWith('shown'))).toEqual([])
+  })
+
+  it('a message the whole read landed without, its fold over it failed, is caught up on once the relay has it (PEE-111)', async () => {
+    copy.read.mockResolvedValueOnce(one)
+    let land!: (answer: { value: FileConversation; events: [] }) => void
+    relay.read.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
+    let answer!: (result: { ok: true; id: string }) => void
+    relay.publish.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const { result } = mount({ container: channel, rootIds: [] })
+    await waitFor(() => expect(result.current.state).toBe(one))
+    let sending!: Promise<unknown>
+    await act(async () => {
+      sending = result.current.actions.comment('on its way')
+      await waitFor(() => expect(relay.own).toEqual([`shown ${idOf(1)}`]))
+    })
+    drawing.throws.add(idOf(1))
+    await act(async () => land({ value: empty, events: [] }))
+    expect(result.current.state).toBe(empty)
+    expect(relay.catchUp).not.toHaveBeenCalled()
+    await act(async () => {
+      answer({ ok: true, id: idOf(1) })
+      await sending
+    })
+    expect(relay.catchUp).toHaveBeenCalledTimes(1)
   })
 
   it('a refused edit whose draft failed to draw takes that draft out too', async () => {

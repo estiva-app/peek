@@ -212,6 +212,7 @@ export interface FileConversation {
   /**
    * Only the newest comments, drawn while the rest are read (PEE-7): older ones are on their way, and the whole
    * conversation holds at least `messages` comments and replies — every comment, and the newest ones' replies.
+   * `0`: nothing was read yet, and what is here is only what you sent meanwhile (PEE-111).
    */
   earlier?: { messages: number }
 }

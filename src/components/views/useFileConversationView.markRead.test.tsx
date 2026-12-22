@@ -11,7 +11,7 @@
  * on screen and the dwell alone decides (the kit's `useSeenOnScreen`).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import type { People } from '@estiva-app/interop'
 import type { FileConversation } from '@/api'
 
@@ -122,6 +122,20 @@ describe('the conversation view reads top-level messages, and threads only when 
     await waitFor(() => expect(screen.getByTestId('seen').textContent).toBe(String(T)))
     await new Promise((r) => setTimeout(r, 1700))
     expect(marks.thread).not.toHaveBeenCalled()
+  })
+
+  it('only what you sent is drawn, the rest still being read: seen, it reads nothing (PEE-111)', async () => {
+    const mine = { ...event('3', 'Sent over the placeholder', T + 300), author: 'a'.repeat(64) }
+    relay.read.mockResolvedValueOnce({ ...conversation, roots: [mine], replies: {}, earlier: { messages: 0 } })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(<View openThreadId={undefined} />)
+      await waitFor(() => expect(screen.getByText('Sent over the placeholder')).toBeInTheDocument())
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      expect(screen.getByTestId('seen').textContent).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a message whose thread holds a reply newer than the DM marker says "new reply"', async () => {

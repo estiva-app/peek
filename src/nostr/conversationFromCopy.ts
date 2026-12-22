@@ -8,8 +8,10 @@
  * Its own module, beside `conversationCatchUp`, so that a test standing in for
  * the relay's read does not count this one as a second.
  */
+import type { QueryFn } from '@estiva-app/interop'
 import type { StoredToken } from '@/auth/estivaId'
-import { conversationWith, type ConversationContainer, type FileConversation } from './fileConversation'
+import { conversationWith, type ConversationContainer } from './fileConversation'
+import { keepingEvents, type ReadConversation } from './heldKinds'
 import { readFrom } from './readFrom'
 import { RelayReadError } from './relayRead'
 
@@ -18,10 +20,11 @@ export async function conversationFromCopy(
   rootIds: readonly string[],
   relayUrl: string,
   token: StoredToken,
-): Promise<FileConversation> {
-  return conversationWith(container, rootIds, async (filters) => {
+): Promise<ReadConversation> {
+  const fromCopy: QueryFn = async (filters) => {
     const result = await readFrom('copy', relayUrl, filters, token.accessToken, token.pubkey)
     if (!result.ok) throw new RelayReadError(result.reason ?? 'unknown')
     return result.events
-  })
+  }
+  return keepingEvents(fromCopy, (query) => conversationWith(container, rootIds, query))
 }

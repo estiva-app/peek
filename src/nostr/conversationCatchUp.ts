@@ -30,23 +30,10 @@ import type { QueryFn } from '@estiva-app/interop'
 import { isCommentOn } from '@estiva-app/conversation'
 import type { ConversationStore } from '@/platform/conversationStore'
 import { conversationWith, type ConversationContainer, type FileConversation } from './fileConversation'
+import { HELD_KINDS, KIND_ADMIN_DELETION, keepingEvents, type ReadConversation } from './heldKinds'
 
 /** A file's field changes — title, status, archive (SPEC §6.7). */
 const KIND_FIELD_CHANGE = 1851
-
-/** NIP-29's moderation delete: a Folder admin removes a message. It carries the Folder's `h`. */
-const KIND_ADMIN_DELETION = 9005
-
-/** What a conversation is made of: the kinds the store holds and answers. */
-const HELD_KINDS: ReadonlySet<number> = new Set([
-  KIND.COMMENT,
-  KIND.STREAM_MESSAGE,
-  KIND.DELETION,
-  KIND_ADMIN_DELETION,
-  KIND.REACTION,
-  KIND.MESSAGE_EDIT,
-  KIND.ASSERTION,
-])
 
 /** What names a held event by `e`: a reply, and everything done to it. */
 const BY_E_KINDS = [KIND.COMMENT, KIND.STREAM_MESSAGE, KIND.DELETION, KIND.REACTION, KIND.MESSAGE_EDIT, KIND.ASSERTION]
@@ -82,15 +69,8 @@ export async function readConversation(
   container: ConversationContainer,
   rootIds: readonly string[],
   query: QueryFn,
-): Promise<{ value: FileConversation; events: SignedEvent[] }> {
-  const events: SignedEvent[] = []
-  const recording: QueryFn = async (filters) => {
-    const answer = await query(filters)
-    for (const event of answer) if (HELD_KINDS.has(event.kind)) events.push(event)
-    return answer
-  }
-  const value = await conversationWith(container, rootIds, recording)
-  return { value, events }
+): Promise<ReadConversation> {
+  return keepingEvents(query, (recording) => conversationWith(container, rootIds, recording))
 }
 
 /** What a catch-up found besides the conversation, for the reads that own it. */
