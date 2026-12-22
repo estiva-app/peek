@@ -56,6 +56,11 @@ export interface WireRelay {
   seed: (...events: SignedEvent[]) => void
   /** Refuse matching events with `200 {accepted:false}`. */
   refuse: (rule: Refusal) => void
+  /**
+   * Answer the reads that ask a matching filter only once the returned function is called, with what the relay held
+   * when they were asked: a read that began before something was sent, still out while it is.
+   */
+  holdReads: (when: (filter: Record<string, unknown>) => boolean) => () => void
   /** The sent events of these kinds, NIP-98 auth excluded (it is never sent as an event). */
   sentOf: (...kinds: number[]) => SignedEvent[]
   /** The plaintext of a {@link WireRelay} ciphertext. */
@@ -109,6 +114,7 @@ export function installWireRelay(): WireRelay {
   const asked: Filter[] = []
   let held: SignedEvent[] = []
   let refusals: Refusal[] = []
+  let waiting: { when: (filter: Filter) => boolean; released: Promise<void> }[] = []
 
   const hold = (event: SignedEvent) => {
     if (replaceable(event.kind)) {
@@ -193,6 +199,7 @@ export function installWireRelay(): WireRelay {
           const limited = typeof filter.limit === 'number' ? hits.slice(0, filter.limit) : hits
           for (const event of limited) answer.set(event.id, event)
         }
+        await Promise.all(waiting.filter((one) => filters.some((filter) => one.when(filter))).map((one) => one.released))
         return json(200, [...answer.values()])
       }
     }
@@ -230,6 +237,15 @@ export function installWireRelay(): WireRelay {
     asked,
     seed: (...events) => events.forEach(hold),
     refuse: (rule) => void refusals.push({ ...rule }),
+    holdReads: (when) => {
+      let release = () => {}
+      const one = { when, released: new Promise<void>((resolve) => (release = resolve)) }
+      waiting.push(one)
+      return () => {
+        waiting = waiting.filter((other) => other !== one)
+        release()
+      }
+    },
     sentOf: (...kinds) => sent.filter((event) => kinds.includes(event.kind)),
     decrypt,
     reset: () => {
@@ -237,6 +253,7 @@ export function installWireRelay(): WireRelay {
       asked.length = 0
       held = []
       refusals = []
+      waiting = []
     },
   }
 }

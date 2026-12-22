@@ -1,4 +1,5 @@
 import { createConversationStore, type ConversationStore } from '@/platform/conversationStore'
+import type { SignedEvent } from '@estiva-app/protocol'
 import type { FileConversation } from '@/nostr/fileConversation'
 import { LOOKBACK_SECONDS } from './lookback'
 
@@ -8,15 +9,57 @@ import { LOOKBACK_SECONDS } from './lookback'
  * nothing one person could read is ever drawn for the next. The channel
  * store's rule (`useChannelStreams`), and its lookback.
  */
-let current: { key: string; store: ConversationStore<FileConversation> } | null = null
+let current: ({ key: string } & ViewerConversations) | null = null
 
 export function conversationsFor(relayUrl: string, pubkey: string): ConversationStore<FileConversation> {
+  return viewerConversations(relayUrl, pubkey).store
+}
+
+/** An event of the viewer's own, kept until its conversation is held (`ownEvents.ts`). */
+export interface OwnEvent {
+  event: SignedEvent
+  /** The relay took it. */
+  accepted: boolean
+}
+
+/** One viewer's conversations. */
+export interface ViewerConversations {
+  /** {@link conversationsFor}'s: the relay's whole answers, so the catch-ups after them start from the relay's word. */
+  store: ConversationStore<FileConversation>
+  /**
+   * What is drawn of a conversation while its first read is out (PEE-111): what the device kept of it, or a long
+   * file's newest comments, with the viewer's own events folded in.
+   */
+  drawn: ConversationStore<FileConversation>
+  /** The viewer's events made while their conversation was not held yet, by conversation and id, in the order made. */
+  waiting: Map<string, Map<string, OwnEvent>>
+}
+
+/**
+ * Everything held for this viewer. A read keeps what this answered when it began, and never asks again when it lands:
+ * the viewer may be somebody else by then, and asking for the one before would empty what is theirs.
+ */
+export function viewerConversations(relayUrl: string, pubkey: string): ViewerConversations {
   const key = `${relayUrl}|${pubkey}`
-  if (current?.key === key) return current.store
+  if (current?.key === key) return current
   current?.store.clear()
+  current?.drawn.clear()
+  current?.waiting.clear()
   for (const map of besides.values()) map.clear()
-  current = { key, store: createConversationStore<FileConversation>({ lookbackSeconds: LOOKBACK_SECONDS }) }
-  return current.store
+  current = { key, store: createHeldConversations(), drawn: createHeldConversations(), waiting: new Map() }
+  return current
+}
+
+/** A store of conversations. One that holds a long file's newest comments still says more is coming when it is folded again. */
+export function createHeldConversations(): ConversationStore<FileConversation> {
+  const store = createConversationStore<FileConversation>({ lookbackSeconds: LOOKBACK_SECONDS })
+  return {
+    ...store,
+    settle(key, startedAt, value) {
+      const earlier = store.value(key)?.earlier
+      store.settle(key, startedAt, value && earlier ? { ...value, earlier } : value)
+    },
+  }
 }
 
 const besides = new Map<string, Map<string, unknown>>()
@@ -79,6 +122,7 @@ export function announceFileNews(address: string, news: FileNews): void {
 /** Tests start with nothing held. */
 export function resetConversationsForTests(): void {
   current?.store.clear()
+  current?.drawn.clear()
   current = null
   for (const map of besides.values()) map.clear()
   newsListeners.clear()

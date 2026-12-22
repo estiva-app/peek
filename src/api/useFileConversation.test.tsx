@@ -43,7 +43,7 @@ const drawing = vi.hoisted(() => ({ throws: new Set<string>() }))
 /** The same read against the copy on the device (PEE-4): holds nothing unless a case says so. */
 const copy = vi.hoisted(() => ({ read: vi.fn<(container: unknown, rootIds: readonly string[]) => Promise<FileConversation>>() }))
 vi.mock('@/nostr/conversationFromCopy', () => ({
-  conversationFromCopy: (container: unknown, rootIds: readonly string[]) => copy.read(container, rootIds),
+  conversationFromCopy: async (container: unknown, rootIds: readonly string[]) => ({ value: await copy.read(container, rootIds), events: [] }),
 }))
 vi.mock('@/nostr/conversationCatchUp', () => ({
   readConversation: (container: unknown, rootIds: readonly string[]) => relay.read(container, rootIds),
