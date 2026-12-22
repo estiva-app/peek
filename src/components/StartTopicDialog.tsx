@@ -67,7 +67,7 @@ export function StartTopicDialog({
    * selects on, so the write's `hasState` is read rather than guessed.
    */
   folders?: FolderSummary[]
-  /** Which of `folders` starts chosen — the open Folder, when there is one. */
+  /** Which of `folders` starts chosen — the open Folder, when there is one. Not among them, none is, unless there is only one. */
   defaultFolder?: string
   parent?: ForeignObject
   /** The title it opens with: a refused topic's, restored (PEE-6). */
@@ -85,9 +85,12 @@ export function StartTopicDialog({
 }) {
   const [title, setTitle] = useState(initialTitle)
   const [summary, setSummary] = useState(initialSummary)
-  const [folder, setFolder] = useState(
-    () => (defaultFolder && folders?.some((f) => f.id === defaultFolder) ? defaultFolder : folders?.[0]?.id) ?? '',
-  )
+  const [folder, setFolder] = useState(() => {
+    if (!folders) return ''
+    if (folders.some((f) => f.id === defaultFolder)) return defaultFolder ?? ''
+    // The open team is not one they may start in: another picked for them would put the topic before the wrong people.
+    return defaultFolder && folders.length > 1 ? '' : (folders[0]?.id ?? '')
+  })
   const parentTitle = parent?.slots.title?.value ?? 'this file'
   const trimmed = title.trim()
   const choosing = folders !== undefined
@@ -156,6 +159,7 @@ export function StartTopicDialog({
                   label: candidate.name ?? candidate.id,
                 }))}
                 ariaLabel="Team"
+                placeholder="Choose a team"
               />
             </Field>
           )}

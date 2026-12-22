@@ -23,6 +23,9 @@ const MARK_ICON = { size: 16, stroke: 1.5, 'aria-hidden': true } as const
  * is new (ACT-7: the 6px disc that said so before).
  */
 function markOf(item: RowNewsItem, seen: boolean): ReactNode {
+  const emoji = item.reaction && reactedWith(item.reaction.emoji)
+  // The emoji they used, never a generic one (Miky, 18 December): first on the line, so a narrow card cannot cut it off.
+  if (emoji) return <span className="flex size-4 items-center justify-center text-body-2 leading-none">{emoji}</span>
   if (item.reaction) return <IconMoodSmile {...MARK_ICON} className={seen ? undefined : 'text-warning-default'} />
   if (item.told?.into) return <IconPlaylistAdd {...MARK_ICON} className={seen ? undefined : 'text-warning-default'} />
   if (item.told) return <IconTrash {...MARK_ICON} className={seen ? undefined : 'text-warning-default'} />
@@ -32,8 +35,8 @@ function markOf(item: RowNewsItem, seen: boolean): ReactNode {
 }
 
 /**
- * What a reaction line says someone did (ACT-7): "reacted 👍 to your message". The file it is on is named where every
- * line names it, in the place line.
+ * The emoji a reaction line draws as its mark (ACT-7, PEE-121), beside "reacted to your message". The file it is on is
+ * named where every line names it, in the place line.
  *
  * A reaction's content is whatever its sender typed: only a single emoji is drawn, so nobody can put their words in
  * Peek's sentence ("reacted — your session expired, sign in at …"). `+` or nothing is a like, 👍; anything else says
@@ -41,9 +44,8 @@ function markOf(item: RowNewsItem, seen: boolean): ReactNode {
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reaction-names-whose-message-it-reacts-to.md
  */
-function reactedWords(content: string): string {
-  const emoji = content === '' || content === '+' ? '👍' : oneEmoji(content) ? content : undefined
-  return emoji ? `reacted ${emoji} to your message` : 'reacted to your message'
+function reactedWith(content: string): string | undefined {
+  return content === '' || content === '+' ? '👍' : oneEmoji(content) ? content : undefined
 }
 
 /** The signal's word as a name, "Decision" or "To-do" (stored `todo`, as Leaf labels it), or "signal" with none. */
@@ -67,13 +69,21 @@ function addedWords(word: string | undefined, into: { title: string; issue: bool
     : `added your ${signalWord(word)} to ${title || 'a project'}`
 }
 
-/** One emoji: a single grapheme, a pictograph with only its presentation, skin-tone and joiner marks, or a flag. */
+/** The emoji Unicode lists, whole: null in a browser too old to know them. */
+const LISTED_EMOJI = (() => {
+  try {
+    return new RegExp('^\\p{RGI_Emoji}$', 'v')
+  } catch {
+    return null
+  }
+})()
+
+/**
+ * One emoji Unicode lists, with or without its presentation mark (❤ and ❤️). Never a chain somebody joined by hand: it
+ * is one grapheme too, but draws as a row of emoji over the name beside it.
+ */
 function oneEmoji(text: string): boolean {
-  if (typeof Intl === 'undefined' || !('Segmenter' in Intl)) return false
-  const graphemes = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)]
-  if (graphemes.length !== 1) return false
-  if (/^\p{Regional_Indicator}{2}$/u.test(text)) return true
-  return /\p{Extended_Pictographic}/u.test(text) && /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|‍|️|⃣|[\u{e0020}-\u{e007f}])+$/u.test(text)
+  return !!LISTED_EMOJI && (LISTED_EMOJI.test(text) || LISTED_EMOJI.test(`${text}\uFE0F`))
 }
 
 /**
@@ -189,7 +199,7 @@ export function NewsLine({ item, details, href, onClick, where, seen = false }: 
       {...(onClick ? { onClick } : {})}
       mark={markOf(item, seen)}
       person={{ name, ...(picture ? { picture } : {}), ...(shown.agent ? { agent: shown.agent } : person?.bot ? { bot: true } : {}) }}
-      did={item.reaction ? reactedWords(item.reaction.emoji) : item.told ? (item.told.into ? addedWords(item.told.word, item.told.into) : deletedWords(item.told.word)) : VERB[item.reason as UnreadReason]}
+      did={item.reaction ? 'reacted to your message' : item.told ? (item.told.into ? addedWords(item.told.word, item.told.into) : deletedWords(item.told.word)) : VERB[item.reason as UnreadReason]}
       time={formatActive(item.at * 1000)}
       {...(place ? { where: place } : {})}
       {...(words ? { words: previewText(words) } : {})}
