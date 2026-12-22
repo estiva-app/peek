@@ -127,6 +127,19 @@ describe('useExploreTopics', () => {
     expect(titles(lists.others!)).toEqual(['Beta plan'])
   })
 
+  it('names the team that lists a topic now, not the one it was made in; one on no list keeps the team it was made in', () => {
+    teamsRead.teams = [
+      { id: TEAM, name: 'Product', listed: [{ address: WIDGETS.address!, space: false }] },
+      { id: 'design', name: 'Design', listed: [{ address: ALPHA.address!, space: false }] },
+    ]
+    const { result } = renderHook(() => useExploreTopics('all'))
+    const lists = result.current.state as Record<string, { title: string; team?: string }[]>
+    const teamOf = (title: string) => lists.all!.find((row) => row.title === title)!.team
+    expect(teamOf('alpha')).toBe('Design')
+    expect(teamOf('Widgets')).toBe('Product')
+    expect(teamOf('Beta plan')).toBe('Product')
+  })
+
   it('waits for the teams before listing, so a space is never drawn and taken away', () => {
     teamsRead.teams = null
     const { result } = renderHook(() => useExploreTopics('all'))
