@@ -6,13 +6,15 @@
  * - **Messages:** the open thread's, then its file's (`referenceConversations`).
  * - **Files:** this Folder's — published by the page that shows it
  *   ({@link useReferenceFolder}) — then the files you read recently (your read
- *   markers), then, once you type, relay search.
+ *   markers), then, once you type, every topic and initiative you can open, by
+ *   its title, and relay search (PEE-118).
  *
  * The editor asks synchronously on every keystroke, so the tiers are held here
  * and kept fresh by the components that can read the relay; a search answer
  * landing tells the open list to draw again (`subscribeReferences`).
  */
-import { useEffect, useRef } from 'react'
+import { createElement, Fragment, useEffect, useRef, useSyncExternalStore } from 'react'
+import { IconHash } from '@tabler/icons-react'
 import type { CaptionedItem, ReferenceTriggerOptions } from '@estiva-app/ui/editor'
 import {
   FILE_TIER,
@@ -33,6 +35,8 @@ import { fileCandidatesAsViewer, searchFileReferencesAsViewer } from '@/nostr/fo
 import { useReadFrontier } from '@/nostr/useReadStateSync'
 import { askLinks, knownCardValue, onLinksChanged, useRelayViewer } from './foreign'
 import type { FolderContentsState } from './useFolderContents'
+import { spaceTeamOf, useTeams, type Team } from './useTeams'
+import { useReadableTopics } from './useTopicsColumn'
 
 type ReferenceSection = ReturnType<NonNullable<ReferenceTriggerOptions['sections']>>[number]
 
@@ -48,7 +52,13 @@ const ADDRESS_RE = /^\d+:[0-9a-f]{64}:.+$/
 
 let folderFiles: ReferenceCandidate[] = []
 let recentFiles: ReferenceCandidate[] = []
+/** Every topic and initiative you can open, whoever made it: found by title without waiting for relay search. */
+let readableTopics: ReferenceCandidate[] = []
+/** The teams, for which topics are theirs: those draw the #, an initiative its own icon (Katerina, 19 Dec). */
+let teamsHeld: readonly Team[] | null = null
 let openFile: string | null = null
+/** The file you are in is left out until its name is typed: its messages are listed already (Miky, 3 Oct and 22 Dec, PEE-119). */
+const leftOut = (typed: string): string[] => (openFile && !typed.trim() ? [openFile] : [])
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((listener) => listener())
 
@@ -63,6 +73,8 @@ function forgetIfSomeoneElse() {
   heldFor = pubkey
   search.reset()
   recentFiles = []
+  readableTopics = []
+  teamsHeld = null
 }
 
 const search = referenceSearch({
@@ -76,6 +88,14 @@ const search = referenceSearch({
   },
 })
 
+/** Whether `[`'s list was opened in this tab: only then are the topics and teams it offers asked for. */
+let listOpened = false
+const openedListeners = new Set<() => void>()
+const onListOpened = (tell: () => void) => {
+  openedListeners.add(tell)
+  return () => void openedListeners.delete(tell)
+}
+
 /**
  * Called while `[`'s list is open; told when a tier or a search answer
  * changes, and when a link in an offered message comes back, so its caption
@@ -83,6 +103,10 @@ const search = referenceSearch({
  */
 export function subscribeReferences(listener: () => void): () => void {
   listeners.add(listener)
+  if (!listOpened) {
+    listOpened = true
+    openedListeners.forEach((tell) => tell())
+  }
   const unsubscribe = search.subscribe(listener)
   const unlink = onLinksChanged(listener)
   return () => {
@@ -133,6 +157,7 @@ function itemOf(candidate: ReferenceCandidate): CaptionedItem {
     uri: candidate.uri,
     description: candidate.caption || undefined,
     summary: candidate.summary,
+    ...(spaceTeamOf(teamsHeld, candidate.id) ? { icon: createElement(IconHash, { size: 16, stroke: 1.5, 'aria-hidden': true }) } : {}),
   }
 }
 
@@ -143,10 +168,10 @@ export function referenceSections(query: string): ReferenceSection[] {
   askAboutLinksIn([...here, ...parent])
   const ranked = rankReferences({
     messages: [...messagesOf(here, MESSAGE_TIER.here), ...messagesOf(parent, MESSAGE_TIER.parent)],
-    files: [...folderFiles, ...recentFiles, ...search.hits(query)],
+    files: [...folderFiles, ...recentFiles, ...readableTopics, ...search.hits(query)],
     query,
     ownKinds: [KIND_BARE_FILE],
-    exclude: openFile ? [openFile] : [],
+    exclude: leftOut(query),
   })
   return referenceSectionsOf(ranked).map(({ name, items }) => ({ label: REFERENCE_COPY[name], items: items.map(itemOf) }))
 }
@@ -172,7 +197,7 @@ export function fileChoices(query: string, exclude: readonly string[]): Referenc
 /**
  * Publishes the Folder on screen as `[`'s first Files tier, and takes it back
  * when the page goes — a DM has no Folder, so its Files start at recently read.
- * `address`, the file open on the page, is never offered under Files: its
+ * `address`, the file open on the page, is offered under Files only once its name is typed: its
  * messages already lead Messages (Miky, 2026-10-03).
  */
 export function useReferenceFolder(contents: FolderContentsState | undefined, address: string | null) {
@@ -248,6 +273,42 @@ export function ReferenceSourcesSync() {
     // `key` is who is reading and the addresses `recent` holds; the markers' times alone do not re-read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, viewer])
+
+  const opened = useSyncExternalStore(onListOpened, () => listOpened)
+  return createElement(Fragment, null, opened ? createElement(ReadableTopicsTier) : null)
+}
+
+/**
+ * Every topic and initiative you can open as a tier of `[`, and the teams that
+ * say which of them draw the #. Both are what the Teams and Initiatives columns
+ * hold for the tab, so a tab that drew either reads nothing more here.
+ */
+function ReadableTopicsTier() {
+  const viewer = useRelayViewer()
+  const { topics } = useReadableTopics()
+  const { teams } = useTeams()
+
+  useEffect(() => {
+    if (teamsHeld === teams) return
+    teamsHeld = teams
+    notify()
+  }, [teams])
+  useEffect(() => {
+    const v = viewer()
+    if (!v || !topics.length) return
+    let live = true
+    // The search tier: offered once something is typed, as relay search's own answers are.
+    fileCandidatesAsViewer(topics, FILE_TIER.search, v.relayUrl, v.token)
+      .then((rows) => {
+        if (!live || viewerNow()?.token.pubkey !== v.token.pubkey) return
+        readableTopics = rows
+        notify()
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [topics, viewer])
 
   return null
 }
