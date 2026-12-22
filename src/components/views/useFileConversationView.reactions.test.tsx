@@ -32,6 +32,10 @@ vi.mock('@/nostr/bridge', async () => ({
     return { ...unsigned, id: 'e'.repeat(64), sig: 'f'.repeat(128) }
   },
   publishSigned: async () => relay.answer,
+  // An unmocked read signs at Estiva ID, a real call to production. These cases need none answered.
+  queryRelay: async () => ({ ok: false, events: [], reason: 'no relay in this test' }),
+  queryRelayWithMatches: async () => ({ events: [], matches: [] }),
+  queryRelayTimes: async () => [],
 }))
 const viewer = vi.hoisted(() => () => ({ relayUrl: 'https://relay.test', token: { pubkey: 'a'.repeat(64), accessToken: 't' } }))
 vi.mock('@/api/foreign', async () => ({

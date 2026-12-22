@@ -33,6 +33,11 @@ vi.mock('@/nostr/bridge', async () => ({
     return { ...unsigned, id: 'e'.repeat(64), sig: 'f'.repeat(128) }
   },
   publishSigned: async () => ({ ok: true }),
+  // Drawing an edit and naming what it links read the relay, signing each request at Estiva ID: unmocked, that is a
+  // real call to production, and a slow one holds the edit past the wait below.
+  queryRelay: async () => ({ ok: true, events: [] }),
+  queryRelayWithMatches: async () => ({ events: [], matches: [] }),
+  queryRelayTimes: async () => [],
 }))
 const viewer = vi.hoisted(() => () => ({ relayUrl: 'https://relay.test', token: { pubkey: 'a'.repeat(64), accessToken: 't' } }))
 vi.mock('@/api/foreign', async () => ({
