@@ -36,12 +36,12 @@ import {
   subscribeMentions,
   subscribeReferences,
   useCanUpload,
-  useCurrentUser,
   useUploadActions,
   type FileAttachment,
   type HighlightType,
   type UploadedFile,
 } from '@/api'
+import { heldToken } from '@/auth/heldSession'
 import { registerActiveComposer, unregisterComposer, type ComposerHandle } from '@/lib/composerRegistry'
 import { browserDrafts, type DraftStore } from '@/lib/drafts'
 import { referenceOfValue } from '@/lib/embedValue'
@@ -268,8 +268,9 @@ function useUpload(): ((file: File) => Promise<UploadAnswer>) | undefined {
 /** Where a message or a reply is written in Peek: the kit's CommentBox, with Peek's drafts, its `[` and `@` lists and its Resolve row. */
 export function ConversationBox({ kind = 'conversation', onSend, draftKey, drafts = DEFAULT_DRAFTS, contextLabel, reads, inside, here, closed, resolvedObjects, className }: ConversationBoxProps) {
   const { people, labels } = usePeople()
-  // A message cut short by a trip to sign in is kept for whoever sent it, and nobody else signing in on the tab sends it (PEEKS-18).
-  const me = useCurrentUser()?.id
+  // A message cut short by a trip to sign in is kept for whoever sent it, and nobody else signing in on the tab sends it
+  // (PEEKS-18). Read from the held sign-in, which is there at once: the box reads its held sends only when it opens.
+  const me = heldToken()?.pubkey
   const outside = useMentionedOutside(inside)
   const draft = useMemo(() => (draftKey ? composerDraft(drafts, draftKey, labels) : undefined), [draftKey, drafts, labels])
   const under = useMemo(() => boxUnder(here), [here])
