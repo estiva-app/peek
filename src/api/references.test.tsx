@@ -193,6 +193,58 @@ describe('referenceSections', () => {
     sync.unmount()
   })
 
+  it('finds a topic by the name it was given since the tab read it (PEE-118)', async () => {
+    relay.topics = [{ address: address(30840, 'bugs') }]
+    relay.files.mockImplementation(async (files, tier) => (files === relay.topics ? [file(30840, 'bugs', 'Bugs', tier)] : []))
+    relay.search.mockImplementation(async (text) => (text.includes('defects') ? [file(30840, 'bugs', 'Defects', FILE_TIER.search)] : []))
+    const sync = render(<ReferenceSourcesSync />)
+    const unsubscribe = subscribeReferences(() => {})
+    await waitFor(() => expect(labels('bugs')[0]).toEqual(['Files', ['Bugs|']]))
+
+    await waitFor(() => expect(labels('defects')[0]).toEqual(['Files', ['Defects|']]))
+
+    unsubscribe()
+    sync.unmount()
+  })
+
+  it('offers no topic once there is none left you can open, as when you are removed', async () => {
+    relay.topics = [{ address: address(30840, 'bugs') }]
+    relay.files.mockImplementation(async (files, tier) => (files === relay.topics ? [file(30840, 'bugs', 'Bugs', tier)] : []))
+    const sync = render(<ReferenceSourcesSync />)
+    const unsubscribe = subscribeReferences(() => {})
+    await waitFor(() => expect(labels('bugs')[0]).toEqual(['Files', ['Bugs|']]))
+
+    relay.topics = []
+    sync.rerender(<ReferenceSourcesSync />)
+    expect(referenceSections('bugs')[0].items).toEqual([])
+
+    unsubscribe()
+    sync.unmount()
+  })
+
+  it("draws a team's topic with its own icon for the next person signed in to the tab too (PEE-119)", async () => {
+    const teamsOf = (id: string) => [{ id, listed: [{ address: address(30840, id), space: true }] }]
+    relay.topics = [{ address: address(30840, 'mine') }]
+    relay.teams = teamsOf('mine')
+    relay.files.mockImplementation(async (files, tier) =>
+      files === relay.topics ? (relay.topics as { address: string }[]).map((topic) => file(30840, topic.address.split(':')[2], 'Bugs', tier)) : [],
+    )
+    const sync = render(<ReferenceSourcesSync />)
+    const unsubscribe = subscribeReferences(() => {})
+    await waitFor(() => expect(referenceSections('bugs')[0].items[0]?.icon).toBeDefined())
+
+    relay.pubkey = 'w'.repeat(64)
+    relay.topics = [{ address: address(30840, 'theirs') }]
+    relay.teams = teamsOf('theirs')
+    sync.rerender(<ReferenceSourcesSync />)
+    await waitFor(() => expect(referenceSections('bugs')[0].items.map((item) => item.id)).toEqual([address(30840, 'theirs')]))
+    expect(referenceSections('bugs')[0].items[0].icon).toBeDefined()
+
+    unsubscribe()
+    sync.unmount()
+    relay.pubkey = 'v'.repeat(64)
+  })
+
   it('forgets what was found for someone else once another person is signed in', async () => {
     relay.search.mockResolvedValue([file(30850, 'theirs', 'Payroll', FILE_TIER.search)])
     const sync = render(<ReferenceSourcesSync />)

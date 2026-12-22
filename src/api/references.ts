@@ -88,8 +88,10 @@ const search = referenceSearch({
   },
 })
 
-/** Whether `[`'s list was opened in this tab: only then are the topics and teams it offers asked for. */
-let listOpened = false
+/** How old the topics may be when `[`'s list opens before they are read again: one may have been archived since. */
+const TOPICS_FRESH_MS = 5 * 60_000
+/** When `[`'s list was opened and the topics and teams it offers were asked for; 0 until the first time in this tab. */
+let topicsAskedAt = 0
 const openedListeners = new Set<() => void>()
 const onListOpened = (tell: () => void) => {
   openedListeners.add(tell)
@@ -103,8 +105,8 @@ const onListOpened = (tell: () => void) => {
  */
 export function subscribeReferences(listener: () => void): () => void {
   listeners.add(listener)
-  if (!listOpened) {
-    listOpened = true
+  if (Date.now() - topicsAskedAt >= TOPICS_FRESH_MS) {
+    topicsAskedAt = Date.now()
     openedListeners.forEach((tell) => tell())
   }
   const unsubscribe = search.subscribe(listener)
@@ -168,7 +170,8 @@ export function referenceSections(query: string): ReferenceSection[] {
   askAboutLinksIn([...here, ...parent])
   const ranked = rankReferences({
     messages: [...messagesOf(here, MESSAGE_TIER.here), ...messagesOf(parent, MESSAGE_TIER.parent)],
-    files: [...folderFiles, ...recentFiles, ...readableTopics, ...search.hits(query)],
+    // Search before the topics held: its answer has the title a topic was renamed to since.
+    files: [...folderFiles, ...recentFiles, ...search.hits(query), ...readableTopics],
     query,
     ownKinds: [KIND_BARE_FILE],
     exclude: leftOut(query),
@@ -274,8 +277,9 @@ export function ReferenceSourcesSync() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, viewer])
 
-  const opened = useSyncExternalStore(onListOpened, () => listOpened)
-  return createElement(Fragment, null, opened ? createElement(ReadableTopicsTier) : null)
+  const askedAt = useSyncExternalStore(onListOpened, () => topicsAskedAt)
+  // A new key asks again: the topics, and which of them were archived.
+  return createElement(Fragment, null, askedAt ? createElement(ReadableTopicsTier, { key: askedAt }) : null)
 }
 
 /**
@@ -285,17 +289,29 @@ export function ReferenceSourcesSync() {
  */
 function ReadableTopicsTier() {
   const viewer = useRelayViewer()
-  const { topics } = useReadableTopics()
+  const pubkey = viewer()?.token.pubkey
+  const { topics, loading } = useReadableTopics({ screen: false })
   const { teams } = useTeams()
 
   useEffect(() => {
+    // Before anything is held for this person: ReferenceSourcesSync's own effect runs after these.
+    viewerNow = viewer
+    forgetIfSomeoneElse()
     if (teamsHeld === teams) return
     teamsHeld = teams
     notify()
-  }, [teams])
+  }, [teams, viewer, pubkey])
   useEffect(() => {
     const v = viewer()
-    if (!v || !topics.length) return
+    if (!v || !topics.length) {
+      // None left to read, or access to the workspace ended: what is held is offered no more.
+      // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/someone-you-remove-loses-access-at-once.md
+      if (!loading && readableTopics.length) {
+        readableTopics = []
+        notify()
+      }
+      return
+    }
     let live = true
     // The search tier: offered once something is typed, as relay search's own answers are.
     fileCandidatesAsViewer(topics, FILE_TIER.search, v.relayUrl, v.token)
@@ -308,7 +324,7 @@ function ReadableTopicsTier() {
     return () => {
       live = false
     }
-  }, [topics, viewer])
+  }, [topics, loading, viewer, pubkey])
 
   return null
 }
