@@ -10,6 +10,7 @@ import {
   type RelayFailureKind,
 } from '@/nostr/relayRead'
 import { recordReadFailure } from '@/nostr/freshness'
+import { waitingOutAway } from '@/nostr/relayAway'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { createListingCache, type ListingLoad } from '@/platform/listingCache'
 import { useListing } from '@/platform/useListing'
@@ -97,7 +98,9 @@ function useResolvedForeign(naddr: string | null | undefined): {
         the tree's expanded project lists no archived issue.
       */
       // A relay that never answered is a failure the page says and reports; nothing found is a file you can't open (PRI-15).
-      return resolveObject(target, { archivedWith: true }, 'throw')
+      const resolve = () => resolveObject(target, { archivedWith: true }, 'throw')
+      // With nothing to draw yet, a relay that is restarting or busy is waited out first (PEE-99).
+      return (resolvedCache.peek(target)?.value === undefined ? waitingOutAway(resolve) : resolve())
         // A Ship project placed by `buzz-channel` resolves with its Folder too (interop 0.61, PEE-33).
         .then((object) => ({ ok: true as const, value: object }))
         .catch((error: unknown) => {
@@ -236,7 +239,8 @@ export type FileAddressState =
   | { address: string }
   /** No bare file carries this `d`, or the viewer is signed out — a dead link either way. */
   | 'unresolved'
-  | { failed: RelayFailureKind }
+  /** `again` asks once more, for "Try again" (PEE-99). */
+  | { failed: RelayFailureKind; again: () => Promise<void> }
 
 /**
  * The author of every `d` this session has seen, as the address it belongs to.
@@ -308,12 +312,18 @@ export function useFileAddress(word: string, identifier: string | null | undefin
     address?: string | null
     failed?: RelayFailureKind
   }>()
+  // Bumped to ask once more.
+  const [attempt, setAttempt] = useState(0)
+  const again = useCallback(async () => {
+    setResolved(undefined)
+    setAttempt((n) => n + 1)
+  }, [])
   const known = identifier ? knownAddresses.get(identifier) : undefined
 
   useEffect(() => {
     if (!identifier || knownAddresses.has(identifier)) return
     let cancelled = false
-    resolveFileAddress(word, identifier)
+    waitingOutAway(() => resolveFileAddress(word, identifier))
       .then((address) => {
         if (address) knownAddresses.set(identifier, address)
         return { identifier, address }
@@ -331,12 +341,16 @@ export function useFileAddress(word: string, identifier: string | null | undefin
     return () => {
       cancelled = true
     }
-  }, [word, identifier, resolveFileAddress])
+  }, [word, identifier, resolveFileAddress, attempt])
+
+  // A lookup that failed is asked again as a file is, and what it said stays until the answer: the page says to wait
+  // for a busy server and offers no "Try again" (PEE-99).
+  useRefreshTriggers(() => setAttempt((n) => n + 1), { enabled: !known && !!resolved?.failed && resolved.identifier === identifier })
 
   if (!identifier) return 'loading'
   if (known) return { address: known }
   if (resolved?.identifier !== identifier) return 'loading'
-  if (resolved.failed) return { failed: resolved.failed }
+  if (resolved.failed) return { failed: resolved.failed, again }
   return resolved.address ? { address: resolved.address } : 'unresolved'
 }
 

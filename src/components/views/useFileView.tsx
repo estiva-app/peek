@@ -48,6 +48,7 @@ import { newestMessageAt, useMarkFileRead, useMarkThreadRead } from '@/lib/useMa
 export function useFileView({
   address,
   override,
+  onRetryOverride,
   openThreadId,
   onOpenThread,
   titleHint,
@@ -57,6 +58,8 @@ export function useFileView({
   address: string | null
   /** Drawn instead of the resolve — a short link that named no file. */
   override?: ForeignConversationState
+  /** "Try again" under an `override` that failed: there is no file to read again yet, only its address (PEE-99). */
+  onRetryOverride?: () => Promise<void>
   /**
    * Reached at a short link (`/issue/<slug>-<d>`): what its word names. One that names nothing is an issue, a topic,
    * a project you cannot open (PRI-6, PRI-15). Reached by address, the address's kind names it.
@@ -258,7 +261,7 @@ export function useFileView({
           children: (
             <ForeignConversationView
               state={conversation}
-              onRetry={reload}
+              onRetry={onRetryOverride ?? reload}
               unreadableAs={address ? kindNoun(Number(address.split(':')[0])) : linkNoun}
               people={people}
               onOpenThread={onOpenThread}

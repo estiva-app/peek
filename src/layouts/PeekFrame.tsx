@@ -3,6 +3,7 @@ import { WAITING_LINE } from '@estiva-app/conversation'
 import { AppShell as Frame, Banner, ErrorBoundary, useSidebarFold } from '@estiva-app/ui'
 import { CALLBACK_PATH } from '@/auth/estivaId'
 import { useSignerSilent } from '@/nostr/deviceKeys'
+import { useRelayAway } from '@/nostr/relayAway'
 import { useAnyStillLoading } from '@/lib/stillLoading'
 import { useTopBarSlots } from '@/components/useTopBarSlots'
 import { NavRail } from '@/components/NavRail'
@@ -77,9 +78,12 @@ function FrameWithSearch({ leftPanel, rightPanel, threadPanel, banner, kept }: P
   // hidden, not thrown away, while it holds something (KIN-2): `useKeptLauncher`.
 
   const bar = useTopBarSlots()
-  // The page still loads and the signer on the device is being asked again (PEEKS-26). A drawn page says nothing of it.
+  // The page still loads while the signer on the device (PEEKS-26) or the relay (PEE-99) is asked again. A drawn page
+  // says nothing of it.
   const stillLoading = useAnyStillLoading()
-  const waits = useSignerSilent() && stillLoading
+  const signerSilent = useSignerSilent()
+  const relayAway = useRelayAway()
+  const waits = (signerSilent || relayAway) && stillLoading
 
   return (
     // The package's frame fills its parent (`h-full`); the page is the window's height.

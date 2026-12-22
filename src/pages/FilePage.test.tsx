@@ -239,15 +239,20 @@ vi.mock('@/api', async () => ({
   }),
   useForeignObjects: () => writes,
   useFileAddress: (word: string, identifier: string | null | undefined) => {
-    const [got, setGot] = useState<{ identifier: string; address: string | null }>()
+    const [got, setGot] = useState<{ identifier: string; address: string | null; failed?: true }>()
+    const [attempt, setAttempt] = useState(0)
     useEffect(() => {
       if (!identifier || shortForm.known.has(identifier)) return
-      void writes.resolveFileAddress(word, identifier).then((address) => setGot({ identifier, address }))
-    }, [word, identifier])
+      void writes.resolveFileAddress(word, identifier).then(
+        (address) => setGot({ identifier, address }),
+        () => setGot({ identifier, address: null, failed: true }),
+      )
+    }, [word, identifier, attempt])
     if (!identifier) return 'loading'
     const known = shortForm.known.get(identifier)
     if (known) return { address: known }
     if (got?.identifier !== identifier) return 'loading'
+    if (got.failed) return { failed: 'unreachable', again: async () => setAttempt((n) => n + 1) }
     return got.address ? { address: got.address } : 'unresolved'
   },
   rememberFileAddress: (address: string) => shortForm.known.set(address.split(':')[2], address),
@@ -704,6 +709,14 @@ describe('FilePage opens a topic in a Folder at its short form', () => {
     expect(screen.getByTestId('url').textContent).toBe(TOPIC_SHORT)
   })
 
+  it('whose address could not be read opens the file on Try again (PEE-99)', async () => {
+    writes.resolveFileAddress.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mount(TOPIC_SHORT)
+    const middle = screen.getByTestId('middle')
+    fireEvent.click(await within(middle).findByRole('button', { name: 'Try again' }))
+    expect(await within(middle).findByText('FOL-15 test topic 2')).toBeInTheDocument()
+  })
+
   it('gives a short link with no slug its slug, with no second read', () => {
     mount(linkOf(TOPIC_ADDRESS))
     expect(screen.getByTestId('url').textContent).toBe(TOPIC_SHORT)
@@ -766,7 +779,7 @@ describe('FilePage opens a topic in a Folder at its short form', () => {
   it('a topic link the relay answers nothing for (inside a private team, or gone) is no access, not a failed read (PRI-6)', async () => {
     mount('/topic/nothing-here-00000000-0000-4000-8000-000000000000')
     expect(await screen.findByText("You can't open this topic")).toBeInTheDocument()
-    expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+    expect(screen.queryByText(/^(This conversation could not be read|Could not load)/)).toBeNull()
     expect(screen.queryByText('That link does not point at anything Peek can open.')).toBeNull()
   })
 
@@ -775,7 +788,7 @@ describe('FilePage opens a topic in a Folder at its short form', () => {
     for (const word of ['issue', 'project']) {
       const { unmount } = mount(`/${word}/nothing-here-00000000-0000-4000-8000-000000000000`)
       expect(await screen.findByText(`You can't open this ${word}`)).toBeInTheDocument()
-      expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+      expect(screen.queryByText(/^(This conversation could not be read|Could not load)/)).toBeNull()
       unmount()
     }
   })

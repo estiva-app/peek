@@ -321,6 +321,29 @@ describe('useFileConversation — before the file resolves (OPT-9)', () => {
     expect(relay.read.mock.calls[0][1]).toEqual(['r1', '1'.repeat(64)])
   })
 
+  it('a comment the relay takes while the first read waits for it is asked for too (PEE-99)', async () => {
+    vi.useFakeTimers()
+    try {
+      let accept!: (answer: { ok: true; id: string }) => void
+      relay.publish.mockReturnValueOnce(new Promise((resolve) => (accept = resolve)))
+      relay.read.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const { result, rerender } = mount({ container, rootIds: null })
+      await act(async () => {
+        void result.current.actions.comment('Sent early')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      rerender({ container, rootIds: ['r1'] })
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)))
+      expect(relay.read.mock.calls.map((call) => call[1])).toEqual([['r1']])
+
+      await act(async () => accept({ ok: true, id: '1'.repeat(64) }))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)))
+      expect(relay.read.mock.calls[1][1]).toEqual(['r1', '1'.repeat(64)])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a comment drawn while the first read is out stays when that read lands without it', async () => {
     /*
       The first read began before the comment was sent, so its answer does not
@@ -421,6 +444,20 @@ describe('useFileConversation — a new root keeps the conversation (SID-1)', ()
     relay.read.mockRejectedValueOnce(new Error('rate-limited: slow down'))
     const { result } = mount({ container, rootIds: ['r1'] })
     await waitFor(() => expect(result.current.state).toEqual({ failed: 'rate_limited' }))
+  })
+
+  it('a first read made while the relay restarts keeps loading, then draws (PEE-99)', async () => {
+    vi.useFakeTimers()
+    try {
+      relay.read.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      const { result } = mount({ container, rootIds: ['r1'] })
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)))
+      expect(result.current.state).toBe('loading')
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)))
+      expect(result.current.state).toHaveProperty('roots')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('the copy on the device draws a first open until the relay answers, and only the relay’s is held (PEE-4)', async () => {
