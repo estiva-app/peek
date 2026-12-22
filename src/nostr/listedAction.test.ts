@@ -168,8 +168,8 @@ describe('a Delete a listing still declares as a kind:5 (ALL-8, SPEC §6.13)', (
     expect(wire()).toEqual([[1851, 'deleted', 'true', issue.id]])
   })
 
-  it('still deletes another app’s object, not a file, by its kind:5, and takes it off its team’s list', async () => {
-    // A calendar event (kind:31922) another app lists in a team: no file kind, so no `deleted` field to mark.
+  it('answers a Delete on another app’s object that is not a file with a sentence, and publishes nothing', async () => {
+    // A calendar event (kind:31922) another app lists in a team: no file kind, so no `deleted` field to mark, and a delete is one of a file's.
     const EVENT = `31922:${AUTHOR}:e1`
     const calendar = event({
       kind: 31990,
@@ -184,8 +184,8 @@ describe('a Delete a listing still declares as a kind:5 (ALL-8, SPEC §6.13)', (
     queryRelay.mockImplementation(relayOver([calendar, meeting, channel(FOLDER), state(FOLDER, [EVENT])]))
     const result = await deleteFileAsViewer({ naddr: EVENT, actionId: 'delete-event', address: EVENT, folder: FOLDER, hasState: true }, 'https://relay.test', token)
 
-    expect(result).toEqual({ ok: true })
-    expect(published()).toEqual(['5', `1852 remove ${FOLDER}`])
+    expect(result).toEqual({ ok: false, reason: '"Delete" can’t be done from here.' })
+    expect(published()).toEqual([])
   })
 
   it('hands back a refused change as what the person reads, and sends nothing after it', async () => {
