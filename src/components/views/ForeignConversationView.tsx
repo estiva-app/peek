@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ForeignObject, People } from '@estiva-app/interop'
 import type { ForeignConversationState } from '@/api'
 import { EmptyState, NoAccessNotice, SkeletonList } from '@estiva-app/ui'
-import { WAITING_LINE } from '@estiva-app/conversation'
+import { COULD_NOT_LOAD, WAITING_LINE } from '@estiva-app/conversation'
 import { CommentRow, type DrawableComment } from '@/components/views/CommentRow'
 import { useReportFailure } from '@/lib/failureReports'
 import { useStillLoading } from '@/lib/stillLoading'
@@ -128,13 +128,22 @@ export function ForeignConversationView({
     const comes = state !== 'unresolved' && (state.failed === 'busy' || state.failed === 'rate_limited')
     // Asking again cannot help someone the server refused.
     const helps = state !== 'unresolved' && state.failed !== 'not_a_member' && state.failed !== 'refused'
+    // The same lines as Peek's own conversation view (`useFileConversationView`).
+    const why =
+      state === 'unresolved'
+        ? 'This conversation could not be read.'
+        : state.failed === 'not_a_member'
+          ? 'You are not a member of the team this file is in.'
+          : state.failed === 'refused'
+            ? 'The server refused to show this conversation.'
+            : COULD_NOT_LOAD
     const retry = () => {
       setAsking(true)
       void onRetry?.().finally(() => setAsking(false))
     }
     return (
       <div className={COMMENTS}>
-        <EmptyState scope="section" {...(onRetry && helps && !comes ? { action: { label: 'Try again', onClick: retry } } : {})} message={comes ? WAITING_LINE : 'This conversation could not be read.'} />
+        <EmptyState scope="section" {...(onRetry && helps && !comes ? { action: { label: 'Try again', onClick: retry } } : {})} message={comes ? WAITING_LINE : why} />
       </div>
     )
   }

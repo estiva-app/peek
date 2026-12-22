@@ -661,8 +661,8 @@ export function useFileConversation(
         if (before === undefined) {
           // What the socket delivered before this read began, the read finds.
           const startedAt = Date.now()
-          const sent = sentBeforeRead.get(key) ?? []
-          const toRead = [...new Set([...roots, ...sent])]
+          const idsToRead = () => [...new Set([...roots, ...(sentBeforeRead.get(key) ?? [])])]
+          const toRead = idsToRead()
           let drawnFirst = false
           const drawFirst = (read: ReadConversation) => {
             if (drawnFirst || conversations.value(key) !== undefined) return
@@ -687,8 +687,9 @@ export function useFileConversation(
               .catch(() => {})
           }
           const whole = container.kind === 'file' && !paged ? first : query
-          // Nothing is held yet: a relay that is restarting or busy is waited out (PEE-99).
-          const read = await waitingOutAway(() => readConversation(container, toRead, whole))
+          // Nothing is held yet: a relay that is restarting or busy is waited out (PEE-99). Each ask names what was
+          // sent up to then: a message the relay took during the wait is in no other read.
+          const read = await waitingOutAway(() => readConversation(container, idsToRead(), whole))
           sentBeforeRead.delete(key)
           // A catch-up that settled meanwhile is newer than this.
           await holdRead(where, read, startedAt, () => conversations.value(key) === before)

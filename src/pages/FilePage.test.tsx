@@ -779,7 +779,7 @@ describe('FilePage opens a topic in a Folder at its short form', () => {
   it('a topic link the relay answers nothing for (inside a private team, or gone) is no access, not a failed read (PRI-6)', async () => {
     mount('/topic/nothing-here-00000000-0000-4000-8000-000000000000')
     expect(await screen.findByText("You can't open this topic")).toBeInTheDocument()
-    expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+    expect(screen.queryByText(/^(This conversation could not be read|Could not load)/)).toBeNull()
     expect(screen.queryByText('That link does not point at anything Peek can open.')).toBeNull()
   })
 
@@ -788,7 +788,7 @@ describe('FilePage opens a topic in a Folder at its short form', () => {
     for (const word of ['issue', 'project']) {
       const { unmount } = mount(`/${word}/nothing-here-00000000-0000-4000-8000-000000000000`)
       expect(await screen.findByText(`You can't open this ${word}`)).toBeInTheDocument()
-      expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+      expect(screen.queryByText(/^(This conversation could not be read|Could not load)/)).toBeNull()
       unmount()
     }
   })

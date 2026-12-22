@@ -53,7 +53,7 @@ it('a file opened while the relay restarts says to wait, then draws, and never t
     </MemoryRouter>,
   )
   await act(async () => vi.advanceTimersByTimeAsync(10_000))
-  expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+  expect(screen.queryByText(/could not/i)).toBeNull()
   expect(screen.getByText('Wait a moment…')).toBeTruthy()
 
   await act(async () => vi.advanceTimersByTimeAsync(18_000))

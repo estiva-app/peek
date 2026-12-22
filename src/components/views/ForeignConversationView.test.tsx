@@ -90,9 +90,12 @@ describe('ForeignConversationView', () => {
   })
 
   it('does not call an unreadable conversation an empty one', () => {
-    for (const state of [{ failed: 'unreachable' } as const, 'unresolved' as const]) {
+    for (const [state, line] of [
+      [{ failed: 'unreachable' }, 'Could not load. Try again in a moment.'],
+      ['unresolved', 'This conversation could not be read.'],
+    ] as const) {
       const { unmount } = render(<ForeignConversationView state={state} />)
-      expect(screen.getByText('This conversation could not be read.')).toBeInTheDocument()
+      expect(screen.getByText(line)).toBeInTheDocument()
       expect(screen.queryByText('Nothing said about this yet.')).not.toBeInTheDocument()
       unmount()
     }
@@ -125,7 +128,7 @@ describe('ForeignConversationView', () => {
     reportDrawnFailuresTo(reported)
     try {
       render(<ForeignConversationView state={{ failed: 'unreachable' }} unreadableAs="issue" />)
-      expect(screen.getByText('This conversation could not be read.')).toBeInTheDocument()
+      expect(screen.getByText('Could not load. Try again in a moment.')).toBeInTheDocument()
       expect(screen.queryByText("You can't open this issue")).not.toBeInTheDocument()
       expect(reported).toHaveBeenCalledWith('not-loaded')
     } finally {
@@ -138,15 +141,18 @@ describe('ForeignConversationView', () => {
     const onRetry = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)))
     const { rerender } = render(<ForeignConversationView state={{ failed: 'unreachable' }} onRetry={onRetry} />)
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(screen.queryByText('This conversation could not be read.')).toBeNull()
+    expect(screen.queryByText(/could not/i)).toBeNull()
     rerender(<ForeignConversationView state={object({ comments: [] })} onRetry={onRetry} />)
     await act(async () => answer())
     expect(screen.getByText('Nothing said about this yet.')).toBeInTheDocument()
   })
 
-  it('offers no Try again to someone the server refused', () => {
-    render(<ForeignConversationView state={{ failed: 'not_a_member' }} onRetry={async () => {}} />)
-    expect(screen.getByText('This conversation could not be read.')).toBeInTheDocument()
+  it.each([
+    ['not_a_member', 'You are not a member of the team this file is in.'],
+    ['refused', 'The server refused to show this conversation.'],
+  ] as const)('tells someone the server refused why (%s), with no Try again (PEE-99)', (failed, line) => {
+    render(<ForeignConversationView state={{ failed }} onRetry={async () => {}} />)
+    expect(screen.getByText(line)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
@@ -154,7 +160,7 @@ describe('ForeignConversationView', () => {
     for (const state of [{ failed: 'busy' } as const, { failed: 'rate_limited' } as const]) {
       const { unmount } = render(<ForeignConversationView state={state} />)
       expect(screen.getByText('Wait a moment…')).toBeInTheDocument()
-      expect(screen.queryByText('This conversation could not be read.')).not.toBeInTheDocument()
+      expect(screen.queryByText(/could not/i)).not.toBeInTheDocument()
       unmount()
     }
   })

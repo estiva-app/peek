@@ -12,7 +12,13 @@ const seam = vi.hoisted(() => ({
   resolveFileAddress: vi.fn<(word: string, d: string) => Promise<string | null>>(),
 }))
 vi.mock('@/api', () => ({ useForeignObjects: () => seam }))
-vi.mock('@/lib/useRefreshTriggers', () => ({ useRefreshTriggers: () => {} }))
+/** What a focus or the refresh timer runs, when the page asked for it. */
+const refresh = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }))
+vi.mock('@/lib/useRefreshTriggers', () => ({
+  useRefreshTriggers: (run: () => void, { enabled = true }: { enabled?: boolean } = {}) => {
+    refresh.run = enabled ? run : undefined
+  },
+}))
 
 import { clearListingCaches } from '@/platform/listingCache'
 import { RelayReadError } from '@/nostr/relayRead'
@@ -98,6 +104,17 @@ describe('a file opened while the relay gives no answer', () => {
     await later(20_000)
     const failed = result.current as { again?: () => Promise<void> }
     await act(async () => failed.again?.())
+    await later(100)
+    expect(result.current).toEqual({ address: ISSUE })
+  })
+
+  it('a short link the relay was too busy to look up opens on the next refresh, with nothing pressed', async () => {
+    away(50_000, () => new RelayReadError('error: relay busy'))
+    const { result } = renderHook(() => useFileAddress('issue', D))
+    await later(32_000)
+    expect(result.current).toMatchObject({ failed: 'busy' })
+    await later(20_000)
+    act(() => refresh.run?.())
     await later(100)
     expect(result.current).toEqual({ address: ISSUE })
   })

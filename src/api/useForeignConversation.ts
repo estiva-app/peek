@@ -239,7 +239,7 @@ export type FileAddressState =
   | { address: string }
   /** No bare file carries this `d`, or the viewer is signed out — a dead link either way. */
   | 'unresolved'
-  /** `again` asks once more, for "Try again": nothing else repeats this read (PEE-99). */
+  /** `again` asks once more, for "Try again" (PEE-99). */
   | { failed: RelayFailureKind; again: () => Promise<void> }
 
 /**
@@ -312,7 +312,7 @@ export function useFileAddress(word: string, identifier: string | null | undefin
     address?: string | null
     failed?: RelayFailureKind
   }>()
-  // Bumped by `again`.
+  // Bumped to ask once more.
   const [attempt, setAttempt] = useState(0)
   const again = useCallback(async () => {
     setResolved(undefined)
@@ -342,6 +342,10 @@ export function useFileAddress(word: string, identifier: string | null | undefin
       cancelled = true
     }
   }, [word, identifier, resolveFileAddress, attempt])
+
+  // A lookup that failed is asked again as a file is, and what it said stays until the answer: the page says to wait
+  // for a busy server and offers no "Try again" (PEE-99).
+  useRefreshTriggers(() => setAttempt((n) => n + 1), { enabled: !known && !!resolved?.failed && resolved.identifier === identifier })
 
   if (!identifier) return 'loading'
   if (known) return { address: known }
