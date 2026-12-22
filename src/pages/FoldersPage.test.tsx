@@ -343,7 +343,8 @@ describe('a Folder that was one of Peek’s topics', () => {
 // SPEC §3.2: every reader ignores an archive from anybody but the Folder's owners and admins (MAN-17).
 // The relay refuses a rename (`kind:9002`) from the same people, so it is not offered to them either.
 describe("a team's page offers the team's own actions, in its ⋮, to who may take them (TEA-5)", () => {
-  it('Start a topic to anyone; Rename and Archive… only to its owners and admins', async () => {
+  it('Start a topic to its members, who alone may mark one (PEE-122); Rename and Archive… only to its owners and admins', async () => {
+    teamsRead.teams = [teamOf(FOLDER, 'Folders', { isMember: true })]
     const { unmount } = mount(`/app/teams/${FOLDER}`)
     await teamMenu()
     expect(await screen.findByRole('menuitem', { name: 'Start a topic' })).toBeTruthy()
@@ -359,6 +360,7 @@ describe("a team's page offers the team's own actions, in its ⋮, to who may ta
   })
 
   it('a topic started from the ⋮ is one of the team’s topics (#): started with the team’s mark, in one write (T-12, Q-16; 17 November)', async () => {
+    teamsRead.teams = [teamOf(FOLDER, 'Folders', { isMember: true })]
     const ADDRESS = `30840:${'c'.repeat(64)}:from-the-menu`
     created.topic.mockResolvedValueOnce({ ok: true, address: ADDRESS, naddr: 'naddr1menu' } as never)
     peek.markSpace.mockClear()
@@ -549,7 +551,10 @@ describe('FoldersPage makes a Folder from its name, in Teams', () => {
   Folder's own summary.
 */
 describe('FoldersPage starts a topic from the header', () => {
-  beforeEach(() => created.topic.mockClear())
+  beforeEach(() => {
+    created.topic.mockClear()
+    teamsRead.teams = [teamOf(FOLDER, 'Folders', { isMember: true }), teamOf(TOPIC_CHANNEL, 'For testing', { isMember: true })]
+  })
 
   it("starts it in the link's Folder by default", async () => {
     const user = userEvent.setup()

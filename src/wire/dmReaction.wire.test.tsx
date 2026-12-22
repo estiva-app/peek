@@ -97,8 +97,8 @@ describe('a reaction to your message in a DM, on the People list (ACT-7)', () =>
 
     const row = screen.getByText('Katerina')
     await user.hover(row)
-    const line = (await screen.findByText('reacted 👍 to your message')).closest('[data-reaction]')
-    expect(line?.textContent).toContain('Katerina')
+    const line = (await screen.findByText('reacted to your message')).closest('[data-reaction]')
+    expect(line?.textContent).toMatch(/^👍.*Katerina/)
     expect(line?.textContent).toContain('Sent the draft')
     await act(() => flushReadState())
     expect(slots().filter((slot) => blobOf(slot).contexts[`reactions:${CHANNEL}`] !== undefined)).toHaveLength(0)
@@ -152,7 +152,7 @@ describe('a reaction to your message in an urgent DM, on the Desk’s Urgent (AC
     await user.hover(row)
     expect((await screen.findByText('Prod is down')).closest('a')?.textContent).toContain('mentioned you')
     const reactionLine = () => document.querySelector('[data-reaction]')?.textContent ?? ''
-    await waitFor(() => expect(reactionLine()).toContain('reacted 👍 to your message'))
+    await waitFor(() => expect(reactionLine()).toContain('reacted to your message'))
     expect(reactionLine()).toContain('Sent the draft')
     // Urgent lists what is urgent and what is yours, never the DM's other unread messages (ACT-9).
     expect(screen.queryByText('Lunch?')).toBeNull()

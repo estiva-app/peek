@@ -1,7 +1,7 @@
 /**
- * What a reaction line says (ACT-7): who reacted with which emoji to your message. A reaction's content is whatever its
- * sender typed (up to 64 characters), so only a single emoji is drawn in Peek's sentence; a like (`+`, or nothing) is
- * 👍; any other text says only that they reacted, and none of it is drawn.
+ * What a reaction line says (ACT-7): the emoji they used, first on the line (PEE-121), then who reacted to your
+ * message. A reaction's content is whatever its sender typed (up to 64 characters), so only a single emoji is drawn; a
+ * like (`+`, or nothing) is 👍; any other text says only that they reacted, and none of it is drawn.
  */
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
@@ -53,10 +53,12 @@ describe('a reaction line draws only an emoji from the reaction (ACT-7)', () => 
   })
 
   it('one emoji draws as itself, a skin tone or a presentation mark with it; a like as 👍', () => {
-    expect(drawn('👍🏽')).toContain('reacted 👍🏽 to your message')
-    expect(drawn('❤️')).toContain('reacted ❤️ to your message')
-    expect(drawn('👩‍💻')).toContain('reacted 👩‍💻 to your message')
-    expect(drawn('+')).toContain('reacted 👍 to your message')
-    expect(drawn('')).toContain('reacted 👍 to your message')
+    // First on the line, before the name, where a narrow card cannot cut it off (PEE-121).
+    expect(drawn('🎉')).toMatch(/^🎉.*reacted to your message/)
+    expect(drawn('👍🏽')).toMatch(/^👍🏽/)
+    expect(drawn('❤️')).toMatch(/^❤️/)
+    expect(drawn('👩‍💻')).toMatch(/^👩‍💻/)
+    expect(drawn('+')).toMatch(/^👍/)
+    expect(drawn('')).toMatch(/^👍/)
   })
 })

@@ -181,8 +181,8 @@ describe('a reaction to your message on a Desk file (ACT-7)', () => {
     rerender(tree())
     await waitFor(() => expect(dot()?.getAttribute('data-tone')).toBe('blue'))
     await user.hover(screen.getByText('Sign-in keeps failing'))
-    const reacted = (await screen.findByText('reacted 👍 to your message')).closest('a')
-    expect(reacted?.textContent).toContain('Katerina')
+    const reacted = (await screen.findByText('reacted to your message')).closest('a')
+    expect(reacted?.textContent).toMatch(/^👍.*Katerina/)
     // The card's lines, newest first: Miky's comment, then the reaction.
     const lines = () => [...document.querySelectorAll('a[href*="thread="]')].map((line) => line.textContent ?? '')
     await waitFor(() => expect(lines().map((line) => (line.includes('Miky') ? 'Miky' : line.includes('Katerina') ? 'Katerina' : line))).toEqual(['Miky', 'Katerina']))

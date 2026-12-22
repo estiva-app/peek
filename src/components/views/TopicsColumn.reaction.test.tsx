@@ -152,9 +152,9 @@ describe('a reaction to your message in a topic (ACT-7)', () => {
     mount()
     await waitFor(() => expect(dotOf()?.getAttribute('data-tone')).toBe('reaction'))
     await user.hover(screen.getByText('Launch'))
-    const line = await screen.findByText('reacted 👍 to your message')
+    const line = await screen.findByText('reacted to your message')
     const card = line.closest('[data-reaction]')
-    expect(card?.textContent).toContain('Katerina')
+    expect(card?.textContent).toMatch(/^👍.*Katerina/)
     expect(card?.textContent).toContain('Draft is up')
   })
 
@@ -168,7 +168,7 @@ describe('a reaction to your message in a topic (ACT-7)', () => {
     await screen.findByText('Launch')
     // Wait for the reaction to be judged in: the card lists it, while the dot stays blue.
     await user.hover(screen.getByText('Launch'))
-    await screen.findByText('reacted 👍 to your message')
+    await screen.findByText('reacted to your message')
     expect(screen.getByText(/Blocked on review/)).toBeTruthy()
     expect(dotOf()?.getAttribute('data-tone')).toBe('blue')
   })
@@ -181,7 +181,8 @@ describe('a reaction to your message in a topic (ACT-7)', () => {
     mount()
     await waitFor(() => expect(dotOf()?.getAttribute('data-tone')).toBe('reaction'))
     await user.hover(screen.getByText('Launch'))
-    const card = (await screen.findByText(/^reacted 🎉 to your message/)).closest('[data-reaction]')
+    const card = (await screen.findByText('reacted to your message')).closest('[data-reaction]')
+    expect(card?.textContent).toMatch(/^🎉/)
     // The file in the place line, before the words: "Sign-in keeps failing · Fixed in 0.4".
     expect(card?.textContent).toContain('Sign-in keeps failing · Fixed in 0.4')
   })

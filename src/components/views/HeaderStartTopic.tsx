@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconEdit } from '@tabler/icons-react'
 import { ToolbarButton } from '@estiva-app/ui'
-import { mayChangeTopicIn, showStartedTopicWhenWritten, topLevelFolders, useFolders, useForeignObjects, useTeams } from '@/api'
+import { mayChangeTopicIn, mayStartTopicIn, showStartedTopicWhenWritten, topLevelFolders, useFolders, useForeignObjects, useTeams } from '@/api'
 import { StartTopicDialog } from '@/components/StartTopicDialog'
 import type { ListColumnName } from '@/lib/openedFrom'
 import { filePath } from '@/lib/objectUrl'
@@ -35,8 +35,10 @@ export function HeaderStartTopic({ column, defaultFolder, onClose }: {
   const { createTopic } = useForeignObjects()
   const { folders } = useFolders()
   const { teams } = useTeams({ read: false })
-  // Not a private team the viewer is outside of: only its members start a topic there, in either room (PRI-6).
-  const topLevel = useMemo(() => (folders ? topLevelFolders(folders).filter((folder) => mayChangeTopicIn(teams, folder.id)) : null), [folders, teams])
+  // From Teams, only the teams the viewer is in: a team's topic is its members' to start (PEE-122). An initiative goes in
+  // any team but a private one the viewer is outside of (PRI-6).
+  const mayStart = column === 'folders' ? mayStartTopicIn : mayChangeTopicIn
+  const topLevel = useMemo(() => (folders ? topLevelFolders(folders).filter((folder) => mayStart(teams, folder.id)) : null), [folders, teams, mayStart])
   // The dialog picks its first Folder when it mounts, so it waits for the list rather than open on none.
   if (!topLevel) return null
   return (

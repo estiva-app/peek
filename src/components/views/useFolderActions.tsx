@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { MenuItem } from '@estiva-app/ui'
 import type { FolderSummary } from '@estiva-app/interop'
-import { useCurrentUser } from '@/api'
+import { mayStartTopicIn, useCurrentUser, useTeams } from '@/api'
 import { legacyTopicByChannel } from '@/lib/legacyTopicLinks'
 
 /** One of a Folder's actions, chosen from its heading's ⋮. */
@@ -12,7 +12,7 @@ export type FolderAction = { kind: 'topic' | 'rename' | 'archive' | 'unarchive';
  * Folders page went, and what its pane offered moved onto the Folder in the
  * tree). The rules are the page's, unchanged:
  *
- * - **Start a topic** — anyone in it; the Folder is one the tree draws, so it
+ * - **Start a topic** — its members only (PEE-122); the Folder is one the tree draws, so it
  *   has state (`topLevelFolders`), and the topic opens once made.
  * - **Rename** — its owners and admins only: the relay takes a `kind:9002`
  *   from nobody else, so a member is not offered one that would fail. The
@@ -36,6 +36,7 @@ export type FolderAction = { kind: 'topic' | 'rename' | 'archive' | 'unarchive';
  */
 export function useFolderActions() {
   const me = useCurrentUser()?.id
+  const { teams } = useTeams({ read: false })
   const [action, setAction] = useState<FolderAction | null>(null)
   const isAdmin = (folder: FolderSummary) => !!me && !!folder.admins?.includes(me) && !legacyTopicByChannel(folder.id)
 
@@ -47,7 +48,7 @@ export function useFolderActions() {
       ) : undefined
     ) : (
     <>
-      <MenuItem label="Start a topic" onClick={() => setAction({ kind: 'topic', folder })} />
+      {mayStartTopicIn(teams, folder.id) && <MenuItem label="Start a topic" onClick={() => setAction({ kind: 'topic', folder })} />}
       {isAdmin(folder) && <MenuItem label="Rename" onClick={() => setAction({ kind: 'rename', folder })} />}
       {isAdmin(folder) && folder.channel && <MenuItem label="Archive…" onClick={() => setAction({ kind: 'archive', folder })} />}
     </>

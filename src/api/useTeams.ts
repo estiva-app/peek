@@ -382,6 +382,18 @@ export function mayChangeTopicIn(teams: readonly Team[] | null, folder: string |
   return !team || team.isMember || !team.private
 }
 
+/**
+ * Whether one of a team's topics (#) may be started from here: only its members mark one, and the relay refuses the
+ * add from anyone else (PEE-122). An initiative carries no mark, so it goes by {@link mayChangeTopicIn}. With the team
+ * not held it is offered, and a refusal says why.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/anyone-may-join-an-open-team-and-only-its-members-add-or-mark.md
+ */
+export function mayStartTopicIn(teams: readonly Team[] | null, folder: string | null | undefined): boolean {
+  const team = folder ? teams?.find((t) => t.id === folder || (!!t.front && t.front === folder)) : undefined
+  return !team || team.isMember
+}
+
 /** `useMayMove`'s rule, from the teams handed to it. */
 export function mayMove(teams: readonly Team[] | null, address: string | undefined): boolean {
   const team = spaceTeamOf(teams, address)
