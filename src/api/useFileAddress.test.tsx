@@ -78,7 +78,7 @@ describe('useFileAddress', () => {
   it('tells an outage apart from a miss', async () => {
     seam.resolveFileAddress.mockRejectedValue(new RelayReadError('network'))
     const { result } = renderHook(() => useFileAddress('topic', D))
-    await waitFor(() => expect(result.current).toEqual({ failed: 'unreachable' }))
+    await waitFor(() => expect(result.current).toMatchObject({ failed: 'unreachable' }))
   })
 
   it('is loading with nothing to resolve', () => {

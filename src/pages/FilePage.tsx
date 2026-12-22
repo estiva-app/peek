@@ -129,6 +129,7 @@ export function FilePage({ address: drawnAt }: { address?: string } = {}) {
     // A short link that resolved to no address is as dead as an address that resolved to nothing.
     override:
       shortForm === 'unresolved' || (typeof shortForm === 'object' && 'failed' in shortForm) ? shortForm : undefined,
+    onRetryOverride: typeof shortForm === 'object' && 'again' in shortForm ? shortForm.again : undefined,
     openThreadId,
     onOpenThread: setOpenThread,
     // A short link that names nothing you can read says what it would have opened (PRI-6, PRI-15).

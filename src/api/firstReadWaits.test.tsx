@@ -90,6 +90,18 @@ describe('a file opened while the relay gives no answer', () => {
     expect(result.current.state).toBe(FILE)
   })
 
+  it('a short link that could not be read opens when asked again', async () => {
+    away(50_000)
+    const { result } = renderHook(() => useFileAddress('issue', D))
+    await later(32_000)
+    expect(result.current).toMatchObject({ failed: 'unreachable' })
+    await later(20_000)
+    const failed = result.current as { again?: () => Promise<void> }
+    await act(async () => failed.again?.())
+    await later(100)
+    expect(result.current).toEqual({ address: ISSUE })
+  })
+
   it('a file already on screen is not held back: its refresh ends at once', async () => {
     away(0)
     const { result } = renderHook(() => useForeignConversation(ISSUE))
