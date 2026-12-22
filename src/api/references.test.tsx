@@ -20,6 +20,16 @@ const relay = vi.hoisted(() => ({
   files: vi.fn<(files: unknown, tier: number) => Promise<unknown[]>>(async () => []),
   search: vi.fn<(text: string) => Promise<unknown[]>>(async () => []),
   merged: {} as Record<string, number>,
+  topics: [] as unknown[],
+  teams: null as unknown,
+}))
+vi.mock('./useTopicsColumn', async () => ({
+  ...(await vi.importActual<Record<string, unknown>>('./useTopicsColumn')),
+  useReadableTopics: () => ({ topics: relay.topics, loading: false, failed: false, signedOut: false }),
+}))
+vi.mock('./useTeams', async () => ({
+  ...(await vi.importActual<Record<string, unknown>>('./useTeams')),
+  useTeams: () => ({ teams: relay.teams, failed: false, reload: async () => {} }),
 }))
 vi.mock('@/nostr/foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/nostr/foreign')),
@@ -66,6 +76,8 @@ beforeEach(() => {
   relay.files.mockReset().mockResolvedValue([])
   relay.search.mockReset().mockResolvedValue([])
   relay.merged = {}
+  relay.topics = []
+  relay.teams = null
 })
 afterEach(() => {
   unregisterActiveConversation()
@@ -130,6 +142,8 @@ describe('referenceSections', () => {
     await waitFor(() => expect(referenceSections('')[0].items).toHaveLength(2))
     expect(labels('')[0]).toEqual(['Files', ['Ranking for [|', 'Launch notes|']])
     expect(referenceSections('')[0].items[0].description).toBe('Peek: Feedback & Bugs')
+    // Typed by its name, it is found like any other: #Bugs from inside #Bugs (Miky, 22 Dec, PEE-119).
+    expect(labels('the file you')[0]).toEqual(['Files', ['The file you are in|']])
     // Only read markers that are file addresses, newest first.
     const recent = relay.files.mock.calls.find(([, tier]) => tier === FILE_TIER.recent)?.[0] as { addresses: string[] }
     expect(recent.addresses).toEqual([address(30840, 'new'), address(30851, 'old')])
@@ -154,6 +168,81 @@ describe('referenceSections', () => {
 
     unsubscribe()
     sync.unmount()
+  })
+
+  it("offers a topic somebody else made by its name, with the # when it is a team's, before relay search answers (PEE-118, PEE-119)", async () => {
+    // Relay search has not answered yet.
+    relay.search.mockReturnValue(new Promise(() => {}))
+    relay.topics = [{ address: address(30840, 'bugs') }, { address: address(30840, 'launch') }]
+    relay.teams = [{ id: 'hq', listed: [{ address: address(30840, 'bugs'), space: true }, { address: address(30840, 'launch'), space: false }] }]
+    relay.files.mockImplementation(async (files, tier) =>
+      files === relay.topics ? [file(30840, 'bugs', 'Bugs', tier), file(30840, 'launch', 'Bug bash', tier)] : [],
+    )
+    const sync = render(<ReferenceSourcesSync />)
+    const unsubscribe = subscribeReferences(() => {})
+
+    await waitFor(() => expect(labels('bug')[0]).toEqual(['Files', ['Bug bash|', 'Bugs|']]))
+    const drawn = (label: string) => render(<>{referenceSections('bug')[0].items.find((item) => item.label === label)?.icon}</>).container.innerHTML
+    expect(drawn('Bugs')).toContain('tabler-icon-hash')
+    // An initiative keeps the list's own icon for it.
+    expect(drawn('Bug bash')).toBe('')
+    // With nothing typed the list stays the Folder's files and what you read recently.
+    expect(referenceSections('')[0].items).toEqual([])
+
+    unsubscribe()
+    sync.unmount()
+  })
+
+  it('finds a topic by the name it was given since the tab read it (PEE-118)', async () => {
+    relay.topics = [{ address: address(30840, 'bugs') }]
+    relay.files.mockImplementation(async (files, tier) => (files === relay.topics ? [file(30840, 'bugs', 'Bugs', tier)] : []))
+    relay.search.mockImplementation(async (text) => (text.includes('defects') ? [file(30840, 'bugs', 'Defects', FILE_TIER.search)] : []))
+    const sync = render(<ReferenceSourcesSync />)
+    const unsubscribe = subscribeReferences(() => {})
+    await waitFor(() => expect(labels('bugs')[0]).toEqual(['Files', ['Bugs|']]))
+
+    await waitFor(() => expect(labels('defects')[0]).toEqual(['Files', ['Defects|']]))
+
+    unsubscribe()
+    sync.unmount()
+  })
+
+  it('offers no topic once there is none left you can open, as when you are removed', async () => {
+    relay.topics = [{ address: address(30840, 'bugs') }]
+    relay.files.mockImplementation(async (files, tier) => (files === relay.topics ? [file(30840, 'bugs', 'Bugs', tier)] : []))
+    const sync = render(<ReferenceSourcesSync />)
+    const unsubscribe = subscribeReferences(() => {})
+    await waitFor(() => expect(labels('bugs')[0]).toEqual(['Files', ['Bugs|']]))
+
+    relay.topics = []
+    sync.rerender(<ReferenceSourcesSync />)
+    expect(referenceSections('bugs')[0].items).toEqual([])
+
+    unsubscribe()
+    sync.unmount()
+  })
+
+  it("draws a team's topic with its own icon for the next person signed in to the tab too (PEE-119)", async () => {
+    const teamsOf = (id: string) => [{ id, listed: [{ address: address(30840, id), space: true }] }]
+    relay.topics = [{ address: address(30840, 'mine') }]
+    relay.teams = teamsOf('mine')
+    relay.files.mockImplementation(async (files, tier) =>
+      files === relay.topics ? (relay.topics as { address: string }[]).map((topic) => file(30840, topic.address.split(':')[2], 'Bugs', tier)) : [],
+    )
+    const sync = render(<ReferenceSourcesSync />)
+    const unsubscribe = subscribeReferences(() => {})
+    await waitFor(() => expect(referenceSections('bugs')[0].items[0]?.icon).toBeDefined())
+
+    relay.pubkey = 'w'.repeat(64)
+    relay.topics = [{ address: address(30840, 'theirs') }]
+    relay.teams = teamsOf('theirs')
+    sync.rerender(<ReferenceSourcesSync />)
+    await waitFor(() => expect(referenceSections('bugs')[0].items.map((item) => item.id)).toEqual([address(30840, 'theirs')]))
+    expect(referenceSections('bugs')[0].items[0].icon).toBeDefined()
+
+    unsubscribe()
+    sync.unmount()
+    relay.pubkey = 'v'.repeat(64)
   })
 
   it('forgets what was found for someone else once another person is signed in', async () => {

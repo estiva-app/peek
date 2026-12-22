@@ -118,7 +118,7 @@ vi.mock('@/api/internal/membership', () => ({
   }),
 }))
 
-import { fileArchiveChanged, holdInitiativesFromCopy, loadInitiativesAhead, readTopicsAgain, resetTopicsColumn, topicListChanged, useListedNews, useTopicsColumn } from './useTopicsColumn'
+import { fileArchiveChanged, holdInitiativesFromCopy, loadInitiativesAhead, readTopicsAgain, resetTopicsColumn, topicListChanged, useListedNews, useReadableTopics, useTopicsColumn } from './useTopicsColumn'
 import { forgetSearchedKinds } from '@/nostr/projectFields'
 import { TOPIC_ORDER_KEY } from '@/lib/topicOrder'
 import { useMembership } from '@/api/internal/membership'
@@ -835,6 +835,16 @@ describe('Initiatives loaded ahead from the Desk (PEE-109)', () => {
     const orders = relay.queryRelayTimes.mock.calls.length
     await act(async () => {})
     expect(relay.queryRelayTimes.mock.calls.length).toBe(orders)
+  })
+
+  it("still draws its rows on the first render when `[`'s list was opened first (PEE-118)", async () => {
+    relay.activity = [message(WIDGETS, 500)]
+    addOldTopic()
+    relay.changes = [oldJoin()]
+    renderHook(() => useReadableTopics({ screen: false }))
+    await load()
+    const { result } = renderHook(() => useTopicsColumn())
+    expect(titlesOf(result.current.state)).toMatchObject({ mine: ['Widgets', 'alpha', 'Pitch'] })
   })
 
   it('a topic started elsewhere between the load and the click shows on the open screen', async () => {

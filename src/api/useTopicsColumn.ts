@@ -114,7 +114,7 @@ let lastViewer: Viewer | null = null
 /** How many re-reads `fileArchiveChanged` has asked for each file. */
 const rearchiveAsked = new Map<string, number>()
 const listeners = new Set<() => void>()
-let topicsReading = false
+let topicsReading: Promise<void> | null = null
 const listsReading = new Set<string>()
 const pastReading = new Set<string>()
 /** The activity `key` being read now, if any. */
@@ -163,16 +163,21 @@ function failedAhead(error: unknown, again: () => Promise<void>): never {
   throw error
 }
 
-async function readTopics(viewer: Viewer, ahead = false) {
-  if (topicsReading) return
-  topicsReading = true
+/** Reads the topics, or waits for the read on its way: whoever asked first hears why it failed. */
+function readTopics(viewer: Viewer, ahead = false): Promise<void> {
+  if (topicsReading) return topicsReading.catch(() => {})
+  topicsReading = askTopics(viewer, ahead)
+  return topicsReading
+}
+
+async function askTopics(viewer: Viewer, ahead: boolean) {
   const pubkey = viewer.token.pubkey
   try {
     const createdAt = await topicAddressesAsViewer(viewer.relayUrl, viewer.token, laneOf(ahead))
     // Every list held is from before this answer: each is read again, still drawn meanwhile.
     if (held.pubkey === pubkey) put({ ...held, topics: [...createdAt.keys()], createdAt, topicsAt: Date.now(), topicsAhead: ahead, failed: false, stale: new Set(held.lists.keys()) })
   } catch (error) {
-    topicsReading = false
+    topicsReading = null
     if (ahead) failedAhead(error, () => readTopics(viewer))
     failedRead(error, 'topics')
     // Removed from the workspace: what is held goes too, the copy's topics included, and the screen says so.
@@ -182,7 +187,7 @@ async function readTopics(viewer: Viewer, ahead = false) {
     // A failed read after a good one keeps the topics drawn; with none yet, it says so.
     else if (held.pubkey === pubkey) put({ ...held, topicsAt: Date.now(), failed: held.topics === null })
   }
-  topicsReading = false
+  topicsReading = null
   // A screen that opened while this was out did not ask for itself: what changed since it was sent is its to hear.
   if (ahead && screens > 0) void readTopics(viewer)
 }
@@ -311,8 +316,9 @@ export async function holdInitiativesFromCopy(viewer: Viewer, membershipNow: () 
   const { relayUrl, token } = viewer
   const { pubkey } = token
   const wanted = () => held.pubkey === pubkey && held.topics === null && screens === 0
-  // Already open, or read: the relay's answer is never drawn over.
-  if (!wanted()) return true
+  // Already open, or read: the relay's answer is never drawn over. Read with no screen open is `[`'s own read of the
+  // topics (PEE-118), so the rest is still to load.
+  if (!wanted()) return screens > 0
   try {
     const createdAt = await topicAddressesAsViewer(relayUrl, token, 'copy')
     const topics = [...createdAt.keys()]
@@ -329,7 +335,7 @@ export async function holdInitiativesFromCopy(viewer: Viewer, membershipNow: () 
     const lists = mine.length
       ? await topicListsAsViewer(mine.map((topic) => topic.address!), relayUrl, token, 'copy').catch(() => null)
       : new Map<string, ActivityFile[]>()
-    if (!wanted()) return true
+    if (!wanted()) return screens > 0
     resolvedOnce.add(pubkey)
     put({
       ...held,
@@ -622,7 +628,7 @@ const drawnOnce = new Set<string>()
 export function resetTopicsColumn(): void {
   resolvedOnce.clear()
   drawnOnce.clear()
-  topicsReading = false
+  topicsReading = null
   listsReading.clear()
   pastReading.clear()
   lastViewer = null
@@ -787,21 +793,24 @@ export function useTopicsColumn(): {
  * it never waits for, or starts, the read of every listed file's fields, which
  * is the Topics screen's heaviest read (44 MB on QA-1's workspace, 6 Nov).
  * Shares the Topics screen's held topics, so neither reads them twice.
+ *
+ * `screen: false` is `[`'s list, which stays mounted once opened: it draws no
+ * screen, so what Desk loads ahead for one still loads (PEE-109).
  */
-export function useReadableTopics(): {
+export function useReadableTopics({ screen = true }: { screen?: boolean } = {}): {
   topics: ForeignObject[]
   /** The topics' first answer has not come back yet. */
   loading: boolean
   failed: boolean
   signedOut: boolean
 } {
-  const { pubkey, mineHeld, topicsResolved, live } = useReadableTopicsHeld()
+  const { pubkey, mineHeld, topicsResolved, live } = useReadableTopicsHeld(screen)
   const failed = mineHeld.failed && mineHeld.topics === null
   return { topics: live, loading: !failed && (mineHeld.topics === null || !topicsResolved), failed, signedOut: !pubkey }
 }
 
 /** The part both hooks share: the topics read (once per `FRESH_MS`), each resolved, archived ones apart. */
-function useReadableTopicsHeld() {
+function useReadableTopicsHeld(screen = true) {
   const viewer = useRelayViewer()
   const pubkey = viewer()?.token.pubkey
   const now = useSyncExternalStore(subscribe, snapshot, snapshot)
@@ -809,18 +818,19 @@ function useReadableTopicsHeld() {
 
   // Before the read below, so a read Desk is loading ahead is this screen's from its first moment (PEE-109).
   useEffect(() => {
+    if (!screen) return
     screens++
     return () => {
       screens--
     }
-  }, [])
+  }, [screen])
   useEffect(() => {
     const v = viewer()
     if (!hasRelay || !v) return
     holdFor(v)
     if (held.pastFailed.size || held.activityFailed) put({ ...held, pastFailed: new Set(), activityFailed: null })
-    if (held.topicsAhead || Date.now() - held.topicsAt >= FRESH_MS) void readTopics(v)
-  }, [viewer, pubkey])
+    if ((screen && held.topicsAhead) || Date.now() - held.topicsAt >= FRESH_MS) void readTopics(v)
+  }, [viewer, pubkey, screen])
 
   // `archivedWith`: a topic under an archived project is archived with it, and its own `archived` does not say so.
   const topicObjects = useResolvedReferences(mineHeld.topics ?? [], TOPIC_READ)
