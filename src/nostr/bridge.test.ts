@@ -352,6 +352,7 @@ describe("the loader's HTTP reads (PEE-5)", () => {
   it("never holds a click's own HTTP read", async () => {
     socketHoldingClicks()
     const busy = queryRelay('https://relay', [{ kinds: [9] }], 'token', ME)
+    await vi.advanceTimersByTimeAsync(0) // on the socket, held there
     setSocketReader(async () => null)
     const click = queryRelay('https://relay', [{ kinds: [7] }], 'token', ME)
 
