@@ -409,7 +409,8 @@ const leafAgain = (screen, way) => {
 */
 const PEEK_SCREENS = {
   'peek-chat': { path: `/document/${WEEKLY.address.split(':')[2]}`, texts: ['I would love us to work together'] },
-  'peek-page': { path: LEAF_TOPIC.path, texts: LEAF_TOPIC.texts },
+  // Peek draws the topic's conversation, not its projects: awaited on two of its messages.
+  'peek-page': { path: LEAF_TOPIC.path, texts: ['I see cached Desk', 'Today each app keeps its own copy'] },
 }
 const peekReopen = (screen) => {
   const { path } = PEEK_SCREENS[screen]
