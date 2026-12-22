@@ -28,6 +28,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { decideAfterRenewal, readGuard } from '@estiva-app/identity'
+import { forgetHeldSends } from '@estiva-app/ui'
 import { SESSION_KEY, renew, scheduleRenewal, stashShellReason, storedToken, validToken } from './estivaId'
 import { noteSessionResumed, onSessionEnded } from './heldSession'
 
@@ -137,6 +138,8 @@ export function useEstivaIdAuth() {
       if (event.storageArea !== window.localStorage || (event.key !== SESSION_KEY && event.key !== null)) return
       const token = storedToken()
       if (token === null) {
+        // Signed out in another tab: what this tab held to send again is forgotten too (PEEKS-18).
+        forgetHeldSends()
         if (!lost.current) stashShellReason('no_session')
         lost.current = true
       } else if (lost.current || (person.current !== undefined && token.pubkey !== person.current)) {

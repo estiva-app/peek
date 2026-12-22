@@ -21,6 +21,7 @@
  * that the line held (SHA-4's seam decision).
  */
 import { createEstivaId } from '@estiva-app/identity'
+import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import type { StoredToken } from '@estiva-app/identity'
 import { waitingOn } from '@estiva-app/platform'
 import { OWNER_KEY as DEVICE_COPY_OWNER_KEY, SIGNED_OUT as DEVICE_COPY_SIGNED_OUT } from '@/nostr/deviceCopy'
@@ -77,6 +78,9 @@ const client = createEstivaId({
       } catch {
         // A timer that fails only loses this one timing.
       }
+    // To sign in, a message sent and not yet signed goes out once the tab is back (PEEKS-18); a sign-out forgets it.
+    if (new URL(url).pathname.startsWith('/logout')) forgetHeldSends()
+    else leavingToSignIn()
     window.location.assign(url)
   },
   // A token request (the sign-in's code, a renewal) is a wait on Estiva ID in the page-open timing, until its answer.
