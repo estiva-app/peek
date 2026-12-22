@@ -362,6 +362,12 @@ try {
       (Array.isArray(event.tags) && event.tags.some((tag) => tag[0] === 'e' && targets.has(tag[1])))
     const hold = Number(options['refuse-hold'] ?? 0)
     report.refused = []
+    // The writes this run spoils, and whether the relay answered 401 to any other.
+    const forced = new WeakSet()
+    let refusedForReal = false
+    context.on('response', (r) => {
+      if (r.status() === 401 && new URL(r.url()).pathname.endsWith('/events') && !forced.has(r.request())) refusedForReal = true
+    })
     await context.route(
       (url) => url.pathname.endsWith('/events'),
       async (route) => {
@@ -371,12 +377,31 @@ try {
           event = request.method() === 'POST' ? JSON.parse(request.postData() ?? '') : null
         } catch {}
         if (!event || !matches(event)) return route.continue()
+        forced.add(request)
         const at = Date.now()
         if (hold) await new Promise((done) => setTimeout(done, hold))
         const response = await route.fetch({ postData: JSON.stringify({ ...event, content: `${event.content}.` }) })
         const body = await response.text()
         report.refused.push({ at, kind: event.kind, id: event.id, status: response.status(), body: body.slice(0, 300) })
         return route.fulfill({ response, body })
+      },
+    )
+    // The app reports a refused write to Estiva ID's /report, which passes it to Sentry. The run made this refusal, so
+    // its report is kept in `report.heldReports` and never sent: 150 of them read as "a save as the agent is refused
+    // (http-401)" and were filed as bugs in all three apps (PEE-116, SHI-94). A spoiled body gets a 401, so any other
+    // code is still sent, and so is every 401 once the relay has given one to a write the run did not spoil.
+    report.heldReports = []
+    await context.route(
+      (url) => url.origin === idOrigin.origin && url.pathname === '/report',
+      (route) => {
+        let sent = null
+        try {
+          sent = JSON.parse(route.request().postData() ?? '')
+        } catch {}
+        const ours = sent?.how === 'refused' && sent.named === 'http-401' && report.refused.some(({ status }) => status === 401) && !refusedForReal
+        if (!ours) return route.fallback()
+        report.heldReports.push({ at: Date.now(), named: sent.named, screen: sent.screen })
+        return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } })
       },
     )
   }
