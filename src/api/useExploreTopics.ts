@@ -8,7 +8,7 @@ import { useRelayViewer, workspaceKeys } from './foreign'
 import { useFolders } from './useFolderContents'
 import { readTopicsAgain, useTopicsColumn, useTopicTimes } from './useTopicsColumn'
 import { initiativesOf } from './initiatives'
-import { useTeams } from './useTeams'
+import { listingOf, useTeams } from './useTeams'
 import { hasRelay } from './relayUrl'
 
 /** Explore topics' tabs, as Ship's and Leaf's. */
@@ -181,7 +181,10 @@ export function useExploreTopics(tab: ExploreTab): { state: ExploreState; retry:
       const address = topic.address!
       const title = titleOf(topic)
       const summary = topic.slots.subtitle?.value?.trim()
-      const team = teamName(topic.folder)
+      // The team that lists it, as the Teams column draws it: a move changes the list, and its record keeps the team it was
+      // made in (PEE-103). One on no list, or with the teams unread, goes by its record.
+      // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-topic-lives-in-exactly-one-team.md
+      const team = listingOf(teams, address)?.team.name ?? teamName(topic.folder)
       const members = known.members.get(address)
       const people = known.people.get(address)
       const active = times.yours?.get(address) ?? known.active.get(address)
@@ -208,7 +211,7 @@ export function useExploreTopics(tab: ExploreTab): { state: ExploreState; retry:
       others,
       archived: ready.archived.map((topic) => rowOf(topic, true)).sort(byTitle),
     }
-  }, [ready, teamName, known, times.yours])
+  }, [ready, teams, teamName, known, times.yours])
 
   // The tab on screen reads what it lacks: Members for each row, Active for each row that is not yours.
   const shown = lists?.[tab]
