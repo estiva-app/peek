@@ -237,10 +237,15 @@ export function useFileConversationView({
 
   const isLoading = state === 'loading'
   // With no container there is nothing of Peek's to read: another app's file.
-  useStillLoading(isLoading && !!container)
   const failed = typeof state === 'object' && 'failed' in state ? state.failed : null
   useReportFailure(failed ? 'not-loaded' : undefined)
   const conversation: FileConversation | null = typeof state === 'object' && 'roots' in state ? state : null
+  /*
+    Only what you sent is drawn, over a conversation still to come (PEE-111). Nothing is judged new or seen until the
+    rest is here: your own message seen would mark the file read past messages you have not been shown.
+  */
+  const sentOnly = conversation?.earlier?.messages === 0
+  useStillLoading((isLoading || sentOnly) && !!container)
   const address = container ? conversationKeyOf(container) : null
   /*
     A message is read by being seen (Katerina, 30 October): on screen for a
@@ -312,7 +317,7 @@ export function useFileConversationView({
         ) as FileConversation['replies'])
       : conversation?.replies
 
-  const newWhenDrawn = useNewWhenDrawn(stream, listedLoading ? undefined : allRoots, allReplies, viewerPubkey, streamOfRoot)
+  const newWhenDrawn = useNewWhenDrawn(stream, listedLoading || sentOnly ? undefined : allRoots, allReplies, viewerPubkey, streamOfRoot)
   // The kit's watch (ConversationLayout's and Thread's `seen`): its messages by the layout, its replies by the thread.
   const seenRoots = useSeenOnScreen(newWhenDrawn ? address : null)
   const seenReplies = useSeenOnScreen(newWhenDrawn ? (openThreadId ?? null) : null)
@@ -331,7 +336,7 @@ export function useFileConversationView({
   // Which of those threads hold a reply new to the viewer: the "new reply" on its row (PEE-44).
   const newReplies = useNewReplyThreads(stream, allReplies, viewerPubkey, streamOfRoot)
   const urgentReplies = useUrgentReplyThreads(stream, allReplies, viewerPubkey, streamOfRoot)
-  const replyOnlyThread = useReplyOnlyThread(stream, allRoots, allReplies, viewerPubkey, streamOfRoot)
+  const replyOnlyThread = useReplyOnlyThread(stream, sentOnly ? undefined : allRoots, allReplies, viewerPubkey, streamOfRoot)
   // What was new as it was drawn keeps the unread look until it is seen; urgent for you, in its urgent tone.
   const unseen = (id: string, seen: { ids: ReadonlySet<string> }) => !!newWhenDrawn?.has(id) && !seen.ids.has(id)
   const urgentRoots = new Set(allRoots?.filter((r) => !isGone(r) && isUrgentForViewer(r, viewerPubkey)).map((r) => r.id))

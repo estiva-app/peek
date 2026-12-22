@@ -18,8 +18,8 @@ export function conversationsFor(relayUrl: string, pubkey: string): Conversation
 /** An event of the viewer's own, kept until its conversation is held (`ownEvents.ts`). */
 export interface OwnEvent {
   event: SignedEvent
-  /** The relay took it. */
-  accepted: boolean
+  /** When the relay took it, in ms; not yet when absent. */
+  acceptedAt?: number
 }
 
 /** One viewer's conversations. */

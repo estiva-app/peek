@@ -12,7 +12,7 @@ import {
 } from '@/nostr/conversationCatchUp'
 import { keepingEvents, type ReadConversation } from '@/nostr/heldKinds'
 import { announceFileNews, conversationKey, conversationsFor, viewerConversations } from './conversations'
-import { confirmOwn, conversationShown, drawMeanwhile, drawOwn, dropConversation, holdRead, withdrawOwn, type ConversationAt } from './ownEvents'
+import { confirmOwn, conversationShown, drawMeanwhile, drawOwn, dropConversation, holdRead, onlySent, withdrawOwn, type ConversationAt } from './ownEvents'
 import { KIND, type Embed, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import {
   composeCommentAsViewer,
@@ -364,7 +364,10 @@ export function conversationActions({
       const event = await draft(v)
       id = await eventIdOf(event)
       const shown = await drawOwn(at, { ...event, id, sig: '' })
-      return shown ? id : undefined
+      if (shown) return id
+      // Not drawn, so nothing withdraws it later: it must not wait for the read either, beside the signed one.
+      await withdrawOwn(at, id)
+      return undefined
     } catch (error) {
       console.warn('[nostr] drawing your change failed:', error)
       // Withdrawn even so, as `publishOwn` does: the draw may have merged it before its fold threw.
@@ -410,8 +413,8 @@ export function conversationActions({
     sending.delete(id)
     if (result.ok && result.id === id) {
       confirmOwn(at, id)
-      // Not held yet either: its first read may have failed, and is asked again.
-      if (!drawn || at.viewer.store.since(key) === undefined) void sync()
+      // Not held, or held by a read that lacks it: its first read may have failed, or landed without it.
+      if (!drawn || !at.viewer.store.ids(key).includes(id)) void sync()
       return result
     }
     /*
@@ -650,6 +653,8 @@ export function useFileConversation(
       const asked = wanted.get(key)
       wanted.delete(key)
       if (!asked) return
+      // The first read's answer is in, or the conversation is not the viewer's: what was to be drawn meanwhile is not.
+      let over = false
       try {
         const before = conversations.value(key)
         if (before === undefined) {
@@ -661,7 +666,7 @@ export function useFileConversation(
           const drawFirst = (read: ReadConversation) => {
             if (drawnFirst || conversations.value(key) !== undefined) return
             drawnFirst = true
-            void drawMeanwhile(where, read, startedAt)
+            void drawMeanwhile(where, read, startedAt, () => !over)
           }
           conversationFromCopy(container, roots, at.relayUrl, at.token)
             .then(drawFirst)
@@ -685,6 +690,7 @@ export function useFileConversation(
           sentBeforeRead.delete(key)
           // A catch-up that settled meanwhile is newer than this.
           await holdRead(where, read, startedAt, () => conversations.value(key) === before)
+          over = true
           return
         }
         const found = asked.catchUp
@@ -709,6 +715,7 @@ export function useFileConversation(
         if (isOutage(kind)) recordReadFailure(kind)
         console.warn('[nostr] file conversation read failed:', error)
         if (kind === 'not_a_member') {
+          over = true
           dropConversation(where, key)
         }
         if (kind === 'not_a_member' || conversations.value(key) === undefined) setFailure({ key, failed: kind })
@@ -757,7 +764,10 @@ export function useFileConversation(
       ? held
       : failure?.key === key && (failure.failed === 'not_a_member' || !meanwhile || meanwhile.earlier)
         ? { failed: failure.failed }
-        : (meanwhile ?? 'loading')
+        : // What you sent over the placeholder, taken back again: the placeholder.
+          !meanwhile || (onlySent(meanwhile) && meanwhile.roots.length === 0)
+          ? 'loading'
+          : meanwhile
 
   return { state, reload, actions, viewerPubkey: v?.token.pubkey ?? null }
 }

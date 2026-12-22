@@ -6,9 +6,9 @@
  * on screen with its composer ready: as the device kept it (PEE-4), or a long file's newest comments (PEE-7). What was
  * sent then reached the relay and was drawn only after the whole read, tens of seconds later on a busy connection.
  *
- * So what is drawn meanwhile is held too, apart (`ViewerConversations.drawn`), and your events are folded into it. They are also kept
- * here, by conversation, until a whole read lands: it began before them, so it is given the ones it lacks before it
- * takes the place of what is drawn.
+ * So what is drawn meanwhile is held too, apart (`ViewerConversations.drawn`), and your events are folded into it. With
+ * nothing drawn yet, a message you send is drawn alone, more still coming (`earlier`). They are also kept here, by
+ * conversation, until a whole read lands: it is given the ones it lacks before it takes the place of what is drawn.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-refused-action-is-undone-and-your-text-comes-back.md
  */
 import type { QueryFn } from '@estiva-app/interop'
@@ -39,9 +39,18 @@ function storeOf({ viewer }: ConversationAt, key: string): ConversationStore<Fil
   return viewer.store.since(key) === undefined ? viewer.drawn : viewer.store
 }
 
+/** Nothing read yet, and more coming: what a message sent over the placeholder is drawn into. */
+const NOTHING_READ: ReadConversation = {
+  value: { roots: [], replies: {}, decorations: { byId: {}, reactionTargetsOmitted: 0, reactionEventsCut: false, editEventsCut: false }, threads: {}, earlier: { messages: 0 } },
+  events: [],
+}
+
+/** Whether all that is drawn is what the viewer sent: the conversation itself is still to come. */
+export const onlySent = (conversation: FileConversation | null | undefined): boolean => conversation?.earlier?.messages === 0
+
 /**
- * Draw your own event. `false` when it could not be: a delete of somebody else's, or nothing is drawn yet — then the
- * event is in what is drawn first.
+ * Draw your own event. `false` when it could not be: a delete of somebody else's, or a change to a conversation not
+ * drawn yet — then the event is in what is drawn first.
  */
 export async function drawOwn(at: ConversationAt, event: SignedEvent): Promise<boolean> {
   const key = conversationKey(at.container)
@@ -49,7 +58,14 @@ export async function drawOwn(at: ConversationAt, event: SignedEvent): Promise<b
   // Kept before anything is awaited: the whole read may land while this one is folded.
   if (store !== at.viewer.store) {
     const own = at.viewer.waiting.get(key) ?? new Map<string, OwnEvent>()
-    at.viewer.waiting.set(key, own.set(event.id, { event, accepted: false }))
+    at.viewer.waiting.set(key, own.set(event.id, { event }))
+  }
+  if (store.since(key) === undefined && (event.kind === KIND.COMMENT || event.kind === KIND.STREAM_MESSAGE)) {
+    await withOwn(at, NOTHING_READ, Date.now(), ({ value, events }) => {
+      // A read that landed meanwhile has it already.
+      if (value.roots.length > 0 && storeOf(at, key).since(key) === undefined) at.viewer.drawn.replace(key, value, events, Date.now())
+    })
+    return storeOf(at, key).ids(key).includes(event.id)
   }
   const shown = await showOwnEvent(store, key, at.container, at.rootIds, event, at.query)
   // Somebody else's message is the relay's to delete: never applied to the whole read either.
@@ -60,7 +76,7 @@ export async function drawOwn(at: ConversationAt, event: SignedEvent): Promise<b
 /** The relay took it. */
 export function confirmOwn(at: ConversationAt, id: string): void {
   const own = at.viewer.waiting.get(conversationKey(at.container))?.get(id)
-  if (own) own.accepted = true
+  if (own) own.acceptedAt = Date.now()
   confirmOwnEvent(id)
 }
 
@@ -68,7 +84,14 @@ export function confirmOwn(at: ConversationAt, id: string): void {
 export async function withdrawOwn(at: ConversationAt, id: string): Promise<void> {
   const key = conversationKey(at.container)
   forget(at, key, id)
-  await withdrawOwnEvent(storeOf(at, key), key, at.container, at.rootIds, id, at.query)
+  const store = storeOf(at, key)
+  // Nothing is drawn of it, or it was all there was: the placeholder is what is left.
+  if (store.since(key) === undefined || (onlySent(store.value(key)) && !at.viewer.waiting.has(key))) {
+    confirmOwnEvent(id)
+    store.drop(key)
+    return
+  }
+  await withdrawOwnEvent(store, key, at.container, at.rootIds, id, at.query)
 }
 
 function forget({ viewer }: ConversationAt, key: string, id: string): void {
@@ -105,15 +128,35 @@ async function foldOwn(at: ConversationAt, key: string, read: ReadConversation, 
   }
   const events = await apart.query(key)([{}])
   // One accepted already is not on its way, though drawing it again said so.
-  for (const one of own) if (one.accepted) confirmOwnEvent(one.event.id)
+  for (const one of own) if (one.acceptedAt !== undefined) confirmOwnEvent(one.event.id)
   return { value: apart.value(key) ?? read.value, events }
 }
 
-/** Draw `read` while the whole conversation is read, unless that landed first. */
-export function drawMeanwhile(at: ConversationAt, read: ReadConversation, startedAt: number): Promise<void> {
+/**
+ * Forget the waiting events the relay took before a read began and no longer has: the read lacks them because somebody
+ * deleted them, not because it began too early. Only after a first read that failed; the read of an ordinary open
+ * began before anything was sent.
+ */
+async function forgetGone(at: ConversationAt, read: ReadConversation, startedAt: number): Promise<void> {
+  const key = conversationKey(at.container)
+  const have = new Set(read.events.map((event) => event.id))
+  const ids = [...(at.viewer.waiting.get(key)?.values() ?? [])]
+    .filter((one) => one.acceptedAt !== undefined && one.acceptedAt <= startedAt && !have.has(one.event.id))
+    .map((one) => one.event.id)
+  if (ids.length === 0) return
+  // Unanswered, they are left out: a catch-up brings back what is still there, and nothing would take out what is not.
+  const still = await at.query([{ ids, limit: ids.length }]).then(
+    (answer) => new Set(answer.map((event) => event.id)),
+    () => new Set<string>(),
+  )
+  for (const id of ids) if (!still.has(id)) forget(at, key, id)
+}
+
+/** Draw `read` while the whole conversation is read, unless that landed first or `still` says no. */
+export function drawMeanwhile(at: ConversationAt, read: ReadConversation, startedAt: number, still: () => boolean): Promise<void> {
   const key = conversationKey(at.container)
   return withOwn(at, read, startedAt, (drawn) => {
-    if (at.viewer.store.value(key) !== undefined) return
+    if (!still() || at.viewer.store.value(key) !== undefined) return
     at.viewer.drawn.replace(key, drawn.value, drawn.events, startedAt)
   })
 }
@@ -122,8 +165,9 @@ export function drawMeanwhile(at: ConversationAt, read: ReadConversation, starte
  * Hold the whole read, with your events it began too early to have, in place of what was drawn meanwhile. Not when
  * `still` says no: what is held by then is newer.
  */
-export function holdRead(at: ConversationAt, read: ReadConversation, startedAt: number, still: () => boolean = () => true): Promise<void> {
+export async function holdRead(at: ConversationAt, read: ReadConversation, startedAt: number, still: () => boolean = () => true): Promise<void> {
   const key = conversationKey(at.container)
+  await forgetGone(at, read, startedAt)
   return withOwn(at, read, startedAt, (whole) => {
     if (!still()) return
     at.viewer.store.replace(key, whole.value, whole.events, startedAt)

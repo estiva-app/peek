@@ -23,7 +23,7 @@ vi.mock('@/auth/estivaId', async (importOriginal) => ({
  * What the device kept of the room; none unless a case sets it. The copy's own read is `conversationFromCopy.ts`'s: with
  * no copy it rejects before it asks anything, as elsewhere in these tests (`comments.wire.test.tsx` says why).
  */
-const copy = vi.hoisted(() => ({ events: null as unknown[] | null }))
+const copy = vi.hoisted(() => ({ events: null as unknown[] | null, gate: Promise.resolve() }))
 vi.mock('@/nostr/conversationFromCopy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/nostr/conversationFromCopy')>()
   return {
@@ -36,10 +36,12 @@ vi.mock('@/nostr/readFrom', async (importOriginal) => {
   const { matchesFilter } = await import('@/platform/conversationStore')
   return {
     ...actual,
-    readFrom: async (...args: Parameters<typeof actual.readFrom>) =>
-      args[0] === 'copy' && copy.events
+    readFrom: async (...args: Parameters<typeof actual.readFrom>) => {
+      if (args[0] === 'copy') await copy.gate
+      return args[0] === 'copy' && copy.events
         ? { ok: true, events: (copy.events as SignedEvent[]).filter((event) => args[2].some((filter) => matchesFilter(event, filter as never))) }
-        : actual.readFrom(...args),
+        : actual.readFrom(...args)
+    },
   }
 })
 
@@ -90,6 +92,7 @@ beforeEach(() => {
   theRoom = signed({ kind: KIND, tags: [['d', d], ['title', 'Smoke test'], ['h', FOLDER]] }, CATH)
   LONG = Array.from({ length: 40 }, (_, i) => comment(i))
   copy.events = null
+  copy.gate = Promise.resolve()
   frames = []
   resetConversationsForTests()
   relay = installWireRelay()
@@ -221,14 +224,15 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
     expect(relay.sentOf(1111)).toHaveLength(1)
   })
 
-  it('a message sent before anything is drawn is there with the first page', async () => {
+  it('a message sent over the placeholder is drawn at once, more still coming, and is there with the first page', async () => {
     relay.seed(manifest, theRoom, ...LONG)
     const landPage = relay.holdReads(anyRead)
     const hook = mount(LONG)
     await act(async () => {
       await hook.result.current.actions.comment('Before the page')
     })
-    expect(hook.result.current.state).toBe('loading')
+    expect(words(hook)).toEqual(['Before the page'])
+    expect(drawnIn(hook)?.earlier).toEqual({ messages: 0 })
     const land = relay.holdReads(wholeRead)
     await act(async () => landPage())
     await waitFor(() => expect(words(hook).length).toBeGreaterThan(29))
@@ -236,6 +240,56 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
     await act(async () => land())
     await landed(hook)
     expect(words(hook).at(-1)).toBe('Before the page')
+  })
+
+  it('a short room this device has no copy of: sent over its placeholder, drawn at once and once the room is read', async () => {
+    const short = LONG.slice(0, 3)
+    relay.seed(manifest, theRoom, ...short)
+    const land = relay.holdReads(anyRead)
+    const hook = mount(short)
+    await act(async () => {
+      expect((await hook.result.current.actions.comment('Over the placeholder')).ok).toBe(true)
+      expect((await hook.result.current.actions.comment('And another')).ok).toBe(true)
+    })
+    expect(words(hook)).toEqual(['Over the placeholder', 'And another'])
+    await act(async () => land())
+    await waitFor(() => expect(words(hook)).toHaveLength(5))
+    expect(words(hook)).toEqual([...short.map((one) => one.content), 'Over the placeholder', 'And another'])
+    expect(drawnIn(hook)?.earlier).toBeUndefined()
+  })
+
+  it('refused over the placeholder, is taken out and the placeholder is back', async () => {
+    const short = LONG.slice(0, 3)
+    relay.seed(manifest, theRoom, ...short)
+    const land = relay.holdReads(anyRead)
+    relay.refuse({ when: (event) => event.kind === 1111 })
+    const hook = mount(short)
+    await act(async () => {
+      expect((await hook.result.current.actions.comment('Refused early')).ok).toBe(false)
+    })
+    expect(frames).toContainEqual(['Refused early'])
+    expect(hook.result.current.state).toBe('loading')
+    await act(async () => land())
+    await waitFor(() => expect(words(hook)).toHaveLength(3))
+    expect(words(hook)).not.toContain('Refused early')
+  })
+
+  it('your own edit of a message drawn meanwhile shows its new words, and the whole read does not bring the old back', async () => {
+    const mine = comment(41, ME)
+    const roots = [...LONG, mine]
+    relay.seed(manifest, theRoom, ...roots)
+    const land = relay.holdReads(wholeRead)
+    const hook = mount(roots)
+    await waitFor(() => expect(words(hook)).toContain('Message 41'))
+    await act(async () => {
+      expect((await hook.result.current.actions.edit(mine.id, 'Corrected', [])).ok).toBe(true)
+    })
+    const corrected = () => expect(drawnIn(hook)?.decorations.byId[mine.id]?.edit?.body).toBe('Corrected')
+    corrected()
+    await act(async () => land())
+    await landed(hook)
+    corrected()
+    expect(relay.sentOf(40003)).toHaveLength(1)
   })
 
   it('a reply and a reaction on a message drawn meanwhile are drawn too, and stay', async () => {
@@ -271,6 +325,26 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
     await act(async () => land())
     await landed(hook)
     expect(words(hook)).not.toContain('Message 41')
+  })
+
+  it('what the device kept is not drawn once the relay said the room is not yours, nor when it is opened again', async () => {
+    const short = LONG.slice(0, 3)
+    relay.seed(manifest, theRoom, ...short)
+    copy.events = [manifest, theRoom, ...short]
+    let answerCopy = () => {}
+    copy.gate = new Promise((resolve) => (answerCopy = resolve))
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'relay_membership_required' }), { status: 403 }))
+    const hook = mount(short)
+    await waitFor(() => expect(hook.result.current.state).toEqual({ failed: 'not_a_member' }))
+    await act(async () => answerCopy())
+    hook.unmount()
+
+    copy.events = null
+    vi.stubGlobal('fetch', () => new Promise(() => {}))
+    const again = mount(short)
+    await act(async () => {})
+    expect(again.result.current.state).toBe('loading')
+    expect(frames).toEqual([])
   })
 
   it('a read that lands after somebody else signed in leaves what is theirs alone', async () => {
