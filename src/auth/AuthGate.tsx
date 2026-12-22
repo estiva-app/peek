@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { leavingToSignIn } from '@estiva-app/ui'
 import { hasRelay } from '@/api'
 import { useEstivaIdSession } from './useEstivaIdSession'
 import { AuthShell } from './shell/AuthShell'
@@ -53,6 +54,12 @@ function SessionGate({ children }: { children: ReactNode }) {
 
 const CARD_KEY = 'estiva.peek.cardAt'
 
+/** The tab goes to the Continue card: a message sent and not yet signed goes out once it is back (PEEKS-18). */
+function toSignIn(url: string) {
+  leavingToSignIn()
+  window.location.assign(url)
+}
+
 /** The Continue card, told where to send the person once the key is open. */
 const cardUrl = (locked: string) =>
   `${locked}${locked.includes('?') ? '&' : '?'}return=${encodeURIComponent(window.location.href)}`
@@ -81,7 +88,7 @@ export function KeyGate({ children }: { children: ReactNode }) {
     } catch {
       return
     }
-    window.location.assign(toCard)
+    toSignIn(toCard)
   }, [toCard])
   // The app stays mounted under the sign-in screen, so a draft or scroll position survives a lock that opens again.
   return (
@@ -90,7 +97,7 @@ export function KeyGate({ children }: { children: ReactNode }) {
       {lockedUrl && (
         <AuthShell
           state={{ phase: 'authenticating', reason: 'no_session' }}
-          onContinue={() => window.location.assign(cardUrl(lockedUrl))}
+          onContinue={() => toSignIn(cardUrl(lockedUrl))}
           {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
         />
       )}

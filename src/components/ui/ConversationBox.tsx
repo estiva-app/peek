@@ -36,6 +36,7 @@ import {
   subscribeMentions,
   subscribeReferences,
   useCanUpload,
+  useCurrentUser,
   useUploadActions,
   type FileAttachment,
   type HighlightType,
@@ -267,6 +268,8 @@ function useUpload(): ((file: File) => Promise<UploadAnswer>) | undefined {
 /** Where a message or a reply is written in Peek: the kit's CommentBox, with Peek's drafts, its `[` and `@` lists and its Resolve row. */
 export function ConversationBox({ kind = 'conversation', onSend, draftKey, drafts = DEFAULT_DRAFTS, contextLabel, reads, inside, here, closed, resolvedObjects, className }: ConversationBoxProps) {
   const { people, labels } = usePeople()
+  // A message cut short by a trip to sign in is kept for whoever sent it, and nobody else signing in on the tab sends it (PEEKS-18).
+  const me = useCurrentUser()?.id
   const outside = useMentionedOutside(inside)
   const draft = useMemo(() => (draftKey ? composerDraft(drafts, draftKey, labels) : undefined), [draftKey, drafts, labels])
   const under = useMemo(() => boxUnder(here), [here])
@@ -337,6 +340,7 @@ export function ConversationBox({ kind = 'conversation', onSend, draftKey, draft
         insert={INSERT}
         code="inline"
         draft={draft}
+        sendKey={me && draftKey ? `${me}:${draftKey}` : undefined}
         extensions={BOX_EXTENSIONS}
         upload={upload}
         send={send}
