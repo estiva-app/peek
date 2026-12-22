@@ -34,7 +34,7 @@ const KIND_MESSAGE = 9
 import { publishSigned, queryRelay, queryRelayTimes, queryRelayWithMatches, signViaEstivaId, type AskLane } from './bridge'
 import { readFromCopy } from './deviceCopy'
 import { readFrom, type ReadSource } from './readFrom'
-import { MAX_FILTERS_PER_REQ } from '@estiva-app/platform'
+import { allOrEach, MAX_FILTERS_PER_REQ } from '@estiva-app/platform'
 import { RelayReadError, waitingOut } from './relayRead'
 import { rootOf } from './channelStreams'
 import { dmChannelFilters, dmChannelsOf, dmConversationsOf, dmPeopleOf, KIND_CHANNEL_MEMBERS, unnamedDmsOf } from './dms'
@@ -742,30 +742,17 @@ export async function resolveObjectsAsViewer(
     cache: ReturnType<typeof createProjectionCache>,
     quiet: boolean,
   ): Promise<Record<string, ForeignObject | null>> {
+    const missed = (error: unknown) => error instanceof RelayReadError
     try {
-      return await resolveForeignObjects(addresses, fromCopy, people, cache, options)
+      // The set, or each file on its own when the copy lacks a part of it.
+      return (await allOrEach(
+        addresses,
+        (each) => resolveForeignObjects(each, fromCopy, people, cache, options),
+        missed,
+      )) as Record<string, ForeignObject | null>
     } catch (error) {
-      if (!(error instanceof RelayReadError)) throw error
-      if (addresses.length === 1) {
-        if (quiet) return {}
-        throw error
-      }
-      /*
-        One read the copy never saw sinks the whole set: a project's children's
-        changes are asked only once the set's own read has answered — 5.6 s into
-        Miky's Desk — so a reload in those first seconds left the copy without
-        them, and every Screener file waited for the relay (PEE-2, 13 Oct). Each
-        file on its own draws when the copy holds all of it; the rest wait.
-      */
-      const each = await Promise.all(
-        addresses.map((address) =>
-          resolveForeignObjects([address], fromCopy, people, cache, options).catch((missed: unknown) => {
-            if (missed instanceof RelayReadError) return {}
-            throw missed
-          }),
-        ),
-      )
-      return Object.assign({}, ...each) as Record<string, ForeignObject | null>
+      if (quiet && missed(error)) return {}
+      throw error
     }
   }
 }

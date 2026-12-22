@@ -58,11 +58,11 @@ import {
   type RelayAnswer,
 } from '@estiva-app/protocol'
 import { askNewestOfEach } from './newestOfEach'
-import { kindsAsked, quickable, waitingOn, type QueryLane, type SocketReader } from '@estiva-app/platform'
+import { createCopyReads, kindsAsked, waitingOn, type CopyAsk, type CopyReads, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
 import { bindLegacySign, signOnDevice } from './deviceKeys'
 import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
-import type { PublishResult, ReconcileOutcome, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
+import type { PublishResult, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 
 /**
  * The pacer's lanes, and `first`: a file's first page while the person waits on
@@ -84,7 +84,7 @@ import { heardFailure } from '@/lib/heardFailures'
 import { RATE_LIMIT_DEFAULT_MS, relayBudget } from './relayBudget'
 import { holdUntilAnswered, holdWhileWaiting, isPersonsChange } from './writeWait'
 import { RelayReadError } from './relayRead'
-import { copyKeptBeforeOpen, copyToCatchUp, keepRelayAnswer } from './deviceCopy'
+import { copyIsOpen, copyToCatchUp, keepCaughtUp, keepRelayAnswer } from './deviceCopy'
 import { caughtUpAt, copyCatchUp, timesCopy } from './reopen'
 import { recordRelayRequest, refusalOf } from './relayMeter'
 
@@ -521,22 +521,68 @@ const readsOnTheWay = new Map<string, Shared<Answered>>()
 const timesOnTheWay = new Map<string, Shared<FileTimes[]>>()
 /** The plain reads a read asks the relay, a catch-up's fetches among them: shared apart from whole reads' answers. */
 const plainOnTheWay = new Map<string, Shared<Answered>>()
-/**
- * A file list's catch-up from the copy (`fields`), by the versions the copy held for it: a team opened from the Desk
- * caught one project's list up twice, 4 s apart, from two reads that each named it among others (THE-19, as Miky on
- * 29 Nov). What the relay said stands for {@link LIST_RECONCILE_STANDS_MS}: a screen drawn a moment ago drew no newer.
- */
-const listReconcilesOnTheWay = new Map<string, Shared<ReconcileOutcome>>()
+/** How long one comparison of a file list stands for the same list asked again (THE-19): a screen drawn a moment ago drew no newer. */
 export const LIST_RECONCILE_STANDS_MS = 5_000
-/** A question answered quickly on a reopen is compared in full this long after, in the ahead lane (THE-22). */
-export const COMPARE_AFTER_MS = 20_000
+
+/**
+ * A question the copy on the device already holds is brought up to date from it, fetching only what changed (THE-6),
+ * by the code every app shares (7b1eb4c8): what is new first, and the comparison in full after, in the ahead lane
+ * (THE-22). A team opened from the Desk caught one project's list up twice, 4 s apart (THE-19, as Miky on 29 Nov), so
+ * a comparison stands for {@link LIST_RECONCILE_STANDS_MS}.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reopen-asks-what-is-new-first-and-compares-in-full-after.md
+ */
+const makeCopyReads = (): CopyReads =>
+  createCopyReads({
+    copy: {
+      toCatchUp: (relayUrl, pubkey, options) => copyToCatchUp(relayUrl, pubkey, options),
+      isOpen: (held) => copyIsOpen(held),
+      keep: (filters, events) => keepCaughtUp(filters, events),
+    },
+    catchUp: copyCatchUp,
+    caughtUpAt,
+    reader: () => socketReader,
+    // Every read says whose it is.
+    me: () => undefined,
+    listStandsMs: LIST_RECONCILE_STANDS_MS,
+    writes: () => writes,
+  })
+let copyReads = makeCopyReads()
 
 /** A test's reads left unanswered are not the next test's to join (a read on the wire ends within 15 s, never here). */
 export function resetReadsOnTheWayForTests(): void {
   readsOnTheWay.clear()
   timesOnTheWay.clear()
   plainOnTheWay.clear()
-  listReconcilesOnTheWay.clear()
+  copyReads = makeCopyReads()
+}
+
+/** One plain read: over the socket, or over HTTP when the reader leaves it there. */
+async function askOnce(
+  relayUrl: string,
+  asking: Record<string, unknown>[],
+  token: string,
+  pubkey: string | undefined,
+  lane: AskLane,
+  laneNow: () => AskLane,
+): Promise<Answered> {
+  let answered = socketReader && lane !== 'post' ? await socketReader(relayUrl, asking, pubkey, { lane }) : null
+  // Answered over the socket: that ends a silent relay as an HTTP answer does (5cd7579f).
+  if (answered) recordReadAnswered(answered.ok)
+  if (!answered) {
+    const release = lane === 'ahead' ? await aheadPost(() => laneNow() !== 'ahead') : null
+    try {
+      // An ahead read asks once: it holds the one ahead slot while it waits, and a busy relay is the moment
+      // to leave it alone, not to keep it for seconds of quiet retries. A read the person has joined is theirs.
+      const post = laneNow() === 'ahead' || laneNow() === 'post' ? bridgePostOnce : bridgePost
+      const { status, text } = await post(relayUrl, '/query', asking, token, pubkey)
+      answered = isRelayBusyResponse(status, text)
+        ? { ok: false, events: [], reason: RELAY_BUSY_MESSAGE }
+        : parseQueryResponse(status, text)
+    } finally {
+      release?.()
+    }
+  }
+  return answered
 }
 
 async function askRelay(
@@ -555,86 +601,41 @@ async function askRelay(
   let answer: { ok: boolean; events: SignedEvent[]; reason?: string } | null
   let kept = false
   // A catch-up's own reads too: two catch-ups at once fetched the same 19 events by id, 37 KB twice (THE-19).
-  const ask = (asking: Record<string, unknown>[]) =>
+  const askIn = (lane: AskLane, laneNow: () => AskLane, asking: Record<string, unknown>[]) =>
     sharedWhileAsked(
       plainOnTheWay,
-      [relayUrl, pubkey, asked],
+      [relayUrl, pubkey, lane],
       asking,
-      () => askOnce(asking),
+      () => askOnce(relayUrl, asking, token, pubkey, lane, laneNow),
       (answer) => answer.ok && byIds(asking),
     ).then((answer) => ({
       ...answer,
       events: [...answer.events],
     }))
-  const askOnce = async (asking: Record<string, unknown>[]) => {
-    let answered = socketReader && asked !== 'post' ? await socketReader(relayUrl, asking, pubkey, { lane: asked }) : null
-    // Answered over the socket: that ends a silent relay as an HTTP answer does (5cd7579f).
-    if (answered) recordReadAnswered(answered.ok)
-    if (!answered) {
-      const release = asked === 'ahead' ? await aheadPost(() => laneNow() !== 'ahead') : null
-      try {
-        // An ahead read asks once: it holds the one ahead slot while it waits, and a busy relay is the moment
-        // to leave it alone, not to keep it for seconds of quiet retries. A read the person has joined is theirs.
-        const post = laneNow() === 'ahead' || laneNow() === 'post' ? bridgePostOnce : bridgePost
-        const { status, text } = await post(relayUrl, '/query', asking, token, pubkey)
-        answered = isRelayBusyResponse(status, text)
-          ? { ok: false, events: [], reason: RELAY_BUSY_MESSAGE }
-          : parseQueryResponse(status, text)
-      } finally {
-        release?.()
-      }
-    }
-    return answered
+  const ask = (asking: Record<string, unknown>[]) => askIn(asked, laneNow, asking)
+  // The comparison after a quick answer is nobody's click, whatever the read was.
+  const askCatchingUp: CopyAsk = async (asking, lane) => {
+    if (lane !== 'ahead') return ask(asking)
+    // The connection has gone since: nothing is asked in the background without one.
+    if (!socketReader) return { ok: false, events: [], reason: 'ahead: no socket reader' }
+    return askIn('ahead', () => (asked === 'ahead' ? laneNow() : 'ahead'), asking)
   }
   try {
-    // A question the copy already holds is brought up to date with NIP-77, fetching only what changed (THE-6).
     // A first read too (the Desk's teams, rosters and team listing, a file's first page): the screen draws it from the
     // copy while the catch-up runs, and a question the copy does not hold is asked as before, past the pacer (10912967).
     // Only on a copy a visit before left: on the open that first fills it, a first read is asked as before.
-    const reader = socketReader
-    // A reader that cannot compare now (paused for quota longer than a catch-up waits, another person's socket) asks
-    // as before: falling back through the catch-up would send a pack's whole union over HTTP just when the relay said
-    // to back off. A short pause is waited out by the catch-up itself (THE-15).
-    const held =
-      asked !== 'post' && reader?.reconcile && pubkey && (reader.canReconcile?.(relayUrl, pubkey) ?? true)
-        ? await copyToCatchUp(relayUrl, pubkey)
-        : null
-    const copy = held && (asked !== 'first' || copyKeptBeforeOpen()) ? held : null
     answer =
-      copy && reader?.reconcile && pubkey
-        ? await copyCatchUp.catchUpFromCopy(copy, filters, {
-            relayUrl,
-            reconcile: (filter, held) => {
-              const lane = laneNow() === 'ahead' ? 'ahead' : 'click'
-              const once = () => reader.reconcile!(relayUrl, filter, held, pubkey, { lane })
-              if (!('fields' in filter)) return once()
-              const versions = held.map((event) => `${event.id}@${event.created_at}`).sort()
-              return sharedWhileAsked(
-                listReconcilesOnTheWay,
-                [relayUrl, pubkey, lane, versions],
-                [filter],
-                once,
-                (outcome) => outcome.ok,
-                LIST_RECONCILE_STANDS_MS,
-              )
-            },
-            ask,
-            keep: (asking, events) => keepRelayAnswer(relayUrl, asking, pubkey, events),
-            // The first time this page load asks a question the copy holds: only what is newer, compared in full after (THE-22).
-            quickSince: (filter) => caughtUpAt.lastCaughtUp(relayUrl, pubkey, filter),
-            member: pubkey,
-            later: (answered) =>
-              void setTimeout(
-                () => void askRelay(relayUrl, answered, token, pubkey, 'ahead').catch(() => {}),
-                COMPARE_AFTER_MS,
-              ),
+      asked !== 'post' && pubkey
+        ? await copyReads.catchUp(relayUrl, filters, askCatchingUp, {
+            me: pubkey,
+            lane: () => (laneNow() === 'ahead' ? 'ahead' : 'click'),
+            firstOpen: asked !== 'first',
           })
         : null
     if (answer) kept = true
     // Beside a Desk still filling in, a filter per file takes the relay longer than a request may wait (PEE-109).
     else answer = asked === 'post' ? await askNewestOfEach(filters, ask) : await ask(filters)
-    // Only what can be asked quickly: the rest would only say, on the device, which people and searches were asked.
-    if (answer.ok && pubkey) caughtUpAt.noteCaughtUp(relayUrl, pubkey, filters.filter(quickable), askedAt)
+    if (answer.ok && pubkey && !kept) copyReads.noteAnswered(relayUrl, pubkey, filters, askedAt)
   } catch (error) {
     // Never answered: Estiva ID would not sign, or the relay was not reached. Said for the failure a screen draws next (34396209).
     heardFailure(error)

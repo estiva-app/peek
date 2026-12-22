@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  createEventSnapshot,
   matchesSnapshotFilter,
   memorySnapshotStorage,
-  snapshotScope,
   type LiveClient,
   type SnapshotFilter,
 } from '@estiva-app/platform'
 import { currentObservation, recordReadFailure, resetFreshnessForTests } from './freshness'
 import type { ReconcileOutcome, SignedEvent } from '@estiva-app/protocol'
 import { LIST_RECONCILE_STANDS_MS, queryRelay, setSocketReader } from './bridge'
-import { copyToCatchUp, DEVICE_COPY_VERSION, resetDeviceCopyForTest } from './deviceCopy'
+import { copyLeftHolding as leaveCopy } from '@/test/copyOnDevice'
+import { copyToCatchUp, resetDeviceCopyForTest } from './deviceCopy'
 import { forgetRelayInfo } from './relayInfo'
 import { createPeekSocketReader as createSocketReader } from './socketRead'
 import { createFrameShaper, FRAMES_PER_WINDOW, resetSocketFrames } from './socketFrames'
@@ -64,14 +63,7 @@ function liveRelay(events: SignedEvent[]) {
 }
 
 /** The copy an earlier visit left on the device, holding `events` as the answer to `filters`. */
-async function copyLeftHolding(filters: Record<string, unknown>[], events: SignedEvent[]) {
-  const storage = memorySnapshotStorage()
-  const earlier = createEventSnapshot({ storage, scope: snapshotScope('https://relay', ME), version: DEVICE_COPY_VERSION })
-  await earlier.ready
-  earlier.absorb(filters, events)
-  await earlier.flush()
-  resetDeviceCopyForTest(storage)
-}
+const copyLeftHolding = (filters: Record<string, unknown>[], events: SignedEvent[]) => leaveCopy('https://relay', ME, filters, events)
 
 function readOver(client: LiveClient) {
   setSocketReader(
@@ -97,12 +89,7 @@ describe('reopening Peek asks the relay only for what changed (THE-6)', () => {
     const room = [{ kinds: [9], '#h': [ROOM] }]
     const before = Array.from({ length: 30 }, (_, i) => message(i))
     // The copy an earlier visit left on the device.
-    const storage = memorySnapshotStorage()
-    const earlier = createEventSnapshot({ storage, scope: snapshotScope('https://relay', ME), version: DEVICE_COPY_VERSION })
-    await earlier.ready
-    earlier.absorb(room, before)
-    await earlier.flush()
-    resetDeviceCopyForTest(storage)
+    await copyLeftHolding(room, before)
     const arrived = message(99)
     const { client, reqs } = liveRelay([...before, arrived])
     setSocketReader(
@@ -129,12 +116,7 @@ describe('reopening Peek asks the relay only for what changed (THE-6)', () => {
     // Enough that a catch-up from the copy would be worth it on Peek's own relay.
     const before = Array.from({ length: 30 }, (_, i) => message(i))
     // The copy an earlier visit left of a shared team on the other relay.
-    const storage = memorySnapshotStorage()
-    const earlier = createEventSnapshot({ storage, scope: snapshotScope(OTHER, ME), version: DEVICE_COPY_VERSION })
-    await earlier.ready
-    earlier.absorb(room, before)
-    await earlier.flush()
-    resetDeviceCopyForTest(storage)
+    await leaveCopy(OTHER, ME, room, before)
     const arrived = message(99)
     const { client, reqs, reconciled } = liveRelay([...before, arrived])
     readOver(client)
@@ -218,7 +200,7 @@ describe('reopening Peek asks the relay only for what changed (THE-6)', () => {
     const rosters = [{ kinds: [39002], '#d': teams }]
     const held = teams.map((team, i) => ({ ...message(i), kind: 39002, tags: [['d', team]] }))
     // An empty copy this page fills itself: another read of the first open has kept these rosters.
-    const copy = await copyToCatchUp('https://relay', ME)
+    const copy = await copyToCatchUp('https://relay', ME, { firstOpen: true })
     copy!.absorb(rosters, held)
     const { client, reqs, reconciled } = liveRelay(held)
     readOver(client)

@@ -177,6 +177,10 @@ export function leafReopenTable(result) {
   return reopenLegsTable(result, 'leaf')
 }
 
+export function peekReopenTable(result) {
+  return reopenLegsTable(result, 'peek')
+}
+
 /** One app's reopen and reload legs, `<app>-<screen>-reopen|reload`. */
 const isReopenLeg = (app) => (l) => l.startsWith(`${app}-`) && /-(reopen|reload)$/.test(l)
 
@@ -185,7 +189,7 @@ function reopenLegsTable(result, app) {
   const keptSaid = app === 'leaf'
   const withPeek = legs.some((l) => result.rows[l].some((r) => r.peekRefusals))
   const livedIn = legs.some((l) => result.rows[l].some((r) => r.copy))
-  const App = app === 'leaf' ? 'Leaf' : 'Ship'
+  const App = { leaf: 'Leaf', peek: 'Peek' }[app] ?? 'Ship'
   const lines = [
     `| Screen | Runs | Drawn | Whole screen | Stopped changing | Reads (socket + HTTP) | MB (socket + HTTP) | Into a copy: events / lists | Refused: ${App}${withPeek ? ' / Peek' : ''} |${livedIn ? ' Reopened from a copy of |' : ''}${keptSaid ? ' Leaf said kept |' : ''}`,
     `| --- | --- | --- | --- | --- | --- | --- | --- | --- |${livedIn ? ' --- |' : ''}${keptSaid ? ' --- |' : ''}`,
@@ -197,7 +201,7 @@ function reopenLegsTable(result, app) {
     const refused = `${ss.reduce((n, s) => n + s.refusedShip, 0)}${withPeek ? ` / ${ss.reduce((n, s) => n + (s.refusedPeek ?? 0), 0)}` : ''}`
     // What the app's own page-open timing said about the copy on this open: false, true, or not said (an old bundle).
     const said = keptSaid ? ` ${[...new Set(runs.map((r) => (r.app?.kept === undefined ? 'not said' : String(r.app.kept))))].join(', ')} |` : ''
-    const screen = app === 'ship' ? leg.replace(/^ship-|-reopen$/g, '') : leg.replace(/^leaf-/, '').replace(/-reopen$/, ', new tab').replace(/-reload$/, ', reload')
+    const screen = app === 'ship' ? leg.replace(/^ship-|-reopen$/g, '') : leg.replace(/^(leaf|peek)-/, '').replace(/-reopen$/, ', new tab').replace(/-reload$/, ', reload')
     lines.push(`| ${screen} | ${runs.length}${ss.length < runs.length ? ` (${runs.length - ss.length} failed)` : ''} | ${s1(mid(ss.map((s) => s.drawn)))}${never ? `, ${never} never` : ''} | ${s1(mid(ss.map((s) => s.whole)))} | ${s1(mid(ss.map((s) => s.settled)))} | ${mid(ss.map((s) => s.reads)) ?? '–'} (${mid(ss.map((s) => s.socketReads)) ?? '–'} + ${mid(ss.map((s) => s.httpReads)) ?? '–'}) | ${mb1(mid(ss.map((s) => s.mb)))} (${mb1(mid(ss.map((s) => s.mbSocket)))} + ${mb1(mid(ss.map((s) => s.mbHttp)))}) | ${mid(ss.map((s) => s.events)) ?? '–'} / ${mid(ss.map((s) => s.lists)) ?? '–'} | ${refused} |${livedIn ? ` ${mid(ss.map((s) => s.copyEvents))?.toLocaleString('en') ?? '–'} events, ${mb1(mid(ss.map((s) => s.copyMb)))} |` : ''}${said}`)
   }
   // One visit to every screen measured: the same run of each leg, its sets joined, the largest run.
@@ -222,6 +226,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const result = JSON.parse(readFileSync(process.argv[2], 'utf8'))
   if (Object.keys(result.rows).some(isReopenLeg('ship'))) console.log(shipReopenTable(result))
   if (Object.keys(result.rows).some(isReopenLeg('leaf'))) console.log(leafReopenTable(result))
+  if (Object.keys(result.rows).some(isReopenLeg('peek'))) console.log(peekReopenTable(result))
   const runs = result.rows['desk-reopen'] ?? []
   if (runs.length) console.log(reopenTable(runs))
   for (const [i, r] of runs.entries()) {
