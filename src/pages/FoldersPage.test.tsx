@@ -359,6 +359,13 @@ describe("a team's page offers the team's own actions, in its ⋮, to who may ta
     expect(screen.getByRole('menuitem', { name: 'Archive…' })).toBeTruthy()
   })
 
+  it('someone who may do none of them sees no ⋮, rather than an empty menu', async () => {
+    teamsRead.teams = [teamOf(FOLDER, 'Folders', { isMember: false })]
+    mount(`/app/teams/${FOLDER}`)
+    expect(await screen.findByRole('button', { name: 'Join' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
+  })
+
   it('a topic started from the ⋮ is one of the team’s topics (#): started with the team’s mark, in one write (T-12, Q-16; 17 November)', async () => {
     teamsRead.teams = [teamOf(FOLDER, 'Folders', { isMember: true })]
     const ADDRESS = `30840:${'c'.repeat(64)}:from-the-menu`

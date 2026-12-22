@@ -52,12 +52,18 @@ describe('a reaction line draws only an emoji from the reaction (ACT-7)', () => 
     expect(drawn('👍 sign in')).not.toContain('sign in')
   })
 
+  it('a chain of emoji joined by hand draws none of them, so it cannot cover who reacted', () => {
+    expect(drawn(Array(21).fill('🔴').join('\u200d'))).not.toContain('🔴')
+  })
+
   it('one emoji draws as itself, a skin tone or a presentation mark with it; a like as 👍', () => {
     // First on the line, before the name, where a narrow card cannot cut it off (PEE-121).
     expect(drawn('🎉')).toMatch(/^🎉.*reacted to your message/)
     expect(drawn('👍🏽')).toMatch(/^👍🏽/)
     expect(drawn('❤️')).toMatch(/^❤️/)
+    expect(drawn('❤')).toMatch(/^❤/)
     expect(drawn('👩‍💻')).toMatch(/^👩‍💻/)
+    expect(drawn('🇨🇿')).toMatch(/^🇨🇿/)
     expect(drawn('+')).toMatch(/^👍/)
     expect(drawn('')).toMatch(/^👍/)
   })

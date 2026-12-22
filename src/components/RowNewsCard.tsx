@@ -69,13 +69,21 @@ function addedWords(word: string | undefined, into: { title: string; issue: bool
     : `added your ${signalWord(word)} to ${title || 'a project'}`
 }
 
-/** One emoji: a single grapheme, a pictograph with only its presentation, skin-tone and joiner marks, or a flag. */
+/** The emoji Unicode lists, whole: null in a browser too old to know them. */
+const LISTED_EMOJI = (() => {
+  try {
+    return new RegExp('^\\p{RGI_Emoji}$', 'v')
+  } catch {
+    return null
+  }
+})()
+
+/**
+ * One emoji Unicode lists, with or without its presentation mark (❤ and ❤️). Never a chain somebody joined by hand: it
+ * is one grapheme too, but draws as a row of emoji over the name beside it.
+ */
 function oneEmoji(text: string): boolean {
-  if (typeof Intl === 'undefined' || !('Segmenter' in Intl)) return false
-  const graphemes = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)]
-  if (graphemes.length !== 1) return false
-  if (/^\p{Regional_Indicator}{2}$/u.test(text)) return true
-  return /\p{Extended_Pictographic}/u.test(text) && /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|‍|️|⃣|[\u{e0020}-\u{e007f}])+$/u.test(text)
+  return !!LISTED_EMOJI && (LISTED_EMOJI.test(text) || LISTED_EMOJI.test(`${text}\uFE0F`))
 }
 
 /**

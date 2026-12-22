@@ -41,18 +41,24 @@ export function useFolderActions() {
   const isAdmin = (folder: FolderSummary) => !!me && !!folder.admins?.includes(me) && !legacyTopicByChannel(folder.id)
 
   /** The heading's menu: `MenuItem`s, only what this person may do here. */
-  const menuFor = (folder: FolderSummary): ReactNode =>
-    folder.archived ? (
-      isAdmin(folder) && folder.channel && !folder.archived.with ? (
+  const menuFor = (folder: FolderSummary): ReactNode => {
+    const admin = isAdmin(folder)
+    if (folder.archived) {
+      return admin && folder.channel && !folder.archived.with ? (
         <MenuItem label="Unarchive" onClick={() => setAction({ kind: 'unarchive', folder })} />
       ) : undefined
-    ) : (
-    <>
-      {mayStartTopicIn(teams, folder.id) && <MenuItem label="Start a topic" onClick={() => setAction({ kind: 'topic', folder })} />}
-      {isAdmin(folder) && <MenuItem label="Rename" onClick={() => setAction({ kind: 'rename', folder })} />}
-      {isAdmin(folder) && folder.channel && <MenuItem label="Archive…" onClick={() => setAction({ kind: 'archive', folder })} />}
-    </>
+    }
+    const mayStart = mayStartTopicIn(teams, folder.id)
+    // Nothing they may do here: no menu at all, so its ⋮ is not drawn over an empty one.
+    if (!mayStart && !admin) return undefined
+    return (
+      <>
+        {mayStart && <MenuItem label="Start a topic" onClick={() => setAction({ kind: 'topic', folder })} />}
+        {admin && <MenuItem label="Rename" onClick={() => setAction({ kind: 'rename', folder })} />}
+        {admin && folder.channel && <MenuItem label="Archive…" onClick={() => setAction({ kind: 'archive', folder })} />}
+      </>
     )
+  }
 
   return { menuFor, action, close: () => setAction(null) }
 }

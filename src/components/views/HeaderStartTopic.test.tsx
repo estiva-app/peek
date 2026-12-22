@@ -3,7 +3,7 @@
  * refuses the add from anyone else, so a team you only follow is not offered from Teams. An initiative carries no mark,
  * so from Initiatives any open team is.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -19,17 +19,20 @@ const folders: FolderSummary[] = [
   { id: MINE, name: 'Design', hasState: true },
   { id: PRIVATE, name: 'Leadership', hasState: true, private: true },
 ]
-const teams = [
+const everyTeam = [
   { id: FOLLOWED, isMember: false, isFollowing: true, private: false },
   { id: MINE, isMember: true, private: false },
   { id: PRIVATE, isMember: false, private: true },
 ]
 
+/** The teams this tab holds: null until the first read lands. */
+const held: { teams: typeof everyTeam | null } = { teams: everyTeam }
+
 vi.mock('@/api', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/api')),
   useForeignObjects: () => ({ createTopic: vi.fn() }),
   useFolders: () => ({ folders }),
-  useTeams: () => ({ teams, failed: false, reload: async () => {} }),
+  useTeams: () => ({ teams: held.teams, failed: false, reload: async () => {} }),
   useCurrentUser: () => ({ id: 'a'.repeat(64) }),
 }))
 vi.mock('@/lib/toast', () => ({ useToast: () => ({ showToast: vi.fn() }) }))
@@ -37,12 +40,13 @@ vi.mock('@/lib/toast', () => ({ useToast: () => ({ showToast: vi.fn() }) }))
 const { HeaderStartTopic } = await import('./HeaderStartTopic')
 const { useFolderActions } = await import('./useFolderActions')
 
-const offered = async (column: 'folders' | 'topics', defaultFolder?: string) => {
-  render(
-    <MemoryRouter>
-      <HeaderStartTopic column={column} defaultFolder={defaultFolder} onClose={() => {}} />
-    </MemoryRouter>,
-  )
+const dialog = (column: 'folders' | 'topics', defaultFolder?: string) => (
+  <MemoryRouter>
+    <HeaderStartTopic column={column} defaultFolder={defaultFolder} onClose={() => {}} />
+  </MemoryRouter>
+)
+/** What the open dialog has chosen, and every team it offers. */
+const choices = async () => {
   // The team's name, without the kit's arrow and tick.
   const nameIn = (element: HTMLElement) => element.textContent?.replace(/[^\w ]/g, '').trim()
   const chosen = nameIn(screen.getByRole('combobox', { name: 'Team' }))
@@ -50,9 +54,37 @@ const offered = async (column: 'folders' | 'topics', defaultFolder?: string) => 
   return { chosen, options: screen.getAllByRole('option').map(nameIn) }
 }
 
+const offered = (column: 'folders' | 'topics', defaultFolder?: string) => {
+  render(dialog(column, defaultFolder))
+  return choices()
+}
+
+afterEach(() => {
+  held.teams = everyTeam
+})
+
 describe('New topic from a column header', () => {
   it('from Teams offers only the teams you are a member of, even with a team you follow open', async () => {
     expect(await offered('folders', FOLLOWED)).toEqual({ chosen: 'Design', options: ['Design'] })
+  })
+
+  it('with a team you only follow open and several of your own, chooses none, and starts nothing until you do', async () => {
+    held.teams = everyTeam.map((team) => (team.id === PRIVATE ? { ...team, isMember: true } : team))
+    render(dialog('folders', FOLLOWED))
+    await userEvent.type(screen.getByPlaceholderText('What is it about?'), 'Pricing')
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+    expect(await choices()).toEqual({ chosen: 'Choose a team', options: ['Design', 'Leadership'] })
+    await userEvent.click(screen.getByRole('option', { name: /Design/ }))
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
+  })
+
+  it('opened before your teams are read, waits for them rather than choose a team you only follow', async () => {
+    held.teams = null
+    const { rerender } = render(dialog('folders', FOLLOWED))
+    expect(screen.queryByRole('combobox', { name: 'Team' })).toBeNull()
+    held.teams = everyTeam
+    rerender(dialog('folders', FOLLOWED))
+    expect(await choices()).toEqual({ chosen: 'Design', options: ['Design'] })
   })
 
   it('from Initiatives offers any open team, and no private one you are outside of', async () => {
