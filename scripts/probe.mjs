@@ -83,6 +83,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { chromium } from 'playwright-core'
 import { forgetKeyProfile, keyedProfile } from './probe-key.mjs'
+import { noteRunAsPerson } from './probe-runs.mjs'
 
 const usage = `usage: probe.mjs --as <qa1|qa2|qa3|name> [--session file] [--base url] [--id url] [--slot pinned|fresh]
   [--tapped-ago s] [--last-used-ago s] [--relogin -] [--start signed-out] [--key none]
@@ -138,8 +139,12 @@ if (keyed) {
   }
   // Every way out removes the copy, `fail()`'s process.exit and a kill included: it holds the identity's key.
   process.on('exit', () => rmSync(profile, { recursive: true, force: true }))
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
 }
+// A delegated session is a real person's: the run's start and end are written down, so the speed watch counts its reads
+// as ours and not as theirs (SAPOCW-10).
+if (options.session) process.on('exit', noteRunAsPerson(session.pubkey))
+// A kill leaves by `exit` too.
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
 const browser = keyed ? null : await chromium.launch({ executablePath })
 // PROBE_CHROME_TRACE=<file>: a Chrome performance trace of every tab for the whole run, for a page's first bytes,
 // which a `--cpu` step started from the page cannot see — open it in DevTools' Performance panel.
