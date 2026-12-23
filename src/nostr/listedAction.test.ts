@@ -10,6 +10,7 @@
  * publishes them in order, and does not unlist a second time on its own.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
   queryRelay: vi.fn(),
@@ -108,7 +109,7 @@ const state = (id: string, addresses: string[], pubkey = RELAY) =>
 
 /** A relay answering from `world`: files by the list and open reads, the rest by a plain match. */
 function relayOver(world: TestEvent[]) {
-  return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({ ok: true as const, events: relayAnswer(world, filters) }))
+  return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({ ok: true as const, events: relayAnswer(withAddedApps(world), filters) }))
 }
 
 const tag = (e: { tags: string[][] }, name: string) => e.tags.find((t) => t[0] === name)?.[1]

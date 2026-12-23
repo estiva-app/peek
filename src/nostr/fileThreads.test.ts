@@ -9,6 +9,7 @@
  * never bring a reply, and the reply Peek writes must not carry one either.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
   queryRelay: vi.fn(),
@@ -93,7 +94,7 @@ const nested = event({ kind: COMMENT, content: 'Deeper', tags: [['A', ADDRESS], 
 function relayOver(world: TestEvent[]) {
   return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({
     ok: true as const,
-    events: world.filter((e) =>
+    events: withAddedApps(world).filter((e) =>
       filters.some((f) => {
         if (f.ids && !(f.ids as string[]).includes(e.id)) return false
         if (f.kinds && !(f.kinds as number[]).includes(e.kind)) return false

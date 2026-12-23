@@ -8,6 +8,7 @@
  * and says why.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { encodeNaddr, type SignedEvent } from '@estiva-app/protocol'
@@ -101,7 +102,7 @@ let answerReads: () => void
 let answerWrites: () => void
 beforeEach(() => {
   relay = installWireRelay()
-  relay.seed(manifest, project, issue)
+  relay.seed(...withAddedApps([manifest]), project, issue)
   kept.events = []
   const wire = globalThis.fetch
   const reads = new Promise<void>((resolve) => (answerReads = resolve))
@@ -145,7 +146,7 @@ describe("a pick on an issue's card under a message", () => {
     const d = '3c0f5d2b-8e4a-4f6b-8c7d-1e2f3a4b5c6d'
     const another = signed({ kind: ISSUE, created_at: 1_700_000_100, tags: [['d', d], ['title', 'Its project is archived'], ['a', PROJECT_ADDRESS], ['h', FOLDER]] }, SHIP)
     relay.seed(another, projectArchived)
-    kept.events = [manifest, project, another]
+    kept.events = [...withAddedApps([manifest]), project, another]
     answerWrites()
     render(<MessageCard uri={`nostr:${encodeNaddr({ kind: ISSUE, pubkey: SHIP, identifier: d, relays: [] })}`} />)
     await screen.findByText('Its project is archived')

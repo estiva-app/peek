@@ -10,6 +10,7 @@
  * wrong tag publishes for ever.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { addrToNaddr, encodeNaddr, encodeNpub } from '@estiva-app/protocol'
 import { boxLinksOf, embedsToSend, messageReference } from '@estiva-app/conversation'
 
@@ -159,7 +160,7 @@ const resolved = event({
 function relayOver(world: TestEvent[]) {
   return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({
     ok: true as const,
-    events: world.filter((e) =>
+    events: withAddedApps(world).filter((e) =>
       filters.some((f) => {
         if (f.ids && !(f.ids as string[]).includes(e.id)) return false
         if (f.kinds && !(f.kinds as number[]).includes(e.kind)) return false

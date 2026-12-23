@@ -7,6 +7,7 @@
  * copy cannot answer fails here as it does on a reopen.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import type { SignedEvent } from '@estiva-app/protocol'
@@ -70,9 +71,9 @@ const manifest = event({
 })
 const file = (d: string, title: string) => event({ kind: ISSUE, tags: [['d', d], ['title', title]], content: `${title}'s text` })
 /** What the relay holds now: the file this device read before, and one added since on another device. */
-const onRelay = [manifest, file('f-held', 'Quota wait'), file('f-added', 'Positioning')]
+const onRelay = withAddedApps([manifest, file('f-held', 'Quota wait'), file('f-added', 'Positioning')])
 /** What the copy kept from the last visit: the relay's answers then, which never named the file added since. */
-const inCopy = [manifest, onRelay[1]]
+const inCopy = withAddedApps([manifest, onRelay[1]])
 
 /** The copy on the device, answering as `answerFromCopy` does: an open read (`text`) it never answers. */
 type Filter = Parameters<typeof relayAnswer>[1][number]

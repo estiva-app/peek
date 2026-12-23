@@ -3,6 +3,7 @@
  * read tells deleted from not-yours-to-see.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { readAbsence } from '@estiva-app/protocol'
 import { forgetUrlShapes, linkTagsAsViewer, viewerQuery } from './foreign'
 
@@ -37,7 +38,7 @@ beforeEach(() => {
   queryRelay.mockReset()
   queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
     const kinds = filters[0]?.kinds as number[] | undefined
-    if (kinds?.includes(31990)) return { ok: true, events: [manifest(declared)] }
+    if (kinds?.includes(31990)) return { ok: true, events: withAddedApps([manifest(declared)]) }
     if (kinds?.includes(5)) return { ok: true, events: deletions }
     const d = (filters[0]?.['#d'] as string[] | undefined)?.[0]
     return { ok: true, events: d === UUID ? [issue] : [] }

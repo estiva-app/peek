@@ -9,6 +9,7 @@
  * sent twice. It counts what it sends, because the listing was already right.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 type Event = { id: string; kind: number; pubkey: string; created_at: number; tags: string[][]; content: string; sig: string }
 
@@ -95,7 +96,7 @@ beforeEach(() => {
   sent.length = 0
   events.length = 0
   events.push(
-    hiveLog,
+    ...withAddedApps([hiveLog]),
     channelOf(APIARY, 'Apiary'),
     channelOf(ORCHARD, 'Orchard'),
     stateOf(APIARY, 'Apiary', [north, south]),

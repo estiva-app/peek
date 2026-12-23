@@ -8,6 +8,7 @@
  * relay, the write the event it would be sent. The tab's socket is faked as `useTopicsColumn.test.tsx` fakes it.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ListedFile } from '@estiva-app/interop'
 import { installWireRelay, signed, tagOf, type WireRelay } from '@/test/wireRelay'
@@ -110,7 +111,7 @@ beforeEach(() => {
   socket.state = 'live'
   socket.listeners.clear()
   relay = installWireRelay()
-  relay.seed(manifest, fileEvent('launch-notes', NOTES_TEAM), fileEvent('launch-plan', PLAN_TEAM), fileEvent('loose'), onNotes, onPlan, onLoose)
+  relay.seed(...withAddedApps([manifest]), fileEvent('launch-notes', NOTES_TEAM), fileEvent('launch-plan', PLAN_TEAM), fileEvent('loose'), onNotes, onPlan, onLoose)
 })
 afterAll(() => vi.unstubAllGlobals())
 

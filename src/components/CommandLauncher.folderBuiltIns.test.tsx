@@ -10,6 +10,7 @@
  * one signed is the one published.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
@@ -188,7 +189,7 @@ async function startConversation(where: string, text: string) {
 beforeEach(() => {
   forgetUrlShapes()
   queryRelay.mockReset()
-  queryRelay.mockImplementation(relayOver(WORLD))
+  queryRelay.mockImplementation(relayOver(withAddedApps(WORLD)))
   signViaEstivaId.mockClear()
   publishSigned.mockClear()
   onClose.mockClear()
@@ -209,7 +210,7 @@ describe('the launcher, with Peek’s listing claiming no Folder and no message'
   })
 
   it('does not offer Start a conversation to a person with no DM, and still offers Create topic', async () => {
-    queryRelay.mockImplementation(relayOver(WORLD.filter((e) => !e.tags.some((t) => t[0] === 't' && t[1] === 'dm'))))
+    queryRelay.mockImplementation(relayOver(withAddedApps(WORLD.filter((e) => !e.tags.some((t) => t[0] === 't' && t[1] === 'dm')))))
     open()
     const actions = await screen.findByRole('group', { name: 'Actions' })
     expect(await within(actions).findByRole('option', { name: /Create topic/ })).toBeInTheDocument()

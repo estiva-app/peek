@@ -10,6 +10,7 @@
  * and starts afresh for another one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { fileAddressAsViewer, forgetUrlShapes, linkReaderAsViewer, linkTagsAsViewer, resolveObjectAsViewer } from './foreign'
 
 const UUID = 'b4ea696a-d4a2-4833-8f2a-6aa1e2f3c4d5'
@@ -69,7 +70,7 @@ beforeEach(() => {
   // unwraps it and throws a RelayReadError when `ok` is false.
   queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
     const kinds = filters[0]?.kinds as number[] | undefined
-    if (kinds?.includes(31990)) return { ok: true, events: [manifest, peekManifest, leafManifest] }
+    if (kinds?.includes(31990)) return { ok: true, events: withAddedApps([manifest, peekManifest, leafManifest]) }
     const d = (filters[0]?.['#d'] as string[] | undefined)?.[0]
     return { ok: true, events: d === UUID ? [issue] : [] }
   })
@@ -80,6 +81,21 @@ describe('what a pasted link names', () => {
     // The author comes from the relay, not the URL — §7.4 drops the pubkey, so
     // this is the step that cannot be a pure function.
     expect(await valueOf(`https://ship.estiva.app/issue/billing-entry-${UUID}`)).toBe(`30851:${AUTHOR}:${UUID}`)
+  })
+
+  it('names nothing from an app the workspace removed, though its manifest is still stored, and still names what an added app declares', async () => {
+    const removed = { ...manifest, id: 'm9', pubkey: 'd'.repeat(64), created_at: 9, tags: [['d', 'tracker'], ['web', 'https://tracker.example/o/<bech32>', 'naddr'], ['urls', 'https://tracker.example/issue/<slug>-<d>', '30851']] }
+    let list = withAddedApps([manifest, removed])
+    queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
+      if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: list }
+      return { ok: true, events: [issue] }
+    })
+    // The control: while the workspace has the app, its link names the file.
+    expect(await valueOf(`https://tracker.example/issue/plan-${UUID}`)).toBe(`30851:${AUTHOR}:${UUID}`)
+    forgetUrlShapes()
+    list = [removed, ...withAddedApps([manifest])]
+    expect(await valueOf(`https://tracker.example/issue/plan-${UUID}`)).toBeNull()
+    expect(await valueOf(`https://ship.estiva.app/issue/plan-${UUID}`)).toBe(`30851:${AUTHOR}:${UUID}`)
   })
 
   it('names an event by its id and asks the relay nothing more', async () => {
@@ -120,7 +136,7 @@ describe('what a pasted link names', () => {
     const wiki = { ...manifest, id: 'm4', tags: [['d', 'wiki'], ['web', 'https://wiki.example/o/<bech32>', 'naddr'], ['urls', 'https://wiki.example/issue/<slug>-<d>', '30023']] }
     queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
       const kinds = filters[0]?.kinds as number[] | undefined
-      if (kinds?.includes(31990)) return { ok: true, events: [manifest, peekManifest, leafManifest, wiki] }
+      if (kinds?.includes(31990)) return { ok: true, events: withAddedApps([manifest, peekManifest, leafManifest, wiki]) }
       const held = [issue, { ...issue, id: 'e5', kind: 30818, pubkey: 'e'.repeat(64) }]
       return { ok: true, events: held.filter((event) => !kinds || kinds.includes(event.kind)) }
     })
@@ -143,7 +159,7 @@ describe('what a pasted link names', () => {
   const relayHolding = (held: (typeof issue)[]) =>
     queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
       const kinds = filters[0]?.kinds as number[] | undefined
-      if (kinds?.includes(31990)) return { ok: true, events: [manifest, peekManifest] }
+      if (kinds?.includes(31990)) return { ok: true, events: withAddedApps([manifest, peekManifest]) }
       const limit = (filters[0]?.limit as number | undefined) ?? Infinity
       return { ok: true, events: held.filter((event) => !kinds || kinds.includes(event.kind)).slice(0, limit) }
     })
@@ -163,7 +179,7 @@ describe('what a pasted link names', () => {
     try {
       let refuse = true
       queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
-        if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: [manifest, peekManifest] }
+        if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: withAddedApps([manifest, peekManifest]) }
         return refuse ? { ok: false, reason: 'restricted: not allowed' } : { ok: true, events: [issue] }
       })
       const url = `https://ship.estiva.app/issue/x-${UUID}`
@@ -176,12 +192,12 @@ describe('what a pasted link names', () => {
   })
 
   describe('when the first manifest read comes back empty (a relay still starting, a read that raced sign-in)', () => {
-    let published: unknown[]
+    let published: (typeof manifest)[]
     beforeEach(() => {
       vi.useFakeTimers()
       published = []
       queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
-        if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: published }
+        if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: withAddedApps(published) }
         const d = (filters[0]?.['#d'] as string[] | undefined)?.[0]
         return { ok: true, events: d === UUID ? [issue] : [] }
       })
@@ -207,7 +223,7 @@ describe('what a pasted link names', () => {
     expect(await valueOf(url)).toBe(`30851:${AUTHOR}:${UUID}`)
     // The second viewer cannot read the issue.
     queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
-      if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: [manifest] }
+      if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: withAddedApps([manifest]) }
       return { ok: true, events: [] }
     })
     const other = { accessToken: 'u', pubkey: 'b'.repeat(64), expiresAt: Date.now() + 60_000 } as never
@@ -260,7 +276,7 @@ describe('fileAddressAsViewer', () => {
     const copy = { ...issue, id: 'e2', pubkey: 'b'.repeat(64), created_at: 3 }
     queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
       const kinds = filters[0]?.kinds as number[] | undefined
-      if (kinds?.includes(31990)) return { ok: true, events: [manifest, peekManifest, leafManifest] }
+      if (kinds?.includes(31990)) return { ok: true, events: withAddedApps([manifest, peekManifest, leafManifest]) }
       // Newest first, as the relay answers: the copy would win a `limit: 1`.
       return { ok: true, events: [copy, issue].slice(0, Number(filters[0]?.limit ?? 2)) }
     })

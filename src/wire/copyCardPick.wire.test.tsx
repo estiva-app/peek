@@ -9,6 +9,7 @@
  * the newer change.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { encodeNaddr, type SignedEvent } from '@estiva-app/protocol'
@@ -89,8 +90,8 @@ let relay: WireRelay
 let answer: () => void
 beforeEach(() => {
   relay = installWireRelay()
-  relay.seed(manifest, issue)
-  kept.events = [manifest, issue]
+  relay.seed(...withAddedApps([manifest]), issue)
+  kept.events = [...withAddedApps([manifest]), issue]
   const wire = globalThis.fetch
   const answered = new Promise<void>((resolve) => (answer = resolve))
   vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {

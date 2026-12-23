@@ -7,6 +7,7 @@
  * The relay is faked at the bridge as a socket answers: `#buzz-channel` is ignored, every other filter matched.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 type Event = { id: string; kind: number; pubkey: string; created_at: number; tags: string[][]; content: string; sig: string }
 
@@ -26,7 +27,7 @@ const { queryRelay, events, asked } = vi.hoisted(() => {
   const queryRelay = vi.fn(async (_url: string, filters: Record<string, unknown>[]) => {
     asked.push(...filters)
     const { relayAnswer } = await import('@/test/listRead')
-    return { ok: true, events: relayAnswer(events, filters, matches) }
+    return { ok: true, events: relayAnswer(withAddedApps(events), filters, matches) }
   })
   return { queryRelay, events, asked }
 })

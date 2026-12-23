@@ -8,6 +8,7 @@
  * file, and stops where a refusal says to, in Peek's words, never the relay's.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { encodeNaddr, type SignedEvent } from '@estiva-app/protocol'
@@ -257,7 +258,7 @@ describe('moving an issue at the wire', () => {
   beforeEach(() => {
     relay.reset()
     relay.seed(
-      manifest,
+      ...withAddedApps([manifest]),
       project(PROJECT_HQ, 'Widgets', HQ),
       project(PROJECT_STEER, 'Gadgets', STEER),
       signed({ kind: ISSUE, tags: [['d', ISSUE_D], ['title', 'Card holds its pick'], ['a', PROJECT_HQ], ['h', HQ]] }, SHIP),
