@@ -4,7 +4,7 @@ import { AttachedCard, FieldLine, isPlainClick, LinkCard, LinkChip, LinkRow, typ
 import { formatDateLabel, useConversationBadges, useDeleted, useHeldObject, useLinksIn } from '@/api'
 import { DELETED_FIELD } from '@/lib/fileControls'
 import { useKnownSpaces } from '@/lib/knownSpaces'
-import { linkedKindOf, linkStateOf, messageWordsOf } from '@/lib/linked'
+import { linkedKindOf, linkStateOf, mayNameSpace, messageWordsOf } from '@/lib/linked'
 import { findMessageByEventId } from '@/lib/conversationRegistry'
 import { showInConversation, showInConversationWhenDrawn } from '@estiva-app/ui'
 import { filePath, isInsidePrivateTeam } from '@/lib/objectUrl'
@@ -103,7 +103,7 @@ function openingAt(link: LinkState, written: string | undefined): LinkState {
  * card is, and its comment count. A file this reader cannot see draws as "not available", as its link would.
  */
 export function FilePreviewCard({ uri }: { uri: string }) {
-  useKnownSpaces()
+  useKnownSpaces(mayNameSpace(uri))
   const { object } = useHeldObject(uri.replace(/^nostr:/i, ''))
   const conversation = useConversationOf(object)
   const deleted = useDeleted(uri, object === 'loading' ? undefined : object)
@@ -125,7 +125,7 @@ export function MessageChip({ uri, object, urgent, preview = true, opensAt }: { 
   // Hooks first: a person's chip draws none of what they read.
   const deleted = useDeleted(uri, object)
   useLinksIn(messageWordsOf(object))
-  useKnownSpaces()
+  useKnownSpaces(mayNameSpace(uri))
   if (/^nostr:npub1/i.test(uri)) return <Reference uri={uri} urgent={urgent} />
   return (
     <LinkClicks>
@@ -139,7 +139,7 @@ export function MessageRow({ uri, object, unreadable = false, opensAt }: { uri: 
   const conversation = useConversationOf(unreadable ? undefined : object)
   const deleted = useDeleted(uri, unreadable ? undefined : object)
   useLinksIn(messageWordsOf(object))
-  useKnownSpaces()
+  useKnownSpaces(mayNameSpace(uri))
   const link: LinkState = unreadable
     ? { state: 'unavailable', kind: linkedKindOf(uri), noun: referenceTypeWord(uri) ?? 'Link' }
     : openingAt(linkStateOf(uri, object, { url: opensAt, deleted, ...(conversation ? { conversation } : {}) }), opensAt)
@@ -169,7 +169,7 @@ export function MessageCard({ uri, resolved, compact = false, readOnly = false, 
   // A file that came back as nothing: deleted, when a deletion the protocol trusts names it (SPEC §13.6.1).
   const deleted = useDeleted(uri, object === 'loading' ? undefined : object)
   useLinksIn(messageWordsOf(ready))
-  useKnownSpaces()
+  useKnownSpaces(mayNameSpace(uri))
   const act = useCallback((actionId: string, value: string) => {
     if (!busy) void onAct(actionId, value)
   }, [busy, onAct])

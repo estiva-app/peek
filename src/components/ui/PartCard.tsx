@@ -92,7 +92,7 @@ export function PartCardView({
   fetchImage?: (mediaUrl: string) => Promise<string>
 }) {
   // What it is part of, by its icon, known from the address before anything is read.
-  const isSpace = useKnownSpaces()(address)
+  const isSpace = useKnownSpaces(thingKindOf(Number(address.split(':')[0])) === 'topic')(address)
   const kind = isSpace ? 'space' : thingKindOf(Number(address.split(':')[0]))
   if (view.state === 'loading') {
     return (

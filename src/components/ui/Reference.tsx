@@ -4,7 +4,7 @@ import { decodeNpub } from '@estiva-app/protocol'
 import type { ForeignObject } from '@estiva-app/interop'
 import { mentionsVersion, personByPubkey, subscribeMentions } from '@/api/mentions'
 import { useKnownSpaces } from '@/lib/knownSpaces'
-import { linkStateOf } from '@/lib/linked'
+import { linkStateOf, mayNameSpace } from '@/lib/linked'
 import { InlineChip, isPlainClick, LinkChip, WithTooltip, type InlineChipTone } from '@estiva-app/ui'
 
 /**
@@ -78,7 +78,7 @@ export function Reference({
   */
   useSyncExternalStore(subscribeMentions, mentionsVersion, mentionsVersion)
   // The same for a team's topic, whose # its team's list says.
-  useKnownSpaces()
+  useKnownSpaces(mayNameSpace(uri))
 
   if (!/^nostr:npub1/i.test(uri)) {
     const chip = <LinkChip link={linkStateOf(uri, object)} preview={link} />

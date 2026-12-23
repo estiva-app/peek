@@ -3,7 +3,7 @@ import { followingOf, teamMembersOf, unreadOnPlace, type Following, type TeamMem
 import { KIND_BARE_FILE, KIND_CHANNEL_METADATA, topLevelFolders, type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { heldToken } from '@/auth/heldSession'
-import { knowSpaces } from '@/lib/knownSpaces'
+import { knowSpaces, resetSpacesForTests, useSpacesAsked } from '@/lib/knownSpaces'
 import { rememberPrivateTeams } from '@/lib/objectUrl'
 import { useMembership } from '@/api/internal/membership'
 import type { StreamMessage } from '@/nostr/channelStreams'
@@ -101,7 +101,7 @@ export function resetTeamsForTests(): void {
   held = { key: '', at: 0, failed: false }
   reading = null
   readingKey = ''
-  knowSpaces(new Set())
+  resetSpacesForTests()
   lastIds = []
   lastChats = []
 }
@@ -258,6 +258,12 @@ export function useTeams({ read = true }: {
   }, [folderList, viewer, state, key, personOf])
 
   return { teams, failed: (state.key === key && state.failed) || (foldersFailed && !retrying), reload }
+}
+
+/** In the frame: reads the teams once a link to a topic or ⌘K needs their marks, on a page that reads none itself (PEE-127). */
+export function TeamsForLinks(): null {
+  useTeams({ read: useSpacesAsked() })
+  return null
 }
 
 /**

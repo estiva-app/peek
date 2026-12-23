@@ -3,7 +3,7 @@ import { LinkChip } from '@estiva-app/ui'
 import type { ReferenceViewProps } from '@estiva-app/ui/editor'
 import { useDeleted, useLinksIn, useResolvedReferences } from '@/api'
 import { useKnownSpaces } from '@/lib/knownSpaces'
-import { linkStateOf, messageWordsOf } from '@/lib/linked'
+import { linkStateOf, mayNameSpace, messageWordsOf } from '@/lib/linked'
 import { BoxSupplied, suppliedFor } from './boxSupplied'
 import { Reference } from './Reference'
 
@@ -26,7 +26,7 @@ export function BoxReference({ uri, href, editing = true }: ReferenceViewProps) 
   const object = supplied ?? fetched[uri]
   const deleted = useDeleted(uri, object)
   useLinksIn(messageWordsOf(object))
-  useKnownSpaces()
+  useKnownSpaces(mayNameSpace(uri))
   if (!uri) return <span>{href}</span>
   if (isPerson(uri)) return <Reference uri={uri} link={false} />
   return <LinkChip link={linkStateOf(uri, object, { url: href, deleted })} preview={!editing} />

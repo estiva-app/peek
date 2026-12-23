@@ -15,6 +15,7 @@ import { DebugProvider } from '@/lib/debug'
 import { referenceOfValue } from '@/lib/embedValue'
 import { LastSelectionProvider } from '@/lib/lastSelection'
 import { ToastProvider } from '@/lib/toast'
+import { PeekFrame } from '@/layouts/PeekFrame'
 import type { TeamsRead } from '@/nostr/teams'
 import { enter } from '@/test-enter'
 import { signed } from '@/test/wireRelay'
@@ -63,15 +64,14 @@ function Teams() {
   useTeams()
   return null
 }
-const app = (children: React.ReactNode) =>
+const app = (children: React.ReactNode, page = <><Teams />{children}</>) =>
   render(
     <MemoryRouter initialEntries={['/desk']}>
       <DebugProvider>
         <PeekDataProvider>
           <LastSelectionProvider>
             <ToastProvider>
-              <Teams />
-              {children}
+              {page}
             </ToastProvider>
           </LastSelectionProvider>
         </PeekDataProvider>
@@ -99,6 +99,20 @@ describe('a topic a team marks as its own', () => {
     )
     await listsLand()
     expect(Object.fromEntries(['bugs', 'ideas', 'loading', 'launch'].map((id) => [id, markIn(screen.getByTestId(id))]))).toEqual({ bugs: '#', ideas: '#', loading: '#', launch: '◎' })
+  })
+
+  it('wears # on a page that reads no teams of its own, as a DM is, which reads them only for a link to a topic', async () => {
+    const page = (link: React.ReactNode) => <PeekFrame leftPanel={null} rightPanel={<p data-testid="message">{link}</p>} />
+    const issue = `30851:${AUTHOR}:55555555-5555-4555-8555-555555555555`
+    const { unmount } = app(null, page(<Reference uri={uriOf(issue)} />))
+    await act(async () => {})
+    expect(reads).toHaveLength(0)
+    unmount()
+    app(null, page(<Reference uri={uriOf(BUGS)} object={file(BUGS, 'Bugs')} />))
+    await act(async () => {})
+    expect(reads).toHaveLength(1)
+    await listsLand()
+    expect(markIn(screen.getByTestId('message'))).toBe('#')
   })
 
   it('wears # in its row under a message, there or gone; an initiative that is gone keeps ◎', async () => {

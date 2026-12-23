@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { WAITING_LINE } from '@estiva-app/conversation'
 import { AppShell as Frame, Banner, ErrorBoundary, useSidebarFold } from '@estiva-app/ui'
+import { TeamsForLinks } from '@/api'
 import { CALLBACK_PATH } from '@/auth/estivaId'
 import { useSignerSilent } from '@/nostr/deviceKeys'
 import { useRelayAway } from '@/nostr/relayAway'
@@ -124,6 +125,7 @@ function FrameWithSearch({ leftPanel, rightPanel, threadPanel, banner, kept }: P
         </div>
       </Frame>
       {bar.panel}
+      <TeamsForLinks />
     </div>
   )
 }

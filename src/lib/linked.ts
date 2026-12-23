@@ -20,9 +20,12 @@ import { referenceTypeWord } from '@/lib/textParsing'
   Peek gives it where a link opens and how a message reads in a line.
 */
 
+/** Whether a reference names a topic or an initiative, the same kind of file: only a team's list tells them apart. */
+export const mayNameSpace = (uri: string | null | undefined): boolean => referenceGlyphOfUri(uri) === 'topic'
+
 /** Whether a reference names a topic a team marks as its own (`lib/knownSpaces`). */
 function namesSpace(uri: string): boolean {
-  if (referenceGlyphOfUri(uri) !== 'topic') return false
+  if (!mayNameSpace(uri)) return false
   const { kind, pubkey, identifier } = referenceToPointer(uri)
   return isKnownSpace(`${kind}:${pubkey}:${identifier}`)
 }

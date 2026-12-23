@@ -208,7 +208,7 @@ export function CommandLauncher(props: CommandLauncherProps) {
   const recents = useRecents()
   const { creatableUnder, applyAction, startConversationInDm, resolveObject } = useForeignObjects()
   const { setMember } = useMembership()
-  const isSpace = useKnownSpaces()
+  const isSpace = useKnownSpaces(true)
 
   const host: LauncherHost = {
     apps: LAUNCHER_APPS,
