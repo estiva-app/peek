@@ -27,6 +27,7 @@ import type { FileControl } from '@/components/views/useFileControls'
 import type { TreeShow } from '@/components/views/treeFilter'
 import { useToast } from '@/lib/toast'
 import { useReportFailure } from '@/lib/failureReports'
+import { useNotSavedWhile } from '@/lib/savedPage'
 import { useStillLoading } from '@/lib/stillLoading'
 
 /** A team's chat: its own path beside the team's page (TEA-5). */
@@ -107,6 +108,7 @@ export function TeamsColumn({
   // The topics gave up before any team came: there is nothing to draw them above, so the column says it whole.
   const failed = teamsFailed || (!teams && topicsFailed)
   useReportFailure(failed || topicsMissing ? 'not-loaded' : undefined)
+  useNotSavedWhile(failed || topicsMissing)
   const { unread: chatUnread, news: chatNews, tones: chatTones } = useTeamChatNews(teams, { reactions: true })
   useStillLoading(!signedOut && !failed && (!teams || loading))
   const { markSpace } = usePeekActions()
@@ -358,6 +360,7 @@ function TeamFileRows({
 }) {
   const { files, failed } = useTeamFiles(team.id)
   useReportFailure(failed ? 'not-loaded' : undefined)
+  useNotSavedWhile(failed)
   if (failed) return <EmptyState scope="rows" message="Couldn’t load its files. Reload to try again." />
   if (!files) return <SkeletonRow />
   // Under Unread, only the open file (or the project holding it): files have no dot of their own.

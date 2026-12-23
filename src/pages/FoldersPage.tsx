@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useLastSelection } from '@/lib/lastSelection'
-import { useSavedPage } from '@/lib/savedPage'
+import { useNotSavedWhile, useSavedPage } from '@/lib/savedPage'
 import { IconTrash } from '@tabler/icons-react'
 import { EmptyState, IconButton, Panel, ArchivedNotice, SkeletonList } from '@estiva-app/ui'
 import { useStillLoading } from '@/lib/stillLoading'
@@ -53,7 +53,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
     setLastFoldersPath(`${location.pathname}${location.search}`)
   }, [location.pathname, location.search, setLastFoldersPath])
   // A plain Topics is kept for the next tab (PEE-4).
-  useSavedPage(folders !== null && !id && !location.search)
+  useSavedPage(folders !== null && !foldersFailed && !id && !location.search)
   const { archiveFolder, dmForChannel, folderDeletable, deleteFolder, resolveFolderProject } = useForeignObjects()
   const { showToast } = useToast()
   const people = useWorkspaceDirectory()
@@ -108,6 +108,7 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
   // A Folder with state is a team (TEA-5): its link opens the team's page, an archived one under its notice.
   const { teams, failed: teamsFailed } = useTeams()
   useReportFailure(teamsFailed ? 'not-loaded' : undefined)
+  useNotSavedWhile(teamsFailed)
   const team = teams?.find((candidate) => candidate.id === id)
   /*
     "Not a DM" is not "a Folder" (PEE-42): a Folder is one the relay lists to this viewer. One listed with state is a

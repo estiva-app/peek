@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { savedPage } from '@/lib/savedPage'
 import { ScreenerItem } from './ScreenerItem'
 import { ScreenerPreviewCardView } from './ScreenerPreviewCard'
 
@@ -16,6 +17,8 @@ const CARD = <ScreenerPreviewCardView rows={[{ kind: 'message', authorName: 'Cle
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  delete window.__peekPicture
 })
 
 function mount() {
@@ -56,5 +59,34 @@ describe('a Screener row', () => {
     })
     fireEvent.click(screen.getByText('The whole message from Cleo'))
     expect(onRead).toHaveBeenCalledWith(ITEM.id)
+  })
+})
+
+describe('a click on a Screener row of Desk as last seen', () => {
+  /** jsdom lays nothing out: the words under the click are the only thing with a size, in the saved row and the live one. */
+  function onlyTheWordsHaveASize(words: string) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const side = this.childElementCount === 0 && this.textContent === words ? 100 : 0
+      return new DOMRect(0, 0, side, side)
+    })
+    document.elementFromPoint = () => screen.queryByText(words)
+  }
+
+  it('opens the item once the live Desk is there, and never presses its Open work', () => {
+    for (const [words, opens] of [['A message from Cleo', 1], ['Open work', 0]] as const) {
+      const row = <ScreenerItem item={ITEM} onRead={() => undefined} onOpen={() => undefined} preview={CARD} />
+      const cover = document.createElement('div')
+      cover.id = 'peek-picture'
+      cover.append(render(row).container.cloneNode(true))
+      cleanup()
+      const { onRead, onOpen } = mount()
+      onlyTheWordsHaveASize(words)
+      document.body.append(cover)
+      window.__peekPicture = { shownAt: 0, click: { x: 10, y: 10 } }
+      savedPage.reveal()
+      expect(onRead).toHaveBeenCalledTimes(opens)
+      expect(onOpen).not.toHaveBeenCalled()
+      cleanup()
+    }
   })
 })

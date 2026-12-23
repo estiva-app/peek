@@ -11,14 +11,21 @@ import { SAVED_PAGE } from './savedPageNames'
 declare global {
   interface Window {
     /** What the page notes while a saved one stands in: when it showed, for the page-open timing. */
-    __peekPicture?: { shownAt: number; path?: string; drawnAt?: number; liveAt?: number }
+    __peekPicture?: { shownAt: number; path?: string; click?: { x: number; y: number }; drawnAt?: number; liveAt?: number }
   }
 }
 
+/** The addresses of the two pages: a save made while Peek is on its way elsewhere never lands under another address. */
+const PAGES = new Set(['/', '/app', '/app/desk', '/app/teams'])
 /** The page on screen is one of the two, loaded, with nothing open beside it. */
 let plain = false
+/** Parts of it that say they could not load. */
+let failures = 0
 
-export const savedPage = createSavedScreen({ ...SAVED_PAGE, isScreen: () => plain && location.search === '' })
+export const savedPage = createSavedScreen({
+  ...SAVED_PAGE,
+  isScreen: () => plain && failures === 0 && PAGES.has(location.pathname) && location.search === '',
+})
 
 /** Desk's and Topics' part: the page may be kept for the next tab while `isPlain`, loaded with nothing open. */
 export function useSavedPage(isPlain: boolean): void {
@@ -29,6 +36,17 @@ export function useSavedPage(isPlain: boolean): void {
       plain = false
     }
   }, [isPlain])
+}
+
+/** A part of the page that could not load: the next tab must not open on "Couldn't load…" in place of the last good page. */
+export function useNotSavedWhile(failed: boolean): void {
+  useEffect(() => {
+    if (!failed) return
+    failures++
+    return () => {
+      failures--
+    }
+  }, [failed])
 }
 
 /** Where Peek kept the two pages before: nothing reads them, and they hold what the person read. */
