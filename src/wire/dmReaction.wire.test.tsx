@@ -103,6 +103,8 @@ describe('a reaction to your message in a DM, on the People list (ACT-7)', () =>
     await act(() => flushReadState())
     expect(slots().filter((slot) => blobOf(slot).contexts[`reactions:${CHANNEL}`] !== undefined)).toHaveLength(0)
 
+    // The card was open long enough to read (LFB-41).
+    vi.setSystemTime(Date.now() + 2000)
     await user.unhover(row)
     await user.hover(document.body)
     await waitFor(() => expect(dot()).toBeNull())
@@ -159,6 +161,8 @@ describe('a reaction to your message in an urgent DM, on the Desk’s Urgent (AC
     expect(document.querySelector('[data-urgent]')).not.toBeNull()
     expect(document.querySelector('[data-tone="reaction"]')).toBeNull()
 
+    // The card was open long enough to read (LFB-41).
+    vi.setSystemTime(Date.now() + 2000)
     await user.unhover(row)
     await user.hover(document.body)
     await waitFor(async () => {
