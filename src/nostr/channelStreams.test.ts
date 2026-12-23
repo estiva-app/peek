@@ -94,18 +94,28 @@ describe('streamMessagesByFolder — which Folder, which streams, which thread',
     const grouped = streamMessagesByFolder(
       [
         event('1', [['h', FOLDER_A]]),
-        event('2', [['h', FOLDER_A], ['e', 'r'.repeat(64), '', 'reply']]),
-        event('3', [['h', FOLDER_A], ['e', 'r'.repeat(64), '', 'root'], ['e', 'p'.repeat(64), '', 'reply']]),
-        event('4', [['h', FOLDER_A], ['E', 'u'.repeat(64)], ['e', 'r'.repeat(64)]]),
+        event('2', [['h', FOLDER_A], ['e', 'a'.repeat(64), '', 'reply']]),
+        event('3', [['h', FOLDER_A], ['e', 'a'.repeat(64), '', 'root'], ['e', 'b'.repeat(64), '', 'reply']]),
+        event('4', [['h', FOLDER_A], ['E', 'c'.repeat(64)], ['e', 'a'.repeat(64)]]),
       ],
       [FOLDER_A],
     )
     expect(grouped[FOLDER_A].map((m) => m.root)).toEqual([
       '1'.padEnd(64, '0'),
-      'r'.repeat(64),
-      'r'.repeat(64),
-      'u'.repeat(64),
+      'a'.repeat(64),
+      'a'.repeat(64),
+      'c'.repeat(64),
     ])
+  })
+
+  it.each(['zzz', 'constructor', '__proto__'])('a chat message answering %s is a root, as it is drawn, so reading the chat clears its dot (SAPOCW-5)', (parent) => {
+    const odd = event('1', [['h', FOLDER_A], ['e', parent, '', 'reply']], { kind: 9 })
+    expect(streamMessagesByFolder([odd], [FOLDER_A])[FOLDER_A][0].root).toBe(odd.id)
+  })
+
+  it('a reply beside an e that names no event is in the thread it names (SAPOCW-5)', () => {
+    const mixed = event('1', [['h', FOLDER_A], ['e', 'zzz'], ['e', 'A'.repeat(64), '', 'root']], { kind: 9 })
+    expect(streamMessagesByFolder([mixed], [FOLDER_A])[FOLDER_A][0].root).toBe('a'.repeat(64))
   })
 
   it('drops a duplicate the relay answered twice', () => {

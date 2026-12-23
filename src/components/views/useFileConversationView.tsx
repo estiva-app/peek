@@ -3,6 +3,7 @@ import { Divider, EmptyState, GONE_CLOSED, MetaText, ReactionHorizon, SkeletonCo
 import { ConversationRow, type RowHandlers } from './ConversationRow'
 import { ThreadPanel } from '@/components/ThreadPanel'
 import { ClosedBox, ConversationBox, type SendAnswer, type SendPayload } from '@/components/ui/ConversationBox'
+import { own } from '@/lib/own'
 import { registerTopicConversation, unregisterTopicConversation, type ConversationMessage } from '@/lib/conversationRegistry'
 import { browserDrafts, draftKeys } from '@/lib/drafts'
 import type { Embed } from '@estiva-app/protocol'
@@ -331,7 +332,7 @@ export function useFileConversationView({
   // stream is the caller's to mark, by `seenAt`, as a DM's and a file's are.
   useMarkFilesRead(seenAtOf, seenRoots.ids)
   const openConversation = openThreadId ? conversationOf(openThreadId) : null
-  const openReplies = openConversation && openThreadId ? openConversation.replies[openThreadId] : undefined
+  const openReplies = openConversation && openThreadId ? own(openConversation.replies, openThreadId) : undefined
   useMarkThreadRead(openThreadId, openReplies ? newestMessageAt(openReplies.filter((r) => seenReplies.ids.has(r.id))) : undefined, 0)
   // Which of those threads hold a reply new to the viewer: the "new reply" on its row (PEE-44).
   const newReplies = useNewReplyThreads(stream, allReplies, viewerPubkey, streamOfRoot)
@@ -380,7 +381,7 @@ export function useFileConversationView({
   }
 
   const liveRoot = openThreadId && openConversation ? openConversation.roots.find((r) => r.id === openThreadId) : undefined
-  const liveView = openThreadId && view ? view.byId[openThreadId] : undefined
+  const liveView = openThreadId && view ? own(view.byId, openThreadId) : undefined
   /*
     The open thread as last read. A comment with no replies leaves the read the moment it is deleted; while its reply
     box holds text it stays where it was, as "This comment was deleted." with the box, so the text is not lost and Send

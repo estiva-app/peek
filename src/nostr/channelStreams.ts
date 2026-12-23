@@ -43,7 +43,7 @@
  */
 import { KIND, MAX_FILTERS_PER_QUERY, type SignedEvent } from '@estiva-app/protocol'
 import { CONVERSATION_LIMIT, type ConversationMessage, type QueryFn } from '@estiva-app/interop'
-import { isReply, mentions, namedInBody, THREAD_RULE_FROM, URGENT_TAG } from '@estiva-app/conversation'
+import { isEventId, isReply, mentions, namedInBody, parentOf, THREAD_RULE_FROM, URGENT_TAG } from '@estiva-app/conversation'
 
 /** A message in a Folder's channel, with the file streams it belongs to. */
 export interface StreamMessage extends ConversationMessage {
@@ -120,16 +120,15 @@ export function channelStreamFilters(
 }
 
 /**
- * Which thread a message is in: NIP-22's `E`, else the first `e` — the root
- * in both shapes `threadTags` writes — else the message is a root. The same
- * reading `@estiva-app/interop` applies to a file's conversation, so a reply
- * is judged against the same `thread:` marker on both surfaces.
+ * Which thread a message is in: NIP-22's `E`, else the parent the shared
+ * package reads, else the message is a root. It has to be the package's
+ * reading, the one the conversation is drawn by: a message whose `e` names no
+ * event is drawn as one of its own, and judged as a reply it would light a dot
+ * no thread can clear (SAPOCW-5).
  */
 export function rootOf(event: SignedEvent): string {
-  const upper = event.tags.find((t) => t[0] === 'E' && t[1])?.[1]
-  if (upper) return upper
-  const lower = event.tags.find((t) => t[0] === 'e' && t[1])?.[1]
-  return lower ?? event.id
+  const upper = event.tags.find((t) => t[0] === 'E' && isEventId(t[1]))?.[1]
+  return upper?.toLowerCase() ?? parentOf(event) ?? event.id
 }
 
 /**

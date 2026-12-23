@@ -4,6 +4,7 @@ import { Panel } from '@estiva-app/ui'
 import { ListedFileHeading } from '@/components/views/ListedFileHeading'
 import { IconButton } from '@/components/ui/IconButton'
 import { ForeignConversationView } from '@/components/views/ForeignConversationView'
+import { own } from '@/lib/own'
 import { useStillLoading } from '@/lib/stillLoading'
 import { FileThreadView } from '@/components/views/FileThreadView'
 import { conversationPlaceholder, useFileConversationView, type ConversationParts, type ListedView } from '@/components/views/useFileConversationView'
@@ -189,7 +190,7 @@ export function useFileView({
   */
   const replies = threads === 'loading' || 'failed' in threads ? undefined : threads.replies
   useMarkFileRead(file?.address, ownView ? peek.seenAt : newestMessageAt(comments), ownView ? 0 : undefined)
-  useMarkThreadRead(ownView ? null : openThreadId, openThreadId && replies ? newestMessageAt(replies[openThreadId] ?? []) : undefined)  // The read-only pane's "new reply", by the dot's own rule; Peek's own view works out its own (CON-34).
+  useMarkThreadRead(ownView ? null : openThreadId, openThreadId && replies ? newestMessageAt(own(replies, openThreadId) ?? []) : undefined)  // The read-only pane's "new reply", by the dot's own rule; Peek's own view works out its own (CON-34).
   const readOnlyStream: ReplyStream | null = !ownView && file?.address ? { kind: 'file', address: file.address } : null
   const newReplies = useNewReplyThreads(readOnlyStream, replies, peek.viewerPubkey)
   const readOnlyReplyThread = useReplyOnlyThread(readOnlyStream, file ? comments : undefined, replies, peek.viewerPubkey)
