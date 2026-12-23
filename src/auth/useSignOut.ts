@@ -27,6 +27,8 @@
  */
 import { useCallback } from 'react'
 import { beginSignOut } from './estivaId'
+import { leaveSignOutNote } from '@estiva-app/identity'
+import { ESTIVA_ID_ORIGIN } from './sessionKey'
 import { forgetKept } from './forgetKept'
 import { forgetTyped } from './forgetTyped'
 import { clearDeviceCopy } from '@/nostr/deviceCopy'
@@ -41,6 +43,7 @@ export function useSignOut(): () => void {
     forgetKeyAnswered()
     forgetTyped()
     void clearDeviceCopy().then(() => {
+      leaveSignOutNote(ESTIVA_ID_ORIGIN)
       forgetKept()
       beginSignOut()
     })
