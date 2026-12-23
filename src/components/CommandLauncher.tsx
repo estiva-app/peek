@@ -10,6 +10,7 @@ import { formatDateLabel, reloadFoldersOnScreen, useFileSearch, useForeignObject
 import { snippetAround } from '@/lib/launcherSearch'
 import { filePath, fileRouteFromPath, fileThreadPath, refNamesFile } from '@/lib/objectUrl'
 import { fileGlyphOfAddress } from '@/lib/fileGlyph'
+import { useKnownSpaces } from '@/lib/knownSpaces'
 import { referenceOfValue } from '@/lib/embedValue'
 import { channelDestination, legacyTopicByChannel } from '@/lib/legacyTopicLinks'
 import { canPrefill, downloadModel, hasPromptApi, prefillAvailability, promptForObject, promptForText } from '@/lib/promptApi'
@@ -207,6 +208,7 @@ export function CommandLauncher(props: CommandLauncherProps) {
   const recents = useRecents()
   const { creatableUnder, applyAction, startConversationInDm, resolveObject } = useForeignObjects()
   const { setMember } = useMembership()
+  const isSpace = useKnownSpaces(true)
 
   const host: LauncherHost = {
     apps: LAUNCHER_APPS,
@@ -218,7 +220,8 @@ export function CommandLauncher(props: CommandLauncherProps) {
     openPerson: (id) => navigate(`/app/dms/${encodeURIComponent(id)}`),
     isOpenPerson: (id) => id === openPersonId,
     file: {
-      glyph: fileGlyphOfAddress,
+      // A team's topic wears its #, an initiative ◎, as the `[` list draws them (PEE-127).
+      glyph: (id) => (isSpace(id) ? 'space' : fileGlyphOfAddress(id)),
       open: (id, title) => {
         const path = filePath(id, title)
         if (path) navigate(path)

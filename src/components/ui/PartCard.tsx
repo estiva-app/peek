@@ -4,6 +4,7 @@ import { PartCard as KitPartCard, QuotedLine, RichText, thingKindOf } from '@est
 import { quoteText } from '@estiva-app/ui/editor'
 import { usePart, type PartView } from '@/api'
 import { objectLabel, openInAppUrl } from '@/lib/appName'
+import { useKnownSpaces } from '@/lib/knownSpaces'
 import { blobObjectUrl } from '@/nostr/media'
 import { DocumentFile } from './DocumentFile'
 
@@ -91,7 +92,8 @@ export function PartCardView({
   fetchImage?: (mediaUrl: string) => Promise<string>
 }) {
   // What it is part of, by its icon, known from the address before anything is read.
-  const kind = thingKindOf(Number(address.split(':')[0]))
+  const isSpace = useKnownSpaces(thingKindOf(Number(address.split(':')[0])) === 'topic')(address)
+  const kind = isSpace ? 'space' : thingKindOf(Number(address.split(':')[0]))
   if (view.state === 'loading') {
     return (
       <div data-part="loading" data-part-address={address} className="mt-1">
@@ -108,7 +110,7 @@ export function PartCardView({
   if (view.state === 'unreadable' || view.state === 'deleted') {
     return (
       <div data-part={view.state} data-part-address={address} className="mt-1">
-        <KitPartCard state={view.state === 'deleted' ? 'deleted' : 'unavailable'} kind={kind} noun={kind[0].toUpperCase() + kind.slice(1)} />
+        <KitPartCard state={view.state === 'deleted' ? 'deleted' : 'unavailable'} kind={kind} noun={isSpace ? 'Topic' : kind[0].toUpperCase() + kind.slice(1)} />
       </div>
     )
   }
@@ -117,13 +119,13 @@ export function PartCardView({
   if (view.state !== 'resolved' && view.state !== 'reworded') {
     return (
       <div data-part={view.state} data-part-address={address} className="mt-1">
-        <KitPartCard state={view.state} kind={thingKindOf(view.object.kind, view.object.namedType)} href={openInAppUrl(view.object)} />
+        <KitPartCard state={view.state} kind={isSpace ? 'space' : thingKindOf(view.object.kind, view.object.namedType)} href={openInAppUrl(view.object)} />
       </div>
     )
   }
 
   // The way into the app it came from is a manifest's URL: http(s) only, as every other link to another app.
-  const frame = { kind: thingKindOf(view.object.kind, view.object.namedType), heading: headingOf(view.object), href: openInAppUrl({ openUrl: view.link }) }
+  const frame = { kind: isSpace ? ('space' as const) : thingKindOf(view.object.kind, view.object.namedType), heading: headingOf(view.object), href: openInAppUrl({ openUrl: view.link }) }
 
   const run = view.run ?? [view.block]
   const blocks = toRenderTree(serializeBlockDocument({ type: 'doc', content: run }), 'blocks')
