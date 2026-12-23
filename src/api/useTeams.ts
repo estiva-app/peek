@@ -321,12 +321,13 @@ export function spaceTeamOf(teams: readonly Team[] | null, address: string | und
  * them, and this draws their titles. Only the topics: never the files they
  * list, whose read is the Topics screen's heaviest and which no team row draws.
  *
- * `failed` when they could not be read: a team is never drawn as having none for want of an answer (PEE-89).
+ * `failed` when they could not be read, `missing` the ones whose title could not: a team is never drawn as having none
+ * for want of an answer (PEE-89).
  */
-export function useTeamTopics(): { topics: ReadonlyMap<string, ForeignObject>; loading: boolean; failed: boolean; signedOut: boolean } {
-  const { topics: live, loading, failed, signedOut } = useReadableTopics()
+export function useTeamTopics(): { topics: ReadonlyMap<string, ForeignObject>; loading: boolean; failed: boolean; missing: readonly string[]; signedOut: boolean } {
+  const { topics: live, loading, failed, missing, signedOut } = useReadableTopics()
   const topics = useMemo(() => new Map(live.flatMap((topic) => (topic.address ? [[topic.address, topic] as const] : []))), [live])
-  return { topics, loading, failed, signedOut }
+  return { topics, loading, failed, missing, signedOut }
 }
 
 /**

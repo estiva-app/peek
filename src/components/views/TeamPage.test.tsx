@@ -6,7 +6,7 @@
  * Members dialog only. The writes themselves are pinned at the wire in src/wire/teams.wire.test.tsx.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
@@ -34,7 +34,7 @@ const api = vi.hoisted(() => ({
   markSpace: vi.fn(),
   files: [] as ForeignObject[] | null,
   /** The topics' read, when it has not answered (PEE-89). */
-  topics: undefined as { loading: boolean; failed: boolean } | undefined,
+  topics: undefined as { loading: boolean; failed: boolean; missing?: string[] } | undefined,
   unread: {} as Record<string, boolean>,
   /** How the viewer follows each place, by address: `in` false is Not following. */
   following: {} as Record<string, { in: boolean; level?: string }>,
@@ -55,7 +55,7 @@ vi.mock('@/api', async () => ({
     { id: STRANGER, pubkey: STRANGER, name: 'Zoe', role: '' },
     { id: NEWCOMER, pubkey: NEWCOMER, name: 'Yves', role: '' },
   ],
-  useTeamTopics: () => ({ topics: new Map(api.topics ? [] : [[LAUNCH.address!, LAUNCH], [BRIEF.address!, BRIEF]]), loading: false, failed: false, signedOut: false, ...api.topics }),
+  useTeamTopics: () => ({ topics: new Map(api.topics ? [] : [[LAUNCH.address!, LAUNCH], [BRIEF.address!, BRIEF]]), loading: false, failed: false, missing: [], signedOut: false, ...api.topics }),
   useTeamFiles: () => ({ files: api.files, failed: false }),
   useMayMove: () => true,
   useTeams: () => ({ teams: [], failed: false }),
@@ -402,6 +402,16 @@ describe('a team whose topics have not answered (PEE-89)', () => {
     mount(team())
     expect(rowsOf('Engineering’s topics')).toHaveLength(1)
     expect(screen.getByText('Couldn’t load its topics. Reload to try again.')).toBeInTheDocument()
+  })
+
+  it('says so when only the titles of its own topics are missing, and not for another team’s', () => {
+    api.topics = { loading: false, failed: false, missing: [LAUNCH.address!] }
+    mount(team())
+    expect(screen.getByText('Couldn’t load its topics. Reload to try again.')).toBeInTheDocument()
+    cleanup()
+    api.topics = { loading: false, failed: false, missing: [`30840:${STRANGER}:elsewhere`] }
+    mount(team())
+    expect(screen.queryByText('Couldn’t load its topics. Reload to try again.')).toBeNull()
   })
 
   it.each([

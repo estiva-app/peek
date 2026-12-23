@@ -818,6 +818,50 @@ describe('Initiatives while the relay gives no answer (PEE-89)', () => {
     expect(drawn.at(-1)).toBe('drawn')
   })
 
+  it('“Try again” while the lists are still unanswered ends in an answer, never on the loading shape for good', async () => {
+    let gone = true
+    failing(() => gone, lists)
+    const { drawn } = open()
+    await pass(35_000)
+    expect(drawn).toEqual(['loading', 'failed'])
+    // The topics do not answer the press either.
+    failing(() => gone)
+    act(() => retryTopics())
+    await pass(35_000)
+    expect(drawn).toEqual(['loading', 'failed', 'loading', 'failed'])
+    gone = false
+    await pass(35_000)
+    expect(drawn.at(-1)).toBe('drawn')
+  })
+
+  it('a title missing after the wait is said, not left out of the list', async () => {
+    const [one] = Object.keys(seen.objects)
+    seen.pending.add(one)
+    const { drawn } = open()
+    const { result: teams } = renderHook(() => useTeamTopics())
+    await pass(1_000)
+    act(() => seen.first!.settled(true))
+    expect(drawn).toEqual(['loading', 'failed'])
+    expect(teams.current).toMatchObject({ loading: false, failed: false, missing: [one] })
+    expect(teams.current.topics.size).toBeGreaterThan(0)
+  })
+
+  it('whether you joined a topic long ago is waited for too, and asked again: the topic is never left out unsaid', async () => {
+    list(WIDGETS, BUILD_1)
+    seen.horizon = []
+    let gone = true
+    const pastRead = (filters: Filters) => filters.some((filter) => '#p' in filter && '#a' in filter)
+    failing(() => gone, pastRead)
+    const { drawn } = open()
+    await pass(20_000)
+    expect(drawn).toEqual(['loading'])
+    await pass(15_000)
+    expect(drawn).toEqual(['loading', 'failed'])
+    gone = false
+    await pass(35_000)
+    expect(drawn.at(-1)).toBe('drawn')
+  })
+
   it('Teams hears that its topics could not be read, rather than drawing teams without them', async () => {
     let gone = true
     failing(() => gone)

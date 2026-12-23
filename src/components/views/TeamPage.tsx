@@ -21,6 +21,7 @@ import {
 } from '@estiva-app/ui'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
 import {
+  entryNames,
   formatActive,
   teamPlaces,
   useConversationBadges,
@@ -104,7 +105,8 @@ export function TeamPage({
   const { joinTeam, leaveTeam, followTeam } = usePeekActions()
   const { showToast } = useToast()
   const names = useMentionNames()
-  const { topics, loading: topicsLoading, failed: topicsFailed } = useTeamTopics()
+  const { topics, loading: topicsLoading, failed: topicsUnread, missing } = useTeamTopics()
+  const topicsFailed = topicsUnread || team.listed.some((entry) => missing.some((address) => entryNames(entry, address)))
   const { files, failed: filesFailed } = useTeamFiles(team.id)
   useReportFailure(filesFailed || topicsFailed ? 'not-loaded' : undefined)
   const { menuFor, action, close } = useFolderActions()

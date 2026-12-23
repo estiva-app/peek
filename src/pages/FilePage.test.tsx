@@ -335,7 +335,7 @@ vi.mock('@/api/useTopicsColumn', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useTopicsColumn: () => topicsColumnNow(),
   // A test may list a topic of yours as the column's entry ({ topic, files }) or as the topic itself.
-  useReadableTopics: () => ({ topics: [...topicsColumn.mine.map((mine) => ('topic' in mine ? mine.topic : mine) as ForeignObject), ...topicsColumn.others], loading: false, failed: false, signedOut: false }),
+  useReadableTopics: () => ({ topics: [...topicsColumn.mine.map((mine) => ('topic' in mine ? mine.topic : mine) as ForeignObject), ...topicsColumn.others], loading: false, failed: false, missing: [], signedOut: false }),
 }))
 const topicsColumnNow = vi.hoisted(() => () => ({
   // The topics the Teams column titles its rows from: every bare file a test opens.

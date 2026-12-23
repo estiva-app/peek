@@ -15,6 +15,7 @@
 import type { SignedEvent } from '@estiva-app/protocol'
 import { foldMemberships as foldShared, membershipQueries, type MembershipRead as SharedRead } from '@estiva-app/conversation'
 import { readFrom, type ReadSource } from './readFrom'
+import { RelayReadError } from './relayRead'
 import { isTaggedUrgentFor } from './channelStreams'
 import type { RelaySeam } from './stars'
 
@@ -75,7 +76,9 @@ export async function fetchMembership(
   // With a read already `held` (made at the same `nowSeconds`), only the filters `agents` add are asked: the profiles
   // that name the viewer's agents land after the first read, and the rest of it is not read twice.
   const queries = held ? agentFilesQueries(seam.pubkey, nowSeconds, agents) : membershipQueries(seam.pubkey, nowSeconds, undefined, agents)
-  const { ok, events } = await readFrom(source, seam.relayUrl, queries, seam.accessToken, seam.pubkey)
+  const { ok, events, reason } = await readFrom(source, seam.relayUrl, queries, seam.accessToken, seam.pubkey)
+  // Thrown with what the relay said, so a first read can wait out a busy one (PEE-89).
+  if (!ok && source === 'relay' && reason) throw new RelayReadError(reason)
   if (!ok) return undefined
   const all = held ? [...new Map([...held, ...events].map((e) => [e.id, e])).values()] : events
   return { ...foldMemberships(seam.pubkey, all, nowSeconds, agents), events: all }

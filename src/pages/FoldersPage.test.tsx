@@ -194,7 +194,7 @@ vi.mock('@/api', async () => ({
   usePeekActions: () => ({ markSpace: peek.markSpace }),
   useMentionNames: () => [],
   useTopicsColumn: () => ({ state: { mine: [], others: places.topics }, signedOut: false }),
-  useTeamTopics: () => ({ topics: new Map((places.topics as { address: string }[]).map((topic) => [topic.address, topic])), loading: false, signedOut: false }),
+  useTeamTopics: () => ({ topics: new Map((places.topics as { address: string }[]).map((topic) => [topic.address, topic])), loading: false, failed: false, missing: [], signedOut: false }),
   useTeamFiles: () => ({ files: [], failed: false }),
 }))
 /*

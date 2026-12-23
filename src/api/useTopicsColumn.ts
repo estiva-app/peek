@@ -92,7 +92,7 @@ interface Held {
   past: ReadonlyMap<string, readonly SignedEvent[]>
   /** Of `past`, the topics the copy on the device answered: drawn by, and asked of the relay when a screen opens (PEE-109). */
   pastFromCopy: ReadonlySet<string>
-  /** Topics whose past read failed: drawn as the membership read has them, and asked again on the next mount. */
+  /** Topics whose past read failed: asked again on the tab's refresh and on the next mount. With no column drawn yet, it says it failed. */
   pastFailed: ReadonlySet<string>
 }
 
@@ -218,7 +218,8 @@ async function readLists(viewer: Viewer, topics: readonly string[], ahead = fals
   try {
     const lists = await firstRead(!ahead && !held.failed && ask.some((topic) => !held.lists.has(topic)), () => topicListsAsViewer(ask, viewer.relayUrl, viewer.token, laneOf(ahead)))
     done()
-    if (held.pubkey !== pubkey) return
+    // Without topics the viewer was removed meanwhile: what was dropped stays dropped, and said.
+    if (held.pubkey !== pubkey || held.topics === null) return
     const next = new Map(held.lists)
     const stale = new Set(held.stale)
     for (const topic of ask) {
@@ -248,13 +249,18 @@ async function readPast(viewer: Viewer, topics: readonly string[], ahead = false
   for (const topic of ask) pastReading.add(`${pubkey}:${topic}`)
   const done = () => ask.forEach((topic) => pastReading.delete(`${pubkey}:${topic}`))
   try {
-    const changes = await fetchChangesNaming({ relayUrl: viewer.relayUrl, accessToken: viewer.token.accessToken, pubkey }, ask, laneOf(ahead))
+    const first = !ahead && ask.some((topic) => !held.past.has(topic) && !held.pastFailed.has(topic))
+    const changes = await firstRead(first, () => fetchChangesNaming({ relayUrl: viewer.relayUrl, accessToken: viewer.token.accessToken, pubkey }, ask, laneOf(ahead)))
     done()
     if (!changes) throw new Error('the server did not answer')
     if (held.pubkey !== pubkey) return
     const pastFromCopy = new Set(held.pastFromCopy)
-    for (const topic of ask) pastFromCopy.delete(topic)
-    put({ ...held, past: withPast(ask, changes), pastFromCopy })
+    const pastFailed = new Set(held.pastFailed)
+    for (const topic of ask) {
+      pastFromCopy.delete(topic)
+      pastFailed.delete(topic)
+    }
+    put({ ...held, past: withPast(ask, changes), pastFromCopy, pastFailed })
   } catch (error) {
     done()
     if (ahead) failedAhead(error, () => readPast(viewer, ask))
@@ -634,7 +640,9 @@ export function readTopicsAgain(): void {
 
 /** Explore topics' Try again (TOPI-6): no longer failed, and asked afresh, as the Desk's and DMs' are. */
 export function retryTopics(): void {
-  if (held.failed || held.titlesFailed) put({ ...held, failed: false, titlesFailed: false, titlesRound: held.titlesRound + 1 })
+  // `stale` anew asks for the lists again whether or not the topics answer: left to them, a second failure kept it loading.
+  if (held.failed || held.titlesFailed || held.pastFailed.size)
+    put({ ...held, failed: false, titlesFailed: false, titlesRound: held.titlesRound + 1, pastFailed: new Set(), stale: new Set(held.stale) })
   readTopicsAgain()
 }
 
@@ -727,8 +735,8 @@ export function useTopicsColumn(): {
   /** Nobody is signed in: nothing is read, and the column says so. */
   signedOut: boolean
 } {
-  const { viewer, pubkey, mineHeld, topicsResolved, unread, live, archived } = useReadableTopicsHeld()
-  const { followingOf: followingOfTopic, pastUnread, known } = useTopicFollowingHeld(viewer, mineHeld, live)
+  const { viewer, pubkey, mineHeld, topicsResolved, missing, unread, live, archived } = useReadableTopicsHeld()
+  const { followingOf: followingOfTopic, pastUnread, pastMissing, known } = useTopicFollowingHeld(viewer, mineHeld, live)
   /*
     Yours is the shared rule Ship's Topics reads too (interop's `following.in`,
     TEA-6): made, joined, added or a level chosen since your last leave;
@@ -791,11 +799,13 @@ export function useTopicsColumn(): {
     */
     if (!drawn) {
       if (!topicsResolved || pastUnread) return 'loading'
+      // Some of yours could be among what did not answer: said, never drawn as the whole list (PEE-89).
+      if (missing.length || pastMissing) return { failed: true }
       if (mine.length && mine.every((topic) => !lists.has(topic.address!))) return mineHeld.failed ? { failed: true } : 'loading'
       if (orderUnknown) return 'loading'
     }
     return { mine: ordered, others: live.filter((topic) => !isYours(topic)), archived }
-  }, [unread, mineHeld.failed, mineHeld.topics, known, drawn, topicsResolved, pastUnread, mine, lists, orderUnknown, ordered, live, archived, isYours])
+  }, [unread, mineHeld.failed, mineHeld.topics, known, drawn, topicsResolved, missing, pastUnread, pastMissing, mine, lists, orderUnknown, ordered, live, archived, isYours])
   if (pubkey && typeof state === 'object' && !('failed' in state)) drawnOnce.add(pubkey)
   // While it says it could not load, it is asked again on the tab's refresh and on focus, as Open work and DMs are (PEEKS-26).
   useRefreshTriggers(readTopicsAgain, { enabled: hasRelay && typeof state === 'object' && 'failed' in state })
@@ -834,11 +844,15 @@ export function useReadableTopics({ screen = true }: { screen?: boolean } = {}):
   /** The topics' first answer has not come back yet. */
   loading: boolean
   failed: boolean
+  /** Topics whose title could not be read, by address: not among `topics`, and said to be missing (PEE-89). */
+  missing: readonly string[]
   signedOut: boolean
 } {
-  const { pubkey, mineHeld, topicsResolved, unread: failed, live } = useReadableTopicsHeld(screen)
-  return { topics: live, loading: !failed && (mineHeld.topics === null || !topicsResolved), failed, signedOut: !pubkey }
+  const { pubkey, mineHeld, topicsResolved, missing, unread: failed, live } = useReadableTopicsHeld(screen)
+  return { topics: live, loading: !failed && (mineHeld.topics === null || !topicsResolved), failed, missing, signedOut: !pubkey }
 }
+
+const NONE_MISSING: readonly string[] = []
 
 /** The part both hooks share: the topics read (once per `FRESH_MS`), each resolved, archived ones apart. */
 function useReadableTopicsHeld(screen = true) {
@@ -887,11 +901,15 @@ function useReadableTopicsHeld(screen = true) {
   // Ready once everything resolved the first time; a later read's new topic is added when it resolves (`resolvedOnce`).
   // Titles that could not be read are not waited for: those the device had are drawn, and the rest join once answered.
   const topicsResolved = allResolved || (!!pubkey && resolvedOnce.has(pubkey)) || (mineHeld.titlesFailed && readable.length > 0)
+  const missing = useMemo(
+    () => (mineHeld.titlesFailed ? (mineHeld.topics ?? []).filter((address) => !(address in topicObjects)) : NONE_MISSING),
+    [mineHeld.titlesFailed, mineHeld.topics, topicObjects],
+  )
   /** Nothing to draw, for want of an answer: said, never drawn as having no topics (PEE-89). */
   const unread = (mineHeld.failed && mineHeld.topics === null) || (mineHeld.titlesFailed && !!mineHeld.topics?.length && !readable.length)
   // Asked again meanwhile on the tab's refresh and on focus, as Open work and DMs are (PEEKS-26).
   useRefreshTriggers(readTopicsAgain, { enabled: hasRelay && !!pubkey && (unread || mineHeld.titlesFailed) })
-  return { viewer, pubkey, mineHeld, topicsResolved, unread, objectOf, live, archived }
+  return { viewer, pubkey, mineHeld, topicsResolved, missing, unread, objectOf, live, archived }
 }
 
 /**
@@ -993,11 +1011,19 @@ function useTopicFollowingHeld(viewer: ReturnType<typeof useRelayViewer>, mineHe
     if (want.length) void readPast(v, want)
   }, [viewer, unheardKey, past, pastFailed, pastFromCopy])
   const pastUnread = !!unheardKey && unheardKey.split(',').every((topic) => !past.has(topic) && !pastFailed.has(topic))
+  const failedKey = unheardKey.split(',').filter((topic) => topic && !past.has(topic) && pastFailed.has(topic)).join(',')
+  useRefreshTriggers(
+    () => {
+      const v = viewer()
+      if (v) void readPast(v, failedKey.split(','))
+    },
+    { enabled: hasRelay && !!failedKey },
+  )
   const followingOf = useCallback(
     (topic: ForeignObject, team?: TeamFacts): Following | undefined => followingIn({ me, changesOf, floor, termsOf }, past, topic, team),
     [me, termsOf, past, changesOf, floor],
   )
-  return { followingOf, pastUnread, known }
+  return { followingOf, pastUnread, pastMissing: !!failedKey, known }
 }
 
 /** {@link useTopicFollowingHeld} for a list that is not the Topics column: the Teams column and a team's page. */

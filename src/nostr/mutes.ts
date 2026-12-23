@@ -76,7 +76,7 @@ export async function fetchMutes(seam: RelaySeam, source: ReadSource = 'relay'):
     seam.accessToken,
     seam.pubkey,
   )
-  if (!legacy.ok) return { state: 'unreachable' }
+  if (!legacy.ok) return { state: 'unreachable', ...(legacy.reason ? { reason: legacy.reason } : {}) }
   const old = newest(legacy.events)
   if (!old) return { state: 'absent', keys: [] }
   const plaintext = await plaintextOf(old, seam.accessToken, source)
