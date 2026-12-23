@@ -33,6 +33,8 @@ const api = vi.hoisted(() => ({
   followTeam: vi.fn(),
   markSpace: vi.fn(),
   files: [] as ForeignObject[] | null,
+  /** The topics' read, when it has not answered (PEE-89). */
+  topics: undefined as { loading: boolean; failed: boolean } | undefined,
   unread: {} as Record<string, boolean>,
   /** How the viewer follows each place, by address: `in` false is Not following. */
   following: {} as Record<string, { in: boolean; level?: string }>,
@@ -53,7 +55,7 @@ vi.mock('@/api', async () => ({
     { id: STRANGER, pubkey: STRANGER, name: 'Zoe', role: '' },
     { id: NEWCOMER, pubkey: NEWCOMER, name: 'Yves', role: '' },
   ],
-  useTeamTopics: () => ({ topics: new Map([[LAUNCH.address!, LAUNCH], [BRIEF.address!, BRIEF]]), loading: false, signedOut: false }),
+  useTeamTopics: () => ({ topics: new Map(api.topics ? [] : [[LAUNCH.address!, LAUNCH], [BRIEF.address!, BRIEF]]), loading: false, failed: false, signedOut: false, ...api.topics }),
   useTeamFiles: () => ({ files: api.files, failed: false }),
   useMayMove: () => true,
   useTeams: () => ({ teams: [], failed: false }),
@@ -114,6 +116,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   for (const write of [api.joinTeam, api.leaveTeam, api.addToTeam, api.followTeam, api.markSpace]) write.mockResolvedValue(ok)
   api.files = []
+  api.topics = undefined
   api.unread = {}
   api.following = {}
 })
@@ -390,5 +393,24 @@ describe('what a team’s page shows (TP-08, TP-09, TP-14)', () => {
   it('no Files heading when it holds none', () => {
     mount(team())
     expect(screen.queryByText('Files')).toBeNull()
+  })
+})
+
+describe('a team whose topics have not answered (PEE-89)', () => {
+  it('draws its chat, and says its topics could not be loaded rather than leaving them out', () => {
+    api.topics = { loading: false, failed: true }
+    mount(team())
+    expect(rowsOf('Engineering’s topics')).toHaveLength(1)
+    expect(screen.getByText('Couldn’t load its topics. Reload to try again.')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['still loading', { loading: true, failed: false }],
+    ['failed', { loading: false, failed: true }],
+  ])('someone outside, its topics %s, is not told it has none', (_case, topics) => {
+    api.topics = topics
+    mount(team({ isMember: false, private: true, members: [] as unknown as Team['members'] }))
+    expect(screen.queryByText('No topics yet.')).toBeNull()
+    expect(screen.queryByText('Nothing shared yet.')).toBeNull()
   })
 })

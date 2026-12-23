@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { planListInTopic, planRemoveFromTopic } from '@estiva-app/interop'
 import { buildLevelChange, buildMembershipChange } from '@estiva-app/conversation'
+import { RelayReadError } from '@/nostr/relayRead'
 
 const VIEWER = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46'
 const FOLDER = '05bebd5b-b699-4bd4-af50-f5377df0fd67'
@@ -63,6 +64,8 @@ const seen = vi.hoisted(() => ({
   muted: new Set<string>(),
   /** Every reference a hook asked to resolve. */
   resolved: [] as string[],
+  /** What the column asked its titles' read to do (PEE-89): the test says whether it failed. */
+  first: undefined as { waits: () => boolean; settled: (failed: boolean) => void; round: number } | undefined,
   /** References still being read: answered with no entry at all, as the real resolve answers one not back yet. */
   pending: new Set<string>(),
   /** The comments the membership read holds that the viewer wrote or that tag them (ACT-2). */
@@ -75,7 +78,8 @@ const resolveSeen = vi.hoisted(() => (ref: string, archivedWith = false) => {
 })
 vi.mock('./foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('./foreign')),
-  useResolvedReferences: (refs: readonly string[], options?: { archivedWith?: boolean }) => {
+  useResolvedReferences: (refs: readonly string[], options?: { archivedWith?: boolean; first?: typeof seen.first }) => {
+    seen.first = options?.first
     seen.resolved.push(...refs)
     return Object.fromEntries(refs.filter((ref) => !seen.pending.has(ref)).map((ref) => [ref, resolveSeen(ref, options?.archivedWith)]))
   },
@@ -118,7 +122,7 @@ vi.mock('@/api/internal/membership', () => ({
   }),
 }))
 
-import { fileArchiveChanged, holdInitiativesFromCopy, loadInitiativesAhead, readTopicsAgain, resetTopicsColumn, topicListChanged, useListedNews, useReadableTopics, useTopicsColumn } from './useTopicsColumn'
+import { fileArchiveChanged, holdInitiativesFromCopy, loadInitiativesAhead, readTopicsAgain, resetTopicsColumn, retryTopics, topicListChanged, useListedNews, useReadableTopics, useTopicsColumn } from './useTopicsColumn'
 import { forgetSearchedKinds } from '@/nostr/projectFields'
 import { TOPIC_ORDER_KEY } from '@/lib/topicOrder'
 import { useMembership } from '@/api/internal/membership'
@@ -700,6 +704,143 @@ describe('the Topics screen’s topics (TOP-4, TOPI-10)', () => {
     expect(result.current.column(WIDGETS)).toBe('topics')
     expect(result.current.column(BUILD_1)).toBe('folders')
     expect(result.current.column(STRANGER)).toBe('folders')
+  })
+})
+
+/*
+  A relay restart is 18–19 s of "Failed to fetch" at every deploy. Initiatives opened in one said "Couldn’t load your
+  initiatives. Reload to try again." after five seconds and stayed so with the relay back; one read unanswered beside an
+  open file flashed the same words (Sentry PEEK-G).
+*/
+describe('Initiatives while the relay gives no answer (PEE-89)', () => {
+  const pass = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  /** Every state drawn, in order, each said once. */
+  const open = () => {
+    const drawn: string[] = []
+    const hook = renderHook(() => {
+      const { state } = useTopicsColumn()
+      const says = typeof state === 'string' ? state : 'failed' in state ? 'failed' : 'drawn'
+      if (drawn.at(-1) !== says) drawn.push(says)
+      return state
+    })
+    return { drawn, hook }
+  }
+  type Filters = Array<Record<string, unknown>>
+  /** Reads matching `which` fail while `fails()`; the rest are answered. */
+  const failing = (fails: () => boolean, which: (filters: Filters) => boolean = () => true, failure: () => Error = () => new TypeError('Failed to fetch')) => {
+    const answered = relay.queryRelay.getMockImplementation()!
+    relay.queryRelay.mockImplementation(async (...args: unknown[]) => {
+      if (which(args[1] as Filters) && fails()) throw failure()
+      return answered(...args)
+    })
+  }
+  const lists = (filters: Filters) => filters.some(isListRead)
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(async () => {
+    cleanup()
+    // An outage a case left open ends before the next one.
+    await vi.advanceTimersByTimeAsync(120_000)
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('a restart is waited out: loading, then your initiatives, and never that they could not load', async () => {
+    const back = Date.now() + 19_000
+    failing(() => Date.now() < back)
+    const { drawn } = open()
+    await pass(18_000)
+    expect(drawn).toEqual(['loading'])
+    await pass(12_000)
+    expect(drawn).toEqual(['loading', 'drawn'])
+  })
+
+  it('one unanswered read of the lists is asked again, and nothing says it failed', async () => {
+    let left = 1
+    failing(() => left-- > 0, lists)
+    const { drawn } = open()
+    await pass(5_000)
+    expect(drawn).toEqual(['loading', 'drawn'])
+  })
+
+  it('still away after half a minute it says so, stays said while it is asked again, and an answer ends it', async () => {
+    let gone = true
+    failing(() => gone)
+    const { drawn } = open()
+    await pass(35_000)
+    expect(drawn).toEqual(['loading', 'failed'])
+    await pass(40_000)
+    expect(drawn).toEqual(['loading', 'failed'])
+    gone = false
+    await pass(60_000)
+    // The loading shape while the rest of it is read, then the list.
+    expect(drawn).toEqual(['loading', 'failed', 'loading', 'drawn'])
+    // Answered: nothing more is asked on the timer.
+    const asked = relay.queryRelay.mock.calls.length
+    await pass(120_000)
+    expect(relay.queryRelay.mock.calls.length).toBe(asked)
+  })
+
+  it('a refusal is said at once, and the lists’ stays said while the topics answer', async () => {
+    let refused = true
+    failing(() => refused, lists, () => new RelayReadError('query failed: restricted: not a member'))
+    const { drawn } = open()
+    await pass(1_000)
+    expect(drawn).toEqual(['loading', 'failed'])
+    await pass(65_000)
+    expect(drawn).toEqual(['loading', 'failed'])
+    refused = false
+    await pass(35_000)
+    // The loading shape while the rest of it is read, then the list.
+    expect(drawn).toEqual(['loading', 'failed', 'loading', 'drawn'])
+  })
+
+  it('titles that could not be read are said, never “no initiatives”, and asked again until they answer', async () => {
+    const topics = Object.keys(seen.objects)
+    topics.forEach((ref) => seen.pending.add(ref))
+    const { drawn } = open()
+    await pass(1_000)
+    expect(seen.first!.waits()).toBe(true)
+    act(() => seen.first!.settled(true))
+    expect(drawn).toEqual(['loading', 'failed'])
+    // The next one is the tab's refresh: it does not wait on top of it.
+    expect(seen.first!.waits()).toBe(false)
+    const round = seen.first!.round
+    await pass(65_000)
+    expect(seen.first!.round).toBeGreaterThan(round)
+    expect(drawn).toEqual(['loading', 'failed'])
+    seen.pending.clear()
+    act(() => seen.first!.settled(false))
+    await pass(1_000)
+    expect(drawn.at(-1)).toBe('drawn')
+  })
+
+  it('Teams hears that its topics could not be read, rather than drawing teams without them', async () => {
+    let gone = true
+    failing(() => gone)
+    const { result } = renderHook(() => useTeamTopics())
+    await pass(20_000)
+    expect(result.current).toMatchObject({ loading: true, failed: false })
+    await pass(15_000)
+    expect(result.current).toMatchObject({ loading: false, failed: true })
+    gone = false
+    await pass(35_000)
+    expect(result.current).toMatchObject({ loading: false, failed: false })
+    expect(result.current.topics.size).toBeGreaterThan(0)
+  })
+
+  it('“Try again” is loading, not failed, until the answer', async () => {
+    let gone = true
+    failing(() => gone)
+    const { drawn } = open()
+    await pass(35_000)
+    gone = false
+    act(() => retryTopics())
+    await pass()
+    expect(drawn).toEqual(['loading', 'failed', 'loading', 'drawn'])
   })
 })
 

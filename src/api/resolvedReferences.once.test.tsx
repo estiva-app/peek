@@ -13,7 +13,7 @@ vi.mock('@/auth/estivaId', () => ({ validToken: () => ({ accessToken: 't', pubke
 /** The relay's reads, each answered only when the test says so; the copy answers nothing. */
 const relay = vi.hoisted(() => ({
   asked: [] as string[][],
-  open: [] as { references: string[]; answer: () => void; fail: () => void }[],
+  open: [] as { references: string[]; answer: () => void; fail: (error?: Error) => void }[],
 }))
 vi.mock('@/nostr/foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/nostr/foreign')),
@@ -24,7 +24,7 @@ vi.mock('@/nostr/foreign', async () => ({
       relay.open.push({
         references: [...references],
         answer: () => resolve(Object.fromEntries(references.map((reference) => [reference, objectFor(reference)]))),
-        fail: () => reject(new Error('relay busy')),
+        fail: (error = new Error('relay busy')) => reject(error),
       })
     })
   },
@@ -109,5 +109,57 @@ describe("a conversation's references, as more messages arrive", () => {
 
     expect(askedTimes(A)).toBe(2)
     expect(result.current[A]).toBeTruthy()
+  })
+})
+
+describe('a screen’s first read of its list (PEE-89)', () => {
+  const away = () => new TypeError('Failed to fetch')
+  const failAll = (error?: Error) =>
+    act(async () => {
+      for (const read of relay.open.splice(0)) read.fail(error)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+  /** What the hook drew, and what it told its screen. */
+  const open = (waits: boolean) => {
+    const settled = vi.fn()
+    const hook = renderHook(({ round }) => useResolvedReferences([A, B], { first: { waits: waitsOf(waits), settled, round } }), { initialProps: { round: 0 } })
+    return { settled, hook }
+  }
+  const yes = () => true
+  const no = () => false
+  const waitsOf = (waits: boolean) => (waits ? yes : no)
+
+  it('waits out a relay that gives no answer, and draws the files once it does', async () => {
+    const { settled, hook } = open(true)
+    await settle()
+    await failAll(away())
+    expect(hook.result.current).toEqual({})
+    expect(settled).not.toHaveBeenCalled()
+    await settle(5_000)
+    await answerAll()
+    expect(Object.keys(hook.result.current)).toEqual([A, B])
+    expect(settled.mock.calls).toEqual([[false]])
+  })
+
+  it('a read that failed leaves its files out, never “resolved to nothing”, and a new round asks again', async () => {
+    const { settled, hook } = open(false)
+    await settle()
+    await failAll(away())
+    expect(settled.mock.calls).toEqual([[true]])
+    expect(hook.result.current).toEqual({})
+    hook.rerender({ round: 1 })
+    await settle()
+    await answerAll()
+    expect(settled.mock.calls).toEqual([[true], [false]])
+    expect(Object.keys(hook.result.current)).toEqual([A, B])
+  })
+
+  it('a card’s read is as it was: it fails at once, and its file is null', async () => {
+    const { result } = renderHook(() => useResolvedReferences([A]))
+    await settle()
+    await failAll(away())
+    expect(result.current).toEqual({ [A]: null })
+    await settle(20_000)
+    expect(askedTimes(A)).toBe(1)
   })
 })

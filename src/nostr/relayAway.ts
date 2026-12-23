@@ -88,6 +88,14 @@ export async function waitingOutAway<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+/** {@link waitingOutAway} for a read that answers `unreachable` with why, rather than throwing: Open work's, the stars'. */
+export const waitingOutUnreachable = <T extends { state: string; reason?: string }>(read: () => Promise<T>): Promise<T> =>
+  waitingOutAway(async () => {
+    const answer = await read()
+    if (answer.state === 'unreachable' && answer.reason) throw new RelayReadError(answer.reason)
+    return answer
+  })
+
 /** Whether a page's read is waiting for the relay, for a page still loading to say so. */
 export const useRelayAway = (): boolean =>
   useSyncExternalStore(

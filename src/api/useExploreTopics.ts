@@ -5,7 +5,7 @@ import { topicMembersAsViewer } from '@/nostr/topicMembers'
 import { filePath } from '@/lib/objectUrl'
 import { useRelayViewer, workspaceKeys } from './foreign'
 import { useFolders } from './useFolderContents'
-import { readTopicsAgain, useTopicsColumn, useTopicTimes } from './useTopicsColumn'
+import { retryTopics, useTopicsColumn, useTopicTimes } from './useTopicsColumn'
 import { initiativesOf } from './initiatives'
 import { listingOf, useTeams } from './useTeams'
 import { hasRelay } from './relayUrl'
@@ -217,7 +217,7 @@ export function useExploreTopics(tab: ExploreTab): { state: ExploreState; retry:
   }, [viewer, shown, createdAt, held.pubkey])
 
   const state: ExploreState = signedOut ? 'signedOut' : column === 'loading' ? 'loading' : 'failed' in column ? { failed: true } : lists ?? 'loading'
-  return { state, retry: readTopicsAgain }
+  return { state, retry: retryTopics }
 }
 
 /**

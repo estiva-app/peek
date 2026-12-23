@@ -30,7 +30,7 @@ const column = vi.hoisted(() => ({
 vi.mock('./useTopicsColumn', () => ({
   useTopicsColumn: () => ({ state: column.state, signedOut: column.signedOut }),
   useTopicTimes: () => ({ yours: column.yours, createdAt: new Map() }),
-  readTopicsAgain: column.readAgain,
+  retryTopics: column.readAgain,
 }))
 vi.mock('./useFolderContents', () => ({ useFolders: () => ({ folders: [{ id: TEAM, name: 'Product' }] }) }))
 /* The teams read, which says which topics are a team's spaces: none unless a test marks one (Katerina, 16 November, Q-01 A). */

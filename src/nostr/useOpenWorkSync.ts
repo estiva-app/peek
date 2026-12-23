@@ -37,6 +37,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { heldToken, useSessionResumed } from '@/auth/heldSession'
+import { waitingOutUnreachable } from './relayAway'
 import {
   type OpenWorkBlob,
   type OpenWorkRef,
@@ -89,6 +90,11 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
   const [round, setRound] = useState(0)
   /** Guards against two publishes racing on one coordinate from one tab. */
   const publishing = useRef(false)
+  /**
+   * The first read waits out a relay that gives no answer (PEE-89): a restart at a deploy is 18–19 s, and Desk and DMs
+   * said "Could not load." for it. One asked again after it failed does not; the person's Try again does.
+   */
+  const waits = useRef(true)
 
   useEffect(() => {
     const seam = seamFrom(relayUrl)
@@ -106,8 +112,9 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
     })
     void (async () => {
       try {
-        const read = await fetchOpenWork(seam)
+        const read = await (waits.current ? waitingOutUnreachable(() => fetchOpenWork(seam)) : fetchOpenWork(seam))
         if (cancelled) return
+        waits.current = false
         if (read.state === 'present') {
           setRelayBlob(read.blob)
           setState('present')
@@ -124,6 +131,7 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
         }
       } catch (error) {
         if (!cancelled) {
+          waits.current = false
           setFailed(true)
           console.warn('[open-work] could not read open work from the relay:', error)
         }
@@ -137,6 +145,7 @@ export function useOpenWorkSync(relayUrl: string | null | undefined): OpenWorkSy
   const readAgain = useCallback(() => setRound((n) => n + 1), [])
   const retry = useCallback(() => {
     setFailed(false)
+    waits.current = true
     readAgain()
   }, [readAgain])
   // Read once per load, a refusal held the Desk under its loading shape for good (PEEKS-26).

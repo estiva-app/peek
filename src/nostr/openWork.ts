@@ -250,13 +250,14 @@ export interface RelaySeam {
  * tab's key, so republishing over it is the one move that could destroy it.
  */
 export type OpenWorkRead =
-  | { state: 'unreachable' }
+  /** `reason` when the relay said no, or gave no answer: a blob that would not decrypt has none. */
+  | { state: 'unreachable'; reason?: string }
   | { state: 'absent' }
   | { state: 'present'; blob: OpenWorkBlob }
 
 export async function fetchOpenWork(seam: RelaySeam, source: ReadSource = 'relay'): Promise<OpenWorkRead> {
-  const { ok, events } = await readFrom(source, seam.relayUrl, [openWorkFilter(seam.pubkey)], seam.accessToken, seam.pubkey)
-  if (!ok) return { state: 'unreachable' }
+  const { ok, events, reason } = await readFrom(source, seam.relayUrl, [openWorkFilter(seam.pubkey)], seam.accessToken, seam.pubkey)
+  if (!ok) return { state: 'unreachable', ...(reason ? { reason } : {}) }
   // Parameterized-replaceable, so the relay serves at most one per coordinate.
   // Newest wins if a relay ever hands back more.
   const newest = events.sort((a, b) => b.created_at - a.created_at)[0]

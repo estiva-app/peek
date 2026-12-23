@@ -7,6 +7,8 @@ import { getLiveClient } from '@/nostr/liveTopics'
 import { peekRelay } from '@/nostr/relayInfo'
 import { readTopicOrder, writeTopicOrder } from '@/lib/topicOrder'
 import { RelayReadError, classifyRelayFailure, isOutage } from '@/nostr/relayRead'
+import { waitingOutAway } from '@/nostr/relayAway'
+import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { recordReadFailure } from '@/nostr/freshness'
 import { useMembership } from '@/api/internal/membership'
 import type { AskLane } from '@/nostr/bridge'
@@ -46,6 +48,10 @@ interface Held {
   /** The topics were read before a screen asked (PEE-109): drawn, and asked again by the first screen that opens. */
   topicsAhead: boolean
   failed: boolean
+  /** The topics' titles could not be read. Those the device had are drawn; with none, the screens say so (PEE-89). */
+  titlesFailed: boolean
+  /** One more each time the titles are asked for again after that. */
+  titlesRound: number
   /** Each of your topics' listed files, with each file's team: what the order judges a change on it by. */
   lists: ReadonlyMap<string, readonly ActivityFile[]>
   /**
@@ -98,6 +104,8 @@ const EMPTY: Held = {
   topicsAt: 0,
   topicsAhead: false,
   failed: false,
+  titlesFailed: false,
+  titlesRound: 0,
   lists: new Map(),
   activity: null,
   activityFailed: null,
@@ -163,6 +171,13 @@ function failedAhead(error: unknown, again: () => Promise<void>): never {
   throw error
 }
 
+/**
+ * A screen's read with nothing yet to draw waits out a relay that gives no answer, as a file's page does (PEE-99): a
+ * restart is 18–19 s at every deploy, and the column said "Reload to try again" and stayed so once it was over (PEE-89).
+ * One asked again after it failed does not wait: the tab's refresh asks every 30 s as it is.
+ */
+const firstRead = <T>(first: boolean, read: () => Promise<T>): Promise<T> => (first ? waitingOutAway(read) : read())
+
 /** Reads the topics, or waits for the read on its way: whoever asked first hears why it failed. */
 function readTopics(viewer: Viewer, ahead = false): Promise<void> {
   if (topicsReading) return topicsReading.catch(() => {})
@@ -173,9 +188,11 @@ function readTopics(viewer: Viewer, ahead = false): Promise<void> {
 async function askTopics(viewer: Viewer, ahead: boolean) {
   const pubkey = viewer.token.pubkey
   try {
-    const createdAt = await topicAddressesAsViewer(viewer.relayUrl, viewer.token, laneOf(ahead))
+    const createdAt = await firstRead(!ahead && !held.failed && held.topics === null, () => topicAddressesAsViewer(viewer.relayUrl, viewer.token, laneOf(ahead)))
     // Every list held is from before this answer: each is read again, still drawn meanwhile.
-    if (held.pubkey === pubkey) put({ ...held, topics: [...createdAt.keys()], createdAt, topicsAt: Date.now(), topicsAhead: ahead, failed: false, stale: new Set(held.lists.keys()) })
+    // Failed for want of the lists, it stays said until they answer: asked again meanwhile, it would flicker.
+    if (held.pubkey === pubkey)
+      put({ ...held, topics: [...createdAt.keys()], createdAt, topicsAt: Date.now(), topicsAhead: ahead, failed: held.failed && held.topics !== null, stale: new Set(held.lists.keys()), titlesRound: held.titlesRound + (held.titlesFailed ? 1 : 0) })
   } catch (error) {
     topicsReading = null
     if (ahead) failedAhead(error, () => readTopics(viewer))
@@ -184,8 +201,8 @@ async function askTopics(viewer: Viewer, ahead: boolean) {
     // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/someone-you-remove-loses-access-at-once.md
     if (held.pubkey === pubkey && error instanceof RelayReadError && error.kind === 'not_a_member')
       put({ ...EMPTY, pubkey, stored: held.stored, topicsAt: Date.now(), failed: true })
-    // A failed read after a good one keeps the topics drawn; with none yet, it says so.
-    else if (held.pubkey === pubkey) put({ ...held, topicsAt: Date.now(), failed: held.topics === null })
+    // A failed read after a good one keeps the topics drawn; with none yet, it says so. What the lists failed at stands.
+    else if (held.pubkey === pubkey) put({ ...held, topicsAt: Date.now(), failed: held.failed || held.topics === null })
   }
   topicsReading = null
   // A screen that opened while this was out did not ask for itself: what changed since it was sent is its to hear.
@@ -199,7 +216,7 @@ async function readLists(viewer: Viewer, topics: readonly string[], ahead = fals
   const done = () => ask.forEach((topic) => listsReading.delete(topic))
   const pubkey = viewer.token.pubkey
   try {
-    const lists = await topicListsAsViewer(ask, viewer.relayUrl, viewer.token, laneOf(ahead))
+    const lists = await firstRead(!ahead && !held.failed && ask.some((topic) => !held.lists.has(topic)), () => topicListsAsViewer(ask, viewer.relayUrl, viewer.token, laneOf(ahead)))
     done()
     if (held.pubkey !== pubkey) return
     const next = new Map(held.lists)
@@ -208,7 +225,8 @@ async function readLists(viewer: Viewer, topics: readonly string[], ahead = fals
       next.set(topic, lists.get(topic) ?? [])
       stale.delete(topic)
     }
-    put({ ...held, lists: next, stale })
+    // Answered: a failure before it is over, and is not said while another topic's list is on its way (PEE-89).
+    put({ ...held, lists: next, stale, failed: false })
   } catch (error) {
     done()
     if (ahead) failedAhead(error, () => readLists(viewer, ask))
@@ -609,9 +627,15 @@ export function useTopicTimes(): { yours: ReadonlyMap<string, number> | undefine
   return { yours: mine ? now.activity?.at : undefined, createdAt: mine ? now.createdAt : EMPTY.createdAt }
 }
 
-/** Explore topics' Try again (TOPI-6): read every topic you can read again now, as a mount a minute later would. */
+/** Read every topic you can read again now, as a mount a minute later would. */
 export function readTopicsAgain(): void {
   if (lastViewer) void readTopics(lastViewer)
+}
+
+/** Explore topics' Try again (TOPI-6): no longer failed, and asked afresh, as the Desk's and DMs' are. */
+export function retryTopics(): void {
+  if (held.failed || held.titlesFailed) put({ ...held, failed: false, titlesFailed: false, titlesRound: held.titlesRound + 1 })
+  readTopicsAgain()
 }
 
 /**
@@ -648,6 +672,12 @@ export function resetTopicsColumn(): void {
   were the 128-filter reads Teams' own waited behind.
 */
 const TOPIC_READ = { archivedWith: true, roots: true }
+const titlesWait = () => !held.titlesFailed
+const titlesSettled = (failed: boolean) => {
+  if (held.titlesFailed === failed) return
+  if (failed) console.warn('[nostr] topic titles read failed')
+  put({ ...held, titlesFailed: failed })
+}
 
 const byTitle = (a: ForeignObject, b: ForeignObject) =>
   (a.slots.title?.value ?? '').localeCompare(b.slots.title?.value ?? '', undefined, { sensitivity: 'base' })
@@ -697,7 +727,7 @@ export function useTopicsColumn(): {
   /** Nobody is signed in: nothing is read, and the column says so. */
   signedOut: boolean
 } {
-  const { viewer, pubkey, mineHeld, topicsResolved, live, archived } = useReadableTopicsHeld()
+  const { viewer, pubkey, mineHeld, topicsResolved, unread, live, archived } = useReadableTopicsHeld()
   const { followingOf: followingOfTopic, pastUnread, known } = useTopicFollowingHeld(viewer, mineHeld, live)
   /*
     Yours is the shared rule Ship's Topics reads too (interop's `following.in`,
@@ -747,7 +777,7 @@ export function useTopicsColumn(): {
 
   const drawn = !!pubkey && drawnOnce.has(pubkey)
   const state = useMemo<TopicsColumnState>(() => {
-    if (mineHeld.failed && mineHeld.topics === null) return { failed: true }
+    if (unread) return { failed: true }
     if (mineHeld.topics === null || !known) return 'loading'
     /*
       Loading only until the first answer: after it, a topic just joined is
@@ -765,8 +795,10 @@ export function useTopicsColumn(): {
       if (orderUnknown) return 'loading'
     }
     return { mine: ordered, others: live.filter((topic) => !isYours(topic)), archived }
-  }, [mineHeld.failed, mineHeld.topics, known, drawn, topicsResolved, pastUnread, mine, lists, orderUnknown, ordered, live, archived, isYours])
+  }, [unread, mineHeld.failed, mineHeld.topics, known, drawn, topicsResolved, pastUnread, mine, lists, orderUnknown, ordered, live, archived, isYours])
   if (pubkey && typeof state === 'object' && !('failed' in state)) drawnOnce.add(pubkey)
+  // While it says it could not load, it is asked again on the tab's refresh and on focus, as Open work and DMs are (PEEKS-26).
+  useRefreshTriggers(readTopicsAgain, { enabled: hasRelay && typeof state === 'object' && 'failed' in state })
 
   // Unknown while loading; a failed read cannot say, and Folders draws every file.
   const yours = useMemo(
@@ -804,8 +836,7 @@ export function useReadableTopics({ screen = true }: { screen?: boolean } = {}):
   failed: boolean
   signedOut: boolean
 } {
-  const { pubkey, mineHeld, topicsResolved, live } = useReadableTopicsHeld(screen)
-  const failed = mineHeld.failed && mineHeld.topics === null
+  const { pubkey, mineHeld, topicsResolved, unread: failed, live } = useReadableTopicsHeld(screen)
   return { topics: live, loading: !failed && (mineHeld.topics === null || !topicsResolved), failed, signedOut: !pubkey }
 }
 
@@ -833,7 +864,7 @@ function useReadableTopicsHeld(screen = true) {
   }, [viewer, pubkey, screen])
 
   // `archivedWith`: a topic under an archived project is archived with it, and its own `archived` does not say so.
-  const topicObjects = useResolvedReferences(mineHeld.topics ?? [], TOPIC_READ)
+  const topicObjects = useResolvedReferences(mineHeld.topics ?? [], { ...TOPIC_READ, first: { waits: titlesWait, settled: titlesSettled, round: mineHeld.titlesRound } })
   const { rearchived } = mineHeld
   const objectOf = useCallback(
     (address: string, objects: Record<string, ForeignObject | null>) => (rearchived.has(address) ? rearchived.get(address) : objects[address]),
@@ -854,8 +885,13 @@ function useReadableTopicsHeld(screen = true) {
   const allResolved = mineHeld.topics !== null && mineHeld.topics.every((address) => address in topicObjects)
   if (allResolved && pubkey) resolvedOnce.add(pubkey)
   // Ready once everything resolved the first time; a later read's new topic is added when it resolves (`resolvedOnce`).
-  const topicsResolved = allResolved || (!!pubkey && resolvedOnce.has(pubkey))
-  return { viewer, pubkey, mineHeld, topicsResolved, objectOf, live, archived }
+  // Titles that could not be read are not waited for: those the device had are drawn, and the rest join once answered.
+  const topicsResolved = allResolved || (!!pubkey && resolvedOnce.has(pubkey)) || (mineHeld.titlesFailed && readable.length > 0)
+  /** Nothing to draw, for want of an answer: said, never drawn as having no topics (PEE-89). */
+  const unread = (mineHeld.failed && mineHeld.topics === null) || (mineHeld.titlesFailed && !!mineHeld.topics?.length && !readable.length)
+  // Asked again meanwhile on the tab's refresh and on focus, as Open work and DMs are (PEEKS-26).
+  useRefreshTriggers(readTopicsAgain, { enabled: hasRelay && !!pubkey && (unread || mineHeld.titlesFailed) })
+  return { viewer, pubkey, mineHeld, topicsResolved, unread, objectOf, live, archived }
 }
 
 /**

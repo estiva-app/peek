@@ -4,8 +4,8 @@
  * order — a slower read landing after the one a Join started — and only the
  * read started last may decide what is drawn.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import type { FolderSummary } from '@estiva-app/interop'
 import { signed } from '@/test/wireRelay'
 import type { TeamsRead } from '@/nostr/teams'
@@ -194,5 +194,42 @@ describe('a reopen, where the Desk and the rail ask for the teams at once (THE-6
     await act(async () => reads[0].resolve(rosterOf(ME)))
     await act(async () => fromCopy[0].resolve(rosterOf()))
     expect(hook.result.current.teams?.[0].isMember).toBe(true)
+  })
+})
+
+describe('the teams while the relay gives no answer (PEE-89)', () => {
+  const pass = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  /** Every read out now fails as one the relay never answered; again until `ms` have passed. */
+  const awayFor = async (ms: number) => {
+    for (let gone = 0; gone < ms; gone += 500) {
+      reads.splice(0).forEach((read) => read.reject(new TypeError('Failed to fetch')))
+      await pass(500)
+    }
+  }
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(async () => {
+    cleanup()
+    await vi.advanceTimersByTimeAsync(120_000)
+    vi.useRealTimers()
+  })
+
+  it('a restart is waited out, and never said as a failure', async () => {
+    const hook = renderHook(() => useTeams())
+    await awayFor(19_000)
+    expect(hook.result.current).toMatchObject({ teams: null, failed: false })
+    await pass(10_000)
+    await act(async () => reads.at(-1)!.resolve(rosterOf(ME)))
+    expect(hook.result.current.teams?.map((team) => team.name)).toEqual(['Steer'])
+  })
+
+  it('still away after half a minute it says so, and asks again by itself', async () => {
+    const hook = renderHook(() => useTeams())
+    await awayFor(33_000)
+    expect(hook.result.current.failed).toBe(true)
+    await pass(31_000)
+    expect(reads).toHaveLength(1)
+    await act(async () => reads[0].resolve(rosterOf(ME)))
+    expect(hook.result.current).toMatchObject({ failed: false })
+    expect(hook.result.current.teams).toHaveLength(1)
   })
 })

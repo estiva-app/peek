@@ -5,6 +5,8 @@ import type { SignedEvent } from '@estiva-app/protocol'
 import { heldToken } from '@/auth/heldSession'
 import { knowSpaces, resetSpacesForTests, useSpacesAsked } from '@/lib/knownSpaces'
 import { rememberPrivateTeams } from '@/lib/objectUrl'
+import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
+import { waitingOutAway } from '@/nostr/relayAway'
 import { useMembership } from '@/api/internal/membership'
 import type { StreamMessage } from '@/nostr/channelStreams'
 import { dOfAddress, entryNames, listedOf, readTeamsAsViewer, readTeamsFromCopy, type ListedEntry, type TeamsRead } from '@/nostr/teams'
@@ -137,7 +139,10 @@ function load(key: string, ids: readonly string[], chats: readonly string[], aga
       })
       .catch(() => {})
   }
-  const run = readTeamsAsViewer(ids, chats, RELAY_URL, token)
+  const ask = () => readTeamsAsViewer(ids, chats, RELAY_URL!, token)
+  // With no teams to draw yet it waits out a relay that gives no answer, as a file's page does (PEE-99, PEE-89): without
+  // them Initiatives cannot tell a team's topics from an initiative. Asked again after it failed, it does not.
+  const run = (held.read || held.failed ? ask() : waitingOutAway(ask))
     .then((read) => {
       if (mine === started) put({ key, read, at: Date.now(), failed: false })
     })
@@ -237,6 +242,11 @@ export function useTeams({ read = true }: {
     if (held.key !== key || Date.now() - held.at > FRESH_MS) void load(key, ids, chats)
   }, [key, ids, chats, read])
 
+  const failedHere = state.key === key && state.failed
+  // While it says the teams could not be read, they are asked for again on the tab's refresh and on focus (PEE-89).
+  const askAgain = useCallback(() => void load(key, ids, chats), [key, ids, chats])
+  useRefreshTriggers(askAgain, { enabled: read && !!key && failedHere })
+
   const reload = useCallback(async () => {
     if (!key) return
     held = { ...held, at: 0 }
@@ -260,7 +270,7 @@ export function useTeams({ read = true }: {
     return folderList.filter((folder) => covered.has(folder.id)).map((folder) => teamOf(folder, read, viewer, personOf))
   }, [folderList, viewer, state, key, personOf])
 
-  return { teams, failed: (state.key === key && state.failed) || (foldersFailed && !retrying), reload }
+  return { teams, failed: failedHere || (foldersFailed && !retrying), reload }
 }
 
 /** In the frame: reads the teams once a link to a topic or ⌘K needs their marks, on a page that reads none itself (PEE-127). */
@@ -310,11 +320,13 @@ export function spaceTeamOf(teams: readonly Team[] | null, address: string | und
  * Every active topic this viewer can read, by address: a team's list names
  * them, and this draws their titles. Only the topics: never the files they
  * list, whose read is the Topics screen's heaviest and which no team row draws.
+ *
+ * `failed` when they could not be read: a team is never drawn as having none for want of an answer (PEE-89).
  */
-export function useTeamTopics(): { topics: ReadonlyMap<string, ForeignObject>; loading: boolean; signedOut: boolean } {
-  const { topics: live, loading, signedOut } = useReadableTopics()
+export function useTeamTopics(): { topics: ReadonlyMap<string, ForeignObject>; loading: boolean; failed: boolean; signedOut: boolean } {
+  const { topics: live, loading, failed, signedOut } = useReadableTopics()
   const topics = useMemo(() => new Map(live.flatMap((topic) => (topic.address ? [[topic.address, topic] as const] : []))), [live])
-  return { topics, loading, signedOut }
+  return { topics, loading, failed, signedOut }
 }
 
 /**

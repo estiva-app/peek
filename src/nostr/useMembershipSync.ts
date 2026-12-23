@@ -38,6 +38,7 @@ import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { publishSigned, signViaEstivaId } from './bridge'
 import { fetchMembership, type MembershipRead } from './membership'
 import { fetchMutes } from './mutes'
+import { waitingOutAway, waitingOutUnreachable } from './relayAway'
 import type { RelaySeam } from './stars'
 
 /** `cached`: drawn from the copy on the device until the relay answers (PEE-2) — read, never written from. */
@@ -109,6 +110,11 @@ export function useMembershipSync(relayUrl: string | null | undefined, agents: R
   const [named, setNamed] = useState<readonly SignedEvent[]>(EMPTY_NAMED)
   /** Whether each read has answered at least once — `state` leaves `unknown` only when both have. */
   const landed = useRef({ membership: false, mutes: false })
+  /**
+   * The first read waits out a relay that gives no answer (PEE-89): Initiatives does not know which are yours without it,
+   * and stayed on its loading shape until the tab's next refresh. One asked again after it failed does not wait.
+   */
+  const waits = useRef(true)
   /** Publishes in flight, chained so none is dropped and none overtakes another. */
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   /** A read that lands after a newer local change must not undo it. */
@@ -165,17 +171,21 @@ export function useMembershipSync(relayUrl: string | null | undefined, agents: R
     const startedAt = Date.now()
     const now = Math.floor(startedAt / 1000)
     const agents = agentsNow.current
+    const askMembership = () => fetchMembership(seam, now, 'relay', agents)
+    const askMutes = () => fetchMutes(seam)
+    const first = waits.current
     const [membership, mutesRead] = await Promise.all([
-      fetchMembership(seam, now, 'relay', agents).catch((error: unknown) => {
+      (first ? waitingOutAway(askMembership) : askMembership()).catch((error: unknown) => {
         console.warn('[membership] could not read the files the viewer is a member of:', error)
         return undefined
       }),
-      fetchMutes(seam).catch((error: unknown) => {
+      (first ? waitingOutUnreachable(askMutes) : askMutes()).catch((error: unknown) => {
         console.warn('[membership] could not read the mute list:', error)
         return { state: 'unreachable' as const }
       }),
     ])
     if (mine !== generation.current) return
+    waits.current = false
     // An unreachable read stays as it was on purpose: a relay that did not
     // answer and one that has not been asked license the same thing — nothing.
     if (membership) {

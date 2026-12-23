@@ -34,7 +34,8 @@ const LEGACY_FOLLOWED_D_TAG = 'estiva:followed:v1'
  * read that did not answer, which must not be taken for an empty one.
  */
 export type MutesRead =
-  | { state: 'unreachable' }
+  /** `reason` when the relay said no, or gave no answer: a blob that would not decrypt has none. */
+  | { state: 'unreachable'; reason?: string }
   /** No mute list yet. `keys` are the retired follow list's mutes, or none. */
   | { state: 'absent'; keys: string[] }
   | { state: 'present'; keys: string[] }
@@ -58,7 +59,7 @@ async function plaintextOf(event: SignedEvent, token: string, source: ReadSource
 
 export async function fetchMutes(seam: RelaySeam, source: ReadSource = 'relay'): Promise<MutesRead> {
   const mine = await readFrom(source, seam.relayUrl, [mutedFilter(seam.pubkey)], seam.accessToken, seam.pubkey)
-  if (!mine.ok) return { state: 'unreachable' }
+  if (!mine.ok) return { state: 'unreachable', ...(mine.reason ? { reason: mine.reason } : {}) }
   const current = newest(mine.events)
   if (current) {
     const plaintext = await plaintextOf(current, seam.accessToken, source)
