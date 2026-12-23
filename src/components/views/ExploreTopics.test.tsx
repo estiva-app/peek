@@ -45,8 +45,8 @@ function mount(state: ExploreState, tab: ExploreTab = 'all', handlers: { onJoin?
     </MemoryRouter>,
   )
 }
-const shownTitles = () => [...document.querySelectorAll('[data-topic] a')].map((link) => link.textContent)
-const rowOf = (title: string) => screen.getByText(title).closest('[data-topic]') as HTMLElement
+const shownTitles = () => screen.queryAllByRole('link').map((link) => link.textContent)
+const rowOf = (title: string) => screen.getByText(title).closest('[role=row]') as HTMLElement
 
 describe('Explore topics (TOPI-6)', () => {
   it('opens on All, every live topic, not the Your topics the column already lists (Miky, 10 Nov)', () => {
@@ -150,9 +150,26 @@ describe('Explore topics (TOPI-6)', () => {
     expect(shownTitles()).toEqual([])
   })
 
-  it('finds by the launcher’s rules: a minus word leaves out the topics that have it', async () => {
+  it('finds by the launcher’s rules: a minus word leaves out the topics that have it, and quotes find a phrase', async () => {
     mount(LISTS, 'all')
-    await userEvent.type(screen.getByLabelText('Find an initiative'), 'p -review')
+    const search = screen.getByLabelText('Find an initiative')
+    await userEvent.type(search, 'p -review')
+    expect(shownTitles()).toEqual(['Pricing'])
+    await userEvent.clear(search)
+    await userEvent.type(search, '"plan review"')
+    expect(shownTitles()).toEqual(['Q4-plan review'])
+  })
+
+  it('has its tabs and search while the list is on its way, and what was typed then finds in it (PEE-130)', async () => {
+    const page = (state: ExploreState) => (
+      <MemoryRouter>
+        <ExploreTopicsView state={state} tab="all" onTab={() => {}} onRetry={() => {}} onJoin={() => {}} now={NOW} />
+      </MemoryRouter>
+    )
+    const { rerender } = render(page('loading'))
+    expect(screen.queryAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All', 'Your initiatives', 'Other initiatives', 'Archived'])
+    await userEvent.type(screen.getByLabelText('Find an initiative'), 'pri')
+    rerender(page(LISTS))
     expect(shownTitles()).toEqual(['Pricing'])
   })
 
