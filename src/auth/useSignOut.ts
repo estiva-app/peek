@@ -42,8 +42,9 @@ export function useSignOut(): () => void {
   return useCallback(() => {
     forgetKeyAnswered()
     forgetTyped()
+    // First, so a tab closed during the clear has signed the person out all the same.
+    leaveSignOutNote(ESTIVA_ID_ORIGIN)
     void clearDeviceCopy().then(() => {
-      leaveSignOutNote(ESTIVA_ID_ORIGIN)
       forgetKept()
       beginSignOut()
     })
