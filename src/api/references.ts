@@ -7,7 +7,8 @@
  * - **Files:** this Folder's — published by the page that shows it
  *   ({@link useReferenceFolder}) — then the files you read recently (your read
  *   markers), then, once you type, every topic and initiative you can open, by
- *   its title, and relay search (PEE-118).
+ *   its title, and relay search (PEE-118). These rules, the open file's and
+ *   the #'s are the package's `referenceFiles`, the same in every app (PEE-126).
  *
  * The editor asks synchronously on every keystroke, so the tiers are held here
  * and kept fresh by the components that can read the relay; a search answer
@@ -20,7 +21,7 @@ import {
   FILE_TIER,
   MESSAGE_TIER,
   messageCandidate,
-  rankReferences,
+  referenceFiles,
   referenceSearch,
   referenceSectionsOf,
   type ReferenceCandidate,
@@ -28,6 +29,7 @@ import {
 import { urlRunsIn } from '@estiva-app/protocol'
 import { KIND_BARE_FILE, type FolderContents, type ForeignObject } from '@estiva-app/interop'
 import { referenceConversations, type ConversationMessage } from '@/lib/conversationRegistry'
+import { spaces } from '@/lib/knownSpaces'
 import { rememberedFile, rememberRecent } from '@/lib/recents'
 import { MESSAGE_KIND } from '@/nostr/manifest'
 import { personByPubkey } from './mentions'
@@ -35,7 +37,7 @@ import { fileCandidatesAsViewer, searchFileReferencesAsViewer } from '@/nostr/fo
 import { useReadFrontier } from '@/nostr/useReadStateSync'
 import { askLinks, knownCardValue, onLinksChanged, useRelayViewer } from './foreign'
 import type { FolderContentsState } from './useFolderContents'
-import { spaceTeamOf, useTeams, type Team } from './useTeams'
+import { useTeams } from './useTeams'
 import { useReadableTopics } from './useTopicsColumn'
 
 type ReferenceSection = ReturnType<NonNullable<ReferenceTriggerOptions['sections']>>[number]
@@ -50,18 +52,6 @@ const MAX_OFFERED_LINKS = 24
 const RECENT_LIMIT = 12
 const ADDRESS_RE = /^\d+:[0-9a-f]{64}:.+$/
 
-let folderFiles: ReferenceCandidate[] = []
-let recentFiles: ReferenceCandidate[] = []
-/** Every topic and initiative you can open, whoever made it: found by title without waiting for relay search. */
-let readableTopics: ReferenceCandidate[] = []
-/** The teams, for which topics are theirs: those draw the #, an initiative its own icon (Katerina, 19 Dec). */
-let teamsHeld: readonly Team[] | null = null
-let openFile: string | null = null
-/** The file you are in is left out until its name is typed: its messages are listed already (Miky, 3 Oct and 22 Dec, PEE-119). */
-const leftOut = (typed: string): string[] => (openFile && !typed.trim() ? [openFile] : [])
-const listeners = new Set<() => void>()
-const notify = () => listeners.forEach((listener) => listener())
-
 type Viewer = ReturnType<ReturnType<typeof useRelayViewer>>
 let viewerNow: () => Viewer = () => null
 /** Whose answers the tiers hold. Checked on every read, not left to a re-render. */
@@ -71,10 +61,8 @@ function forgetIfSomeoneElse() {
   const pubkey = viewerNow()?.token.pubkey
   if (pubkey === heldFor) return
   heldFor = pubkey
-  search.reset()
-  recentFiles = []
-  readableTopics = []
-  teamsHeld = null
+  topicsRead = undefined
+  files.reset()
 }
 
 const search = referenceSearch({
@@ -88,15 +76,45 @@ const search = referenceSearch({
   },
 })
 
-/** How old the topics may be when `[`'s list opens before they are read again: one may have been archived since. */
-const TOPICS_FRESH_MS = 5 * 60_000
-/** When `[`'s list was opened and the topics and teams it offers were asked for; 0 until the first time in this tab. */
+/** When `[`'s list last asked for the topics and teams it offers; 0 until the first time in this tab. */
 let topicsAskedAt = 0
 const openedListeners = new Set<() => void>()
 const onListOpened = (tell: () => void) => {
   openedListeners.add(tell)
   return () => void openedListeners.delete(tell)
 }
+/** Every topic and initiative you can open, whoever made it, as {@link ReadableTopicsTier} last read them for this person. */
+let topicsRead: { topics: readonly ForeignObject[] } | undefined
+const topicsListeners = new Set<() => void>()
+function holdTopics(topics: readonly ForeignObject[] | undefined) {
+  if (topics === topicsRead?.topics) return
+  topicsRead = topics && { topics }
+  topicsListeners.forEach((tell) => tell())
+}
+
+/** The Files `[` offers: which, in what order, and which wear the #. */
+const files = referenceFiles({
+  search,
+  spaces,
+  ownKinds: [KIND_BARE_FILE],
+  topics: {
+    now: () => topicsRead && { read: topicsRead, at: topicsAskedAt },
+    ask() {
+      topicsAskedAt = Date.now()
+      openedListeners.forEach((tell) => tell())
+    },
+    // The search tier: offered once something is typed, as relay search's own answers are.
+    rows: async (read) => {
+      const v = viewerNow()
+      if (!v) throw new Error('signed out')
+      return fileCandidatesAsViewer(read.topics, FILE_TIER.search, v.relayUrl, v.token)
+    },
+    subscribe(tell) {
+      topicsListeners.add(tell)
+      return () => void topicsListeners.delete(tell)
+    },
+  },
+})
 
 /**
  * Called while `[`'s list is open; told when a tier or a search answer
@@ -104,15 +122,10 @@ const onListOpened = (tell: () => void) => {
  * reads it as what it names.
  */
 export function subscribeReferences(listener: () => void): () => void {
-  listeners.add(listener)
-  if (Date.now() - topicsAskedAt >= TOPICS_FRESH_MS) {
-    topicsAskedAt = Date.now()
-    openedListeners.forEach((tell) => tell())
-  }
-  const unsubscribe = search.subscribe(listener)
+  forgetIfSomeoneElse()
+  const unsubscribe = files.subscribe(listener)
   const unlink = onLinksChanged(listener)
   return () => {
-    listeners.delete(listener)
     unsubscribe()
     unlink()
   }
@@ -159,7 +172,7 @@ function itemOf(candidate: ReferenceCandidate): CaptionedItem {
     uri: candidate.uri,
     description: candidate.caption || undefined,
     summary: candidate.summary,
-    ...(spaceTeamOf(teamsHeld, candidate.id) ? { icon: createElement(IconHash, { size: 16, stroke: 1.5, 'aria-hidden': true }) } : {}),
+    ...(candidate.space ? { icon: createElement(IconHash, { size: 16, stroke: 1.5, 'aria-hidden': true }) } : {}),
   }
 }
 
@@ -168,14 +181,7 @@ export function referenceSections(query: string): ReferenceSection[] {
   forgetIfSomeoneElse()
   const { here, parent } = referenceConversations()
   askAboutLinksIn([...here, ...parent])
-  const ranked = rankReferences({
-    messages: [...messagesOf(here, MESSAGE_TIER.here), ...messagesOf(parent, MESSAGE_TIER.parent)],
-    // Search before the topics held: its answer has the title a topic was renamed to since.
-    files: [...folderFiles, ...recentFiles, ...search.hits(query), ...readableTopics],
-    query,
-    ownKinds: [KIND_BARE_FILE],
-    exclude: leftOut(query),
-  })
+  const ranked = files.ranked(query, { messages: [...messagesOf(here, MESSAGE_TIER.here), ...messagesOf(parent, MESSAGE_TIER.parent)] })
   return referenceSectionsOf(ranked).map(({ name, items }) => ({ label: REFERENCE_COPY[name], items: items.map(itemOf) }))
 }
 
@@ -187,14 +193,11 @@ export function referenceSections(query: string): ReferenceSection[] {
  */
 export function fileChoices(query: string, exclude: readonly string[]): ReferenceCandidate[] {
   forgetIfSomeoneElse()
-  const ranked = rankReferences({
-    messages: [],
-    files: [...folderFiles, ...recentFiles, ...search.hits(query)].filter((candidate) => candidate.kind !== KIND_BARE_FILE),
-    query,
-    ownKinds: [KIND_BARE_FILE],
-    exclude: [...exclude, ...(openFile ? [openFile] : [])],
-  })
-  return ranked.files
+  const open = files.openFile()
+  return files.ranked(query, {
+    only: (candidate) => candidate.kind !== KIND_BARE_FILE,
+    exclude: open ? [...exclude, open] : exclude,
+  }).files
 }
 
 /**
@@ -206,29 +209,24 @@ export function fileChoices(query: string, exclude: readonly string[]): Referenc
 export function useReferenceFolder(contents: FolderContentsState | undefined, address: string | null) {
   const viewer = useRelayViewer()
   useEffect(() => {
-    openFile = address
-    return () => {
-      openFile = null
-    }
+    files.setOpenFile(address)
+    return () => files.setOpenFile(null)
   }, [address])
-  const files = contents && typeof contents === 'object' && 'files' in contents ? (contents as FolderContents).files : undefined
+  const listed = contents && typeof contents === 'object' && 'files' in contents ? (contents as FolderContents).files : undefined
   useEffect(() => {
     const v = viewer()
-    if (!files || !v) return
+    if (!listed || !v) return
     let live = true
-    fileCandidatesAsViewer(files, FILE_TIER.folder, v.relayUrl, v.token)
+    fileCandidatesAsViewer(listed, FILE_TIER.folder, v.relayUrl, v.token)
       .then((rows) => {
-        if (!live) return
-        folderFiles = rows
-        notify()
+        if (live) files.hold('folder', rows)
       })
       .catch(() => {})
     return () => {
       live = false
-      folderFiles = []
-      notify()
+      files.hold('folder', [])
     }
-  }, [files, viewer])
+  }, [listed, viewer])
 }
 
 /**
@@ -256,8 +254,7 @@ export function ReferenceSourcesSync() {
   useEffect(() => {
     const v = viewer()
     if (!v || !recent.length) {
-      recentFiles = []
-      notify()
+      files.hold('recent', [])
       return
     }
     let live = true
@@ -266,8 +263,7 @@ export function ReferenceSourcesSync() {
       .then((rows) => {
         // Answered for whoever asked; dropped if someone else is signed in by now.
         if (!live || viewerNow()?.token.pubkey !== v.token.pubkey) return
-        recentFiles = rows
-        notify()
+        files.hold('recent', rows)
       })
       .catch(() => {})
     return () => {
@@ -291,39 +287,17 @@ function ReadableTopicsTier() {
   const viewer = useRelayViewer()
   const pubkey = viewer()?.token.pubkey
   const { topics, loading } = useReadableTopics({ screen: false })
-  const { teams } = useTeams()
+  // Read for the marks it hands `knownSpaces`.
+  useTeams()
 
   useEffect(() => {
-    // Before anything is held for this person: ReferenceSourcesSync's own effect runs after these.
+    // Before anything is held for this person: ReferenceSourcesSync's own effect runs after this one.
     viewerNow = viewer
     forgetIfSomeoneElse()
-    if (teamsHeld === teams) return
-    teamsHeld = teams
-    notify()
-  }, [teams, viewer, pubkey])
-  useEffect(() => {
-    const v = viewer()
-    if (!v || !topics.length) {
-      // None left to read, or access to the workspace ended: what is held is offered no more.
-      // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/someone-you-remove-loses-access-at-once.md
-      if (!loading && readableTopics.length) {
-        readableTopics = []
-        notify()
-      }
-      return
-    }
-    let live = true
-    // The search tier: offered once something is typed, as relay search's own answers are.
-    fileCandidatesAsViewer(topics, FILE_TIER.search, v.relayUrl, v.token)
-      .then((rows) => {
-        if (!live || viewerNow()?.token.pubkey !== v.token.pubkey) return
-        readableTopics = rows
-        notify()
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
+    if (viewer() && topics.length) holdTopics(topics)
+    // None left to read, or access to the workspace ended: what is held is offered no more.
+    // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/someone-you-remove-loses-access-at-once.md
+    else if (!loading) holdTopics(undefined)
   }, [topics, loading, viewer, pubkey])
 
   return null

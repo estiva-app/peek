@@ -118,8 +118,11 @@ function load(key: string, ids: readonly string[], chats: readonly string[], aga
   if (!RELAY_URL || !token) return Promise.resolve()
   lastIds = ids
   lastChats = chats
-  // Somebody else's teams mark nothing for this viewer.
-  if (held.key.split('|')[0] !== key.split('|')[0]) knowSpaces(new Set())
+  // Somebody else's teams mark nothing for this viewer, and are not what a failed read falls back on.
+  if (held.key.split('|')[0] !== key.split('|')[0]) {
+    held = { key: '', at: 0, failed: false }
+    knowSpaces(new Set())
+  }
   // The same teams already being read are not read twice: on a reopen the Desk and the rail ask at once, before
   // any read has landed, and the second read made the first one's answer stale, so the Desk waited for it (THE-6).
   const current = reading

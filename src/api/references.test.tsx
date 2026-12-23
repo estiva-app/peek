@@ -9,7 +9,7 @@
  * and it is found by its own words, not by the links in them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, renderHook, waitFor } from '@testing-library/react'
+import { act, render, renderHook, waitFor } from '@testing-library/react'
 import { FILE_TIER, messageReference, type ReferenceCandidate } from '@estiva-app/conversation'
 
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
@@ -21,16 +21,26 @@ const relay = vi.hoisted(() => ({
   search: vi.fn<(text: string) => Promise<unknown[]>>(async () => []),
   merged: {} as Record<string, number>,
   topics: [] as unknown[],
+  loading: false,
   teams: null as unknown,
 }))
 vi.mock('./useTopicsColumn', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('./useTopicsColumn')),
-  useReadableTopics: () => ({ topics: relay.topics, loading: false, failed: false, signedOut: false }),
+  useReadableTopics: () => ({ topics: relay.topics, loading: relay.loading, failed: false, signedOut: false }),
 }))
-vi.mock('./useTeams', async () => ({
-  ...(await vi.importActual<Record<string, unknown>>('./useTeams')),
-  useTeams: () => ({ teams: relay.teams, failed: false, reload: async () => {} }),
-}))
+// The teams' read, which hands every link and list its marks as it lands (`useTeams.marks.test.tsx` covers the real one).
+vi.mock('./useTeams', async () => {
+  const { useEffect } = await import('react')
+  const { knowSpaces } = await import('@/lib/knownSpaces')
+  return {
+    ...(await vi.importActual<Record<string, unknown>>('./useTeams')),
+    useTeams: () => {
+      const teams = relay.teams as { listed: { address: string; space: boolean }[] }[] | null
+      useEffect(() => knowSpaces(new Set((teams ?? []).flatMap((team) => team.listed.flatMap((entry) => (entry.space ? [entry.address] : []))))), [teams])
+      return { teams, failed: false, reload: async () => {} }
+    },
+  }
+})
 vi.mock('@/nostr/foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/nostr/foreign')),
   fileCandidatesAsViewer: (files: unknown, tier: number) => relay.files(files, tier),
@@ -77,6 +87,7 @@ beforeEach(() => {
   relay.search.mockReset().mockResolvedValue([])
   relay.merged = {}
   relay.topics = []
+  relay.loading = false
   relay.teams = null
 })
 afterEach(() => {
@@ -263,6 +274,27 @@ describe('referenceSections', () => {
     relay.pubkey = 'v'.repeat(64)
   })
 
+  it('offers the next person none of the topics the last one could open, while their own are still being read', async () => {
+    const theirs = [{ address: address(30840, 'bugs') }]
+    relay.topics = theirs
+    relay.files.mockImplementation(async (files, tier) => (files === theirs ? [file(30840, 'bugs', 'Bugs', tier)] : []))
+    const sync = render(<ReferenceSourcesSync />)
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(labels('bugs')[0]).toEqual(['Files', ['Bugs|']]))
+    close()
+
+    relay.pubkey = 'w'.repeat(64)
+    relay.topics = []
+    relay.loading = true
+    const closeAgain = subscribeReferences(() => {})
+    await act(async () => {})
+    expect(referenceSections('bugs')[0].items).toEqual([])
+
+    closeAgain()
+    sync.unmount()
+    relay.pubkey = 'v'.repeat(64)
+  })
+
   it('gives a file with a summary its second line, and one without none (SUM-7)', async () => {
     relay.files.mockImplementation(async (_files, tier) => [
       { ...file(30851, 'with', 'Quarter close', tier, 'Finance'), summary: 'Check the Q4 numbers before Friday' },
@@ -341,6 +373,10 @@ describe('fileChoices — what a topic’s Add file offers (TOP-3)', () => {
     const titles = fileChoices('widgets', [address(30850, 'listed')]).map((c) => c.title)
     expect(titles).toHaveLength(3)
     expect(titles).toEqual(expect.arrayContaining(['Widgets 2: build 1', 'Widgets card', 'Testing Widgets']))
+    // On the topic's own page, where Add file is: what it lists already stays out.
+    const page = renderHook(() => useReferenceFolder(undefined, address(30840, 'top')))
+    expect(fileChoices('widgets', [address(30850, 'listed')]).map((c) => c.title).sort()).toEqual([...titles].sort())
+    page.unmount()
 
     unsubscribe()
     sync.unmount()
