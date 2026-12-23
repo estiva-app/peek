@@ -62,7 +62,7 @@
  *
  * **That key signs and publishes the manifest, and nothing else.** Every read
  * here is QA-1's (`test-person.ts`): an app's own key may do no more than
- * publish the app's description, and the relay refuses it anything else.
+ * publish the app's description.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-apps-own-key-may-only-publish-its-description.md
  */
 import { KIND, Relay, addrToNaddr, secretKeySigner, signEvent, publicKeyFromSecret, toNostrSeconds } from '@estiva-app/protocol'
