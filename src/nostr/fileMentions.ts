@@ -108,7 +108,7 @@ export function fileMentionsOf(mentioned: readonly MentionedIn[], relayKey?: str
       kind: event.kind,
       folder,
       saidIn,
-      threadId: tagsNamed(event, 'e')[0] ?? event.id,
+      threadId: parentOf(event) ?? event.id,
       // What it names now: the latest edit's `a` when there is one (§6.8), and where it was said.
       references: [...new Set([...tagsNamed(edit ?? event, 'a'), ...tagsNamed(event, 'A')])],
       urgent: urgentOf(event),

@@ -44,7 +44,7 @@ describe('useMessageSearch over both kinds a conversation is written in', () => 
       event('m1', 9, [['h', 'topic-folder']]),
       event('c1', 1111, [['A', FILE], ['a', FILE], ['h', TEAM]]),
       // A reply: no lowercase `a`, the root on `e` (what `replyToCommentAsViewer` writes).
-      event('c2', 1111, [['A', FILE], ['e', 'c1'], ['h', TEAM]]),
+      event('c2', 1111, [['A', FILE], ['e', '1'.repeat(64)], ['h', TEAM]]),
       event('c3', 1111, [['a', OTHER_FILE], ['h', TEAM]]),
     ])
     relay.resolve.mockImplementation(async (address) =>
@@ -55,7 +55,7 @@ describe('useMessageSearch over both kinds a conversation is written in', () => 
     expect(result.current.hits).toEqual([
       { id: 'm1', content: 'm1 says layout', pubkey: AUTHOR, createdAt: 1, folder: 'topic-folder' },
       { id: 'c1', content: 'c1 says layout', pubkey: AUTHOR, createdAt: 1, folder: TEAM, file: FILE, fileTitle: 'FOL-15 test topic 2' },
-      { id: 'c2', content: 'c2 says layout', pubkey: AUTHOR, createdAt: 1, folder: TEAM, root: 'c1', file: FILE, fileTitle: 'FOL-15 test topic 2' },
+      { id: 'c2', content: 'c2 says layout', pubkey: AUTHOR, createdAt: 1, folder: TEAM, root: '1'.repeat(64), file: FILE, fileTitle: 'FOL-15 test topic 2' },
       { id: 'c3', content: 'c3 says layout', pubkey: AUTHOR, createdAt: 1, folder: TEAM, file: OTHER_FILE, fileTitle: 'The file route' },
     ])
     // One resolve per distinct file, not per hit.
