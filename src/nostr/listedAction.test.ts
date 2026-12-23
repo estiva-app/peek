@@ -342,6 +342,25 @@ describe('a listed creation', () => {
     madeWithText(await newDocument())
   })
 
+  it('a document with text whose app the workspace removed since the launcher offered it: nothing is made, though its manifest is still stored', async () => {
+    const other = event({
+      kind: 31990,
+      pubkey: 'ef'.repeat(32),
+      tags: [['d', 'other-app'], ['k', String(DOCUMENT)]],
+      content: JSON.stringify({ name: 'Other', projections: { [DOCUMENT]: { widget: 'card', slots: { title: { tag: 'title' } } } }, actions: [] }),
+    })
+    const world = [leaf, other, channel(FOLDER), state(FOLDER, [])]
+    const before = relayOver(world)
+    const after = relayOver([...world, event({ kind: 13534, pubkey: RELAY, tags: [['member', other.pubkey, 'app', 'service']] })])
+    // Every read finds the app added but the last, of its whole manifest by its address: removed in between.
+    const wholeManifest = (f: Record<string, unknown>) => (f.kinds as number[] | undefined)?.includes(31990) && 'authors' in f && !('limit' in f)
+    queryRelay.mockImplementation((url: string, filters: Record<string, unknown>[]) => (filters.some(wholeManifest) ? after : before)(url, filters))
+    const result = await newDocument()
+
+    expect(result.ok).toBe(false)
+    expect(signViaEstivaId).not.toHaveBeenCalled()
+  })
+
   it('into a Folder without state: the record alone', async () => {
     queryRelay.mockImplementation(relayOver([manifest, channel(FOLDER)]))
     const result = await create()
