@@ -64,6 +64,8 @@ interface ConversationCardProps {
   urgentMentions?: string[]
   /** The blocks of other objects the message shows (SPEC §13.6.1, COM-2). */
   parts?: { address: string; block: string; anchor?: true; anchorTags?: string[][] }[]
+  /** The files the message names, by its `a` tags: a removed app's link keeps its chip by them (fb6e45f8). */
+  recorded?: readonly string[]
   /** The cards its author asked for (SPEC §13.6.2). */
   embeds?: readonly Embed[]
   /** The address of the file it is shown on ("Mentioned in"): no card for that file under it, only its chip (WID-3). */
@@ -138,6 +140,7 @@ export function ConversationCard({
   resolutionMessage: initialResolutionMessage = '',
   urgentMentions,
   parts,
+  recorded,
   embeds,
   here,
   ownFile,
@@ -363,6 +366,7 @@ export function ConversationCard({
         body={bodyState}
         urgentMentions={urgentMentions}
         parts={quoted ? parts?.filter((part) => part !== quoted) : parts}
+        recorded={recorded}
         embeds={embeds}
         authorName={authorName}
         here={here}

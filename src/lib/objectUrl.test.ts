@@ -6,7 +6,7 @@ import {
   filePath,
   fileRouteFromPath,
   routeWordsOf,
-  declaredKinds,
+  fallbackKinds,
   rememberRouteWords,
   forgetRouteWords,
   subscribeRouteWords,
@@ -159,8 +159,8 @@ describe("the words, read off the apps' manifests", () => {
     expect(routeWordsOf([PEEK_MANIFEST]).byKind[30840]).toBe('topic')
   })
 
-  it('answer every declared kind for the unknown-word fallback — never a bare #d', () => {
-    expect(declaredKinds(routeWordsOf(PRODUCTION_MANIFESTS)).sort()).toEqual([30840, 30842, 30850, 30851])
+  it('look an unknown word up under every file kind, even one whose app was removed — never a bare #d', () => {
+    expect(fallbackKinds(routeWordsOf([PEEK_MANIFEST])).sort()).toEqual([30840, 30842, 30850, 30851, 30852])
   })
 })
 

@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { IconDotsVertical, IconExternalLink, IconHash, IconUsers } from '@tabler/icons-react'
 import { KIND_BARE_FILE, KIND_NAMED_FILE, type ForeignObject } from '@estiva-app/interop'
 import { rowNameOf } from '@/lib/rowName'
-import { Breadcrumb, Button, Chip, ConversationLayout, KindIcon, PageHeader, Panel, Toolbar, ToolbarButton, WithTooltip, ArchivedNotice, DeletedNotice, isPlainClick, thingKindOf, useShortcut } from '@estiva-app/ui'
+import { Breadcrumb, Button, Chip, ConversationLayout, KindIcon, PageHeader, Panel, Toolbar, ToolbarButton, WithTooltip, ArchivedNotice, DeletedNotice, EmptyState, isPlainClick, thingKindOf, useShortcut } from '@estiva-app/ui'
 import { useToggleOpenWork } from '@/components/views/useToggleOpenWork'
 import { OPEN_WORK_KEY } from '@/lib/openWorkKey'
 import { TopicMoreMenu } from '@/components/ui/TopicMoreMenu'
@@ -20,7 +20,7 @@ import { archivedLineOf, kindNoun } from '@/lib/archiveWords'
 import { ClosedBox } from '@/components/ui/ConversationBox'
 import { canMove, DELETED_FIELD, fileControlsOf, hasFileControls, restoreActionOf } from '@/lib/fileControls'
 import { copyFileLink, filePath } from '@/lib/objectUrl'
-import { elsewhereAppName, openInAppUrl } from '@/lib/appName'
+import { elsewhereAppName, fileHeading, openInAppUrl } from '@/lib/appName'
 import { formatDateLabel } from '@/api'
 
 /**
@@ -249,7 +249,7 @@ export function useFilePane(
   // The same action the Deleted list's row restores with: a topic's or a page's Delete is declared with no field.
   const restore = restoreActionOf(file)
   // A signal has no app's Delete to restore with: its own `deleted` change, as Leaf writes it (HIGH-9).
-  const signal = file?.kind === KIND_NAMED_FILE && file.address && file.folder
+  const signal = file?.kind === KIND_NAMED_FILE && !file.unclaimed && file.address && file.folder
       ? { address: file.address, team: file.folder, ...(file.prevs?.[DELETED_FIELD] ? { prev: file.prevs[DELETED_FIELD] } : {}) }
       : undefined
   const restored = (result: { ok: true } | { ok: false; reason: string }) => {
@@ -307,7 +307,7 @@ export function useFilePane(
     chip that opens it in its own app — a project in Ship. Peek draws it as every app does, since no app claims it.
     why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
   */
-  const highlight = file?.kind === KIND_NAMED_FILE ? file : undefined
+  const highlight = file?.kind === KIND_NAMED_FILE && !file.unclaimed ? file : undefined
   const aboutAddress = highlight?.about
   const aboutFile = useResolvedReferences(aboutAddress ? [aboutAddress] : NO_REFERENCES)[aboutAddress ?? '']
   const about = aboutFile && typeof aboutFile === 'object' && !aboutFile.unreachable ? aboutFile : undefined
@@ -407,6 +407,12 @@ export function useFilePane(
                 {teamChip}
                 {highlightChips}
               </>
+            ) : file?.unclaimed ? (
+              // No app here opens it: its type in words where Open would be (fb6e45f8).
+              <>
+                {teamChip}
+                <Chip label={fileHeading(file)} />
+              </>
             ) : (
               teamChip
             )
@@ -469,15 +475,27 @@ export function useFilePane(
     PEEKM-3).
   */
   const closedLine = notice && <ClosedBox reason={archivedLineOf(archive) ?? ''} />
+  // A file no app the workspace added opens (fb6e45f8): said under the page's bar, not in the list, whose newest comment
+  // is what the page opens on. Its conversation stays read and answered here.
+  const bar = file?.unclaimed ? (
+    <>
+      {header}
+      <div className="shrink-0 px-4 pt-4">
+        <EmptyState scope="section" message="No app here opens this file." />
+      </div>
+    </>
+  ) : (
+    header
+  )
   const pane =
     'layout' in view.list ? (
       // Peek's own file: the kit's ConversationLayout, two columns, under the page's bar. It scrolls the messages and keeps the composer under them.
-      <ConversationLayout threads="beside" title={title} header={header} top={notice} {...view.list.layout} box={closedLine || view.list.layout.box} />
+      <ConversationLayout threads="beside" title={title} header={bar} top={notice} {...view.list.layout} box={closedLine || view.list.layout.box} />
     ) : (
       // Another app's file: its list as it was, in the kit's Panel under the same bar.
       <Panel
         title={title}
-        header={header}
+        header={bar}
         footer={closedLine && <div className="p-3">{closedLine}</div>}
       >
         {notice && <div className="shrink-0 px-4 pt-4">{notice}</div>}

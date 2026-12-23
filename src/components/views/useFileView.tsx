@@ -220,7 +220,7 @@ export function useFileView({
   */
   const home = file ? referenceLink(file.naddr ?? file.address ?? file.ref, file) : null
   // A highlight opens here, yet its card is still how it is read: its summary, status and who decided (THEJ-1).
-  const cardFile = file && (home?.place === 'app' || file.kind === KIND_NAMED_FILE) && (file.naddr ?? file.address) ? file : undefined
+  const cardFile = file && (home?.place === 'app' || (file.kind === KIND_NAMED_FILE && !file.unclaimed)) && (file.naddr ?? file.address) ? file : undefined
   const canShow = !!cardFile || ownView
   /*
     A topic's files (TOP-3), above Activity: a topic keeps its own list, and

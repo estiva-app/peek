@@ -361,6 +361,7 @@ function ThreadReplyCard({
       resolutionMsg={ownsResolution ? resolutionMsg : undefined}
       urgentMentions={reply.urgentMentions}
       parts={reply.parts}
+      recorded={reply.nostrReferences}
       embeds={reply.embeds}
       ownFile={reply.ownFile}
       nostrEventId={reply.nostrEventId}

@@ -91,9 +91,9 @@ function useConversationOf(file: ForeignObject | null | undefined | 'loading'): 
   return href ? { count, href, unread: unread[counted.ref] === true } : undefined
 }
 
-/** A file's link state, opening at the block a link to one block was written for (§13.6.1). */
-function openingAt(link: LinkState, written: string | undefined): LinkState {
-  const block = link.state === 'ready' ? writtenLinkOf(written, link.linked.href) : undefined
+/** A file's link state, opening at the block a link to one block was written for (§13.6.1); a file no app here opens opens its page here, whatever host its link names (fb6e45f8). */
+function openingAt(link: LinkState, written: string | undefined, file: ForeignObject | null | undefined): LinkState {
+  const block = link.state === 'ready' && !file?.unclaimed ? writtenLinkOf(written, link.linked.href) : undefined
   return block && link.state === 'ready' ? { ...link, linked: { ...link.linked, href: block.href } } : link
 }
 
@@ -129,7 +129,7 @@ export function MessageChip({ uri, object, urgent, preview = true, opensAt }: { 
   if (/^nostr:npub1/i.test(uri)) return <Reference uri={uri} urgent={urgent} />
   return (
     <LinkClicks>
-      <LinkChip link={openingAt(linkStateOf(uri, object, { url: opensAt, deleted }), opensAt)} preview={preview} />
+      <LinkChip link={openingAt(linkStateOf(uri, object, { url: opensAt, deleted }), opensAt, object)} preview={preview} />
     </LinkClicks>
   )
 }
@@ -142,7 +142,7 @@ export function MessageRow({ uri, object, unreadable = false, opensAt }: { uri: 
   useKnownSpaces(mayNameSpace(uri))
   const link: LinkState = unreadable
     ? { state: 'unavailable', kind: linkedKindOf(uri), noun: referenceTypeWord(uri) ?? 'Link' }
-    : openingAt(linkStateOf(uri, object, { url: opensAt, deleted, ...(conversation ? { conversation } : {}) }), opensAt)
+    : openingAt(linkStateOf(uri, object, { url: opensAt, deleted, ...(conversation ? { conversation } : {}) }), opensAt, object)
   return (
     <LinkClicks block>
       <div data-link-row>
@@ -214,7 +214,7 @@ export function MessageCard({ uri, resolved, compact = false, readOnly = false, 
     link = notAvailable
   } else {
     // Without `onAct` the kit draws the values as words.
-    link = openingAt(linkStateOf(uri, drawn as ForeignObject, { directory, ...(readOnly ? {} : { onAct: act }), ...(conversation ? { conversation } : {}) }), opensAt)
+    link = openingAt(linkStateOf(uri, drawn as ForeignObject, { directory, ...(readOnly ? {} : { onAct: act }), ...(conversation ? { conversation } : {}) }), opensAt, drawn as ForeignObject)
   }
   return (
     <LinkClicks block>

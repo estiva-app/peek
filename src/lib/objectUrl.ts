@@ -24,6 +24,7 @@
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-files-path-is-the-same-on-every-apps-host.md
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-files-id-is-a-random-uuid-the-same-rule-as-a-teams-id.md
  */
+import { FILE_KINDS } from '@estiva-app/protocol'
 import { fileLinkWordsOf, filePathOf, fileUrlOf, identifierFromRef, objectRef, urlPatternsOf, type LinkManifest } from '@estiva-app/interop'
 
 /**
@@ -109,9 +110,12 @@ export function routeWordsOf(manifests: readonly LinkManifest[]): RouteWords {
   return { byWord, byKind, origins: [...origins] }
 }
 
-/** Every kind any word resolves against — what an unknown word falls back to (§7.7 rule 4). */
-export function declaredKinds(words: RouteWords): number[] {
-  return [...new Set(Object.values(words.byWord).flat())]
+/**
+ * Every kind a word nobody declares is looked for under (§7.7 rule 4): those any word resolves against, and every
+ * file kind, so a removed app's link (`/issue/…` with no Ship) still finds its file (fb6e45f8).
+ */
+export function fallbackKinds(words: RouteWords): number[] {
+  return [...new Set([...Object.values(words.byWord).flat(), ...FILE_KINDS])]
 }
 
 /*

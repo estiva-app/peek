@@ -71,6 +71,7 @@ export const ConversationRow = memo(
         resolutionMessage={c.resolutionMessage}
         urgentMentions={c.urgentMentions}
         parts={c.parts}
+        recorded={c.nostrReferences}
         ownFile={c.ownFile}
         embeds={c.embeds}
         deleted={c.isDeleted}

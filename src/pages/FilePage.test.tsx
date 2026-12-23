@@ -594,6 +594,23 @@ describe('FilePage opens a file by address, not against the listing', () => {
       expect(open.getAttribute('href')).toBe(ISSUE_URL)
     })
 
+    it.each([
+      ['an issue whose app was removed', { noun: 'issue' }, 'Issue'],
+      ['a type no app describes', { noun: 'invoice', kind: 30852, namedType: 'acme.invoice' }, 'Invoice'],
+    ])('%s: its type and "No app here opens this file.", no way out, and its conversation still answered here (fb6e45f8)', (_, over, type) => {
+      objects.byAddress[ISSUE_ADDRESS] = {
+        ...issue, ...over, appName: undefined, openUrl: undefined, unclaimed: true,
+        actions: [{ id: 'comment', label: 'Comment', control: 'comment' }],
+      }
+      mount(linkOf(ISSUE_ADDRESS))
+      expect(header().getByText('The file route')).toBeTruthy()
+      expect(header().getByText(type)).toBeTruthy()
+      // Outside the list that scrolls: a long conversation opens on its newest comment, which would leave the line above the view.
+      expect(screen.getByText('No app here opens this file.').closest('[role="presentation"]')).toBeNull()
+      expect(header().queryByText('Open')).toBeNull()
+      expect(screen.getByRole('textbox', { name: 'Peek composer' })).toBeTruthy()
+    })
+
     /*
       A Journal entry (THEJ-1; Miky, 30 November: every app shows a highlight, as it shows a conversation, and a
       mention under one opens it in Peek). Its word before its title, its status, and the project it is about as a
