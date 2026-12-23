@@ -27,6 +27,7 @@
  */
 import { useCallback } from 'react'
 import { beginSignOut } from './estivaId'
+import { forgetTyped } from './forgetTyped'
 import { clearDeviceCopy } from '@/nostr/deviceCopy'
 import { forgetKeyAnswered } from '@/nostr/deviceKeys'
 
@@ -37,6 +38,7 @@ export function useSignOut(): () => void {
   // waits at most a second, so a stuck IndexedDB never keeps anyone signed in.
   return useCallback(() => {
     forgetKeyAnswered()
+    forgetTyped()
     void clearDeviceCopy().then(() => beginSignOut())
   }, [])
 }

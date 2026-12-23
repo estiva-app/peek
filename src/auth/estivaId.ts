@@ -20,18 +20,18 @@
  * dependency to work around. Ship needs no adapter at all, and that is the test
  * that the line held (SHA-4's seam decision).
  */
+import { draftsBelongTo } from '@estiva-app/conversation'
 import { createEstivaId } from '@estiva-app/identity'
 import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import type { StoredToken } from '@estiva-app/identity'
 import { waitingOn } from '@estiva-app/platform'
+import { ESTIVA_ID_ORIGIN, KEY_PREFIX, SESSION_KEY } from './sessionKey'
 import { OWNER_KEY as DEVICE_COPY_OWNER_KEY, SIGNED_OUT as DEVICE_COPY_SIGNED_OUT } from '@/nostr/deviceCopy'
 
 export type { StoredToken }
 export { SignInError } from '@estiva-app/identity'
 
-/** The Estiva ID issuer this app signs in with. */
-export const ESTIVA_ID_ORIGIN =
-  (import.meta.env.VITE_ESTIVA_ID_ORIGIN as string | undefined) || 'https://id.estiva.app'
+export { ESTIVA_ID_ORIGIN, SESSION_KEY } from './sessionKey'
 
 /** Matched against the token's `aud`; the row is seeded in estiva-id's `src/db/seed.ts`. */
 export const CLIENT_ID = 'estiva-peek'
@@ -44,11 +44,6 @@ export const CLIENT_ID = 'estiva-peek'
  * choice is more correct, which is exactly why the package takes it as config.
  */
 export const CALLBACK_PATH = '/auth/callback'
-
-const KEY_PREFIX = 'peek.estivaId'
-
-/** Where the session is kept, in `localStorage`: another tab writing or removing it is a `storage` event on this key. */
-export const SESSION_KEY = `${KEY_PREFIX}.token`
 
 /**
  * The session lives in `localStorage`, shared by every tab, and the in-flight
@@ -122,7 +117,6 @@ if (typeof window !== 'undefined') adoptTabSession()
 export const {
   codeChallenge,
   redirectUri,
-  completeSignIn,
   refreshAccessToken,
   renew,
   scheduleRenewal,
@@ -136,6 +130,22 @@ export const {
   stashShellReason,
   takeShellReason,
 } = client
+
+/** The unsent messages kept here are this person's from now on, and anybody else's go, before Peek draws (LEAFO-12). */
+function draftsAreTheirs(pubkey: string | undefined): void {
+  try {
+    if (pubkey) draftsBelongTo(window.localStorage, pubkey)
+  } catch {
+    // Blocked storage keeps no draft.
+  }
+}
+if (typeof window !== 'undefined') draftsAreTheirs(client.storedToken()?.pubkey)
+
+export const completeSignIn: typeof client.completeSignIn = async (search) => {
+  const done = await client.completeSignIn(search)
+  draftsAreTheirs(done.token.pubkey)
+  return done
+}
 
 /**
  * Leave for the identity service, defaulting `returnTo` to where we are.

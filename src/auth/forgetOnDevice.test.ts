@@ -1,0 +1,30 @@
+// @vitest-environment jsdom
+/** A sign-out anywhere leaves nothing of the person's in Peek (LEAFO-12), on the browser's own storage. */
+import { createDraftStore, draftKeys } from '@estiva-app/conversation'
+import { beforeEach, expect, it } from 'vitest'
+import { forgetOnDevice } from './forgetOnDevice'
+import { forgetTyped } from './forgetTyped'
+
+const place = draftKeys.container('topic-1')
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('peek.estivaId.token', JSON.stringify({ accessToken: 'x' }))
+  localStorage.setItem('peek-device-copy-owner', 'wss://relay|qa1')
+  createDraftStore(localStorage).write(place, 'half-written')
+  localStorage.setItem('peek.sidebarFolded', '1')
+  localStorage.setItem('peek.kept-by-a-later-version', 'what they read')
+})
+
+it('the signed-out page leaves no sign-in, no unsent words and no copy that could be read as theirs, and keeps the settings', async () => {
+  await forgetOnDevice()
+  expect(localStorage.getItem('peek.estivaId.token')).toBeNull()
+  expect(createDraftStore(localStorage).read(place)).toBeUndefined()
+  expect(localStorage.getItem('peek.kept-by-a-later-version')).toBeNull()
+  expect(localStorage.getItem('peek-device-copy-owner')).toBe('signed-out')
+  expect(localStorage.getItem('peek.sidebarFolded')).toBe('1')
+})
+
+it('Peek’s own Sign out leaves no unsent words', () => {
+  forgetTyped()
+  expect(createDraftStore(localStorage).read(place)).toBeUndefined()
+})
