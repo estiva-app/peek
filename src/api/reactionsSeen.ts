@@ -24,7 +24,10 @@ import { CARD_LINES, newestFirst, type RowNewsItem } from './rowNews'
 import { READ_DWELL_MS } from './unread'
 import { useReactionsToMe } from './useReactionsToMe'
 
-/** A card open for less than this was only passed over: nobody read a line in it. */
+/**
+ * A card open for less than this was only passed over: nobody read a line in it. The kit's card closes 200 ms after the
+ * pointer leaves, so this is about a third of a second of resting on the open card (Miky, 23 December, LFB-41).
+ */
 export const CARD_SEEN_MS = 500
 
 /** Nothing open: the hook below asks for nothing. */
