@@ -3,6 +3,7 @@ import { followingOf, teamMembersOf, unreadOnPlace, type Following, type TeamMem
 import { KIND_BARE_FILE, KIND_CHANNEL_METADATA, topLevelFolders, type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { heldToken } from '@/auth/heldSession'
+import { knowSpaces } from '@/lib/knownSpaces'
 import { rememberPrivateTeams } from '@/lib/objectUrl'
 import { useMembership } from '@/api/internal/membership'
 import type { StreamMessage } from '@/nostr/channelStreams'
@@ -80,8 +81,13 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener)
 }
 const snapshot = () => held
+/** Every topic a team's list in this read marks as its own, as the list names it: by address, or by `d`. */
+const spacesIn = (read: TeamsRead | undefined): ReadonlySet<string> =>
+  new Set(Object.values(read?.listings ?? {}).flatMap((listing) => listedOf(listing).flatMap((entry) => (entry.space ? ['address' in entry ? entry.address : entry.id] : []))))
 function put(next: Held) {
   held = next
+  // For every link and icon in the tab, which draw such a topic with a # (PEE-127).
+  knowSpaces(spacesIn(next.read))
   for (const listener of listeners) listener()
 }
 
@@ -95,6 +101,7 @@ export function resetTeamsForTests(): void {
   held = { key: '', at: 0, failed: false }
   reading = null
   readingKey = ''
+  knowSpaces(new Set())
   lastIds = []
   lastChats = []
 }
@@ -111,6 +118,8 @@ function load(key: string, ids: readonly string[], chats: readonly string[], aga
   if (!RELAY_URL || !token) return Promise.resolve()
   lastIds = ids
   lastChats = chats
+  // Somebody else's teams mark nothing for this viewer.
+  if (held.key.split('|')[0] !== key.split('|')[0]) knowSpaces(new Set())
   // The same teams already being read are not read twice: on a reopen the Desk and the rail ask at once, before
   // any read has landed, and the second read made the first one's answer stale, so the Desk waited for it (THE-6).
   const current = reading

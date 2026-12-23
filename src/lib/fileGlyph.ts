@@ -2,8 +2,11 @@ import { KIND_CHANNEL_METADATA } from '@estiva-app/interop'
 import { referenceToPointer } from '@estiva-app/protocol'
 import { thingKindOf, type ThingKind } from '@estiva-app/ui'
 
-/** Which glyph a file wears before its name, everywhere Peek draws one: the kit's kinds of thing, less a message. */
-export type FileGlyph = Exclude<ThingKind, 'message'>
+/**
+ * Which glyph a file wears before its name, everywhere Peek draws one: the kit's kinds of thing, less a message, and less
+ * a team's topic, which no file says of itself: only a team's list does (`lib/knownSpaces`).
+ */
+export type FileGlyph = Exclude<ThingKind, 'message' | 'space'>
 
 /**
  * The glyph for a file of this kind: the kit's `thingKindOf`, which every app
@@ -19,7 +22,7 @@ export function fileGlyph(kind: number | undefined, namedType?: string): FileGly
   if (kind === KIND_CHANNEL_METADATA) return 'file'
   // A `30852`'s type says what it is: an Artifact wears its own glyph, whichever app opens it.
   const thing = thingKindOf(kind, namedType)
-  return thing === 'message' ? 'file' : thing
+  return thing === 'message' || thing === 'space' ? 'file' : thing
 }
 
 /**

@@ -2,10 +2,12 @@ import type { LinkState, LinkedConversation, LinkedFromOptions, LinkedKind } fro
 import { linkStateFrom, thingKindOf } from '@estiva-app/ui'
 import type { ForeignObject, People } from '@estiva-app/interop'
 import { openingWords } from '@estiva-app/conversation'
+import { referenceToPointer } from '@estiva-app/protocol'
 import { knownCardValue } from '@/api/foreign'
 import { personByPubkey } from '@/api/mentions'
 import { openInAppUrl } from '@/lib/appName'
 import { referenceGlyphOfUri } from '@/lib/fileGlyph'
+import { isKnownSpace } from '@/lib/knownSpaces'
 import { referenceLink } from '@/lib/referenceLink'
 import { referenceTypeWord } from '@/lib/textParsing'
 
@@ -18,9 +20,19 @@ import { referenceTypeWord } from '@/lib/textParsing'
   Peek gives it where a link opens and how a message reads in a line.
 */
 
-/** What a reference names, by its icon, before anything has been read. */
+/** Whether a reference names a topic a team marks as its own (`lib/knownSpaces`). */
+function namesSpace(uri: string): boolean {
+  if (referenceGlyphOfUri(uri) !== 'topic') return false
+  const { kind, pubkey, identifier } = referenceToPointer(uri)
+  return isKnownSpace(`${kind}:${pubkey}:${identifier}`)
+}
+
+/**
+ * What a reference names, by its icon, before anything has been read: # for a team's topic, ◎ for an initiative, the
+ * same kind of file. A component that draws it subscribes with `useKnownSpaces`, as the teams may be read after it.
+ */
 export function linkedKindOf(uri: string): LinkedKind {
-  return referenceGlyphOfUri(uri) ?? 'file'
+  return namesSpace(uri) ? 'space' : (referenceGlyphOfUri(uri) ?? 'file')
 }
 
 export interface LinkedContext {
@@ -71,6 +83,7 @@ export function linkStateOf(uri: string, object: ForeignObject | null | undefine
     // A message's words as every app's preview reads them: an app link it holds as what it names, once that has come
     // back, never the raw URL (Katerina, 30 Oct); the caller asks about them (`useLinksIn`) and draws again.
     previewText: (body, people) => openingWords(body, (pubkey) => people?.[pubkey]?.displayName ?? personByPubkey(pubkey)?.name, { resolveLink: knownCardValue }),
+    isSpace: isKnownSpace,
     ...rest,
   }
   // Only a web address is a URL to read as: a reference's own text (`nostr:…`) has nothing to fall back on.
