@@ -50,7 +50,6 @@ import { PeekSetup } from '@/lib/PeekSetup'
 import { PersonItem } from '@/components/ui/PersonItem'
 import { DeskRowItem } from '@/pages/DeskPage'
 import { urgentNews, type RowNewsItem } from '@/api/rowNews'
-import { CARD_SEEN_MS } from '@/api/reactionsSeen'
 
 const KATERINA = 'b'.repeat(64)
 const CHANNEL = '0f1e2d3c-4b5a-4968-8776-655443322110'
@@ -105,7 +104,7 @@ describe('a reaction to your message in a DM, on the People list (ACT-7)', () =>
     expect(slots().filter((slot) => blobOf(slot).contexts[`reactions:${CHANNEL}`] !== undefined)).toHaveLength(0)
 
     // The card was open long enough to read (LFB-41).
-    vi.setSystemTime(Date.now() + CARD_SEEN_MS)
+    vi.setSystemTime(Date.now() + 2000)
     await user.unhover(row)
     await user.hover(document.body)
     await waitFor(() => expect(dot()).toBeNull())
@@ -163,7 +162,7 @@ describe('a reaction to your message in an urgent DM, on the Desk’s Urgent (AC
     expect(document.querySelector('[data-tone="reaction"]')).toBeNull()
 
     // The card was open long enough to read (LFB-41).
-    vi.setSystemTime(Date.now() + CARD_SEEN_MS)
+    vi.setSystemTime(Date.now() + 2000)
     await user.unhover(row)
     await user.hover(document.body)
     await waitFor(async () => {

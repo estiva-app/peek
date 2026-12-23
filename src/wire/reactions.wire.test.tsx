@@ -79,7 +79,7 @@ vi.mock('@/api/useFolderContents', async (importOriginal) => ({
 import { ReadStateSync, flushReadState, resetReadStateQueueForTests, useReadFrontier } from '@/nostr/useReadStateSync'
 import { resetReactionsToMeForTests, useReactionsToMe } from '@/api/useReactionsToMe'
 import { reactionNews } from '@/api/reactionNews'
-import { CARD_SEEN_MS, useReactionsSeenOnClose } from '@/api/reactionsSeen'
+import { useReactionsSeenOnClose } from '@/api/reactionsSeen'
 import { useMarkFileRead, useMarkFilesRead } from '@/lib/useMarkRead'
 import { highlightChangeEvent, markHighlightEvent } from '@estiva-app/protocol'
 import { resetToldMeForTests, useToldMe } from '@/api/useToldMe'
@@ -277,7 +277,7 @@ describe('seeing a reaction to you (ACT-7)', () => {
     expect(slots()).toHaveLength(0)
     expect(result.current.lines).toHaveLength(2)
 
-    readFor(CARD_SEEN_MS)
+    readFor(2000)
     act(() => result.current.card.onPreviewOpenChange(false))
     await act(() => flushReadState())
     expect(slots()).toHaveLength(1)
@@ -296,7 +296,7 @@ describe('seeing a reaction to you (ACT-7)', () => {
     const { result } = renderHook(() => useIssueRow(), { wrapper })
     await waitFor(() => expect(result.current.lines).toHaveLength(1))
     act(() => result.current.card.onPreviewOpenChange(true))
-    readFor(CARD_SEEN_MS - 1)
+    readFor(400)
     act(() => result.current.card.onPreviewOpenChange(false))
     await act(() => flushReadState())
     expect(slots()).toHaveLength(0)
@@ -402,7 +402,7 @@ describe('your signal deleted by someone else lights its page’s row (HIGH-9)',
     expect(live(30852)[0].filters[0]).toMatchObject({ kinds: [1851, 30852], '#p': [ME], '#t': ['told'] })
 
     act(() => result.current.card.onPreviewOpenChange(true))
-    readFor(CARD_SEEN_MS)
+    readFor(2000)
     act(() => result.current.card.onPreviewOpenChange(false))
     await act(() => flushReadState())
     expect(blobOf(slots().at(-1)!).contexts[`file:${SIGNAL}`]).toBe(katerinas.created_at)
