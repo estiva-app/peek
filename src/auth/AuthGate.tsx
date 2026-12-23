@@ -1,6 +1,8 @@
 import { useEffect, type ReactNode } from 'react'
+import { isRecoverable } from '@estiva-app/identity'
 import { leavingToSignIn } from '@estiva-app/ui'
 import { hasRelay } from '@/api'
+import { comeBack } from './estivaId'
 import { useEstivaIdSession } from './useEstivaIdSession'
 import { AuthShell } from './shell/AuthShell'
 import { markEntered, useAuthShell } from './shell/useAuthShell'
@@ -110,7 +112,9 @@ function AuthShellHost() {
   const { state, onContinue } = useAuthShell()
   // A saved Desk a new tab showed must not stand over the sign-in screen.
   useEffect(() => revealLivePage(), [])
-  // Signed out: Safari's copy of the key in Peek's frame is wiped too.
-  useEffect(() => checkKeyWhileSignedOut(), [])
+  // Peek goes back by itself once its person signs in again in any app (PEEKS-32), if a sign-in can help. Not while it is
+  // on its way to Estiva ID already. On Safari, a sign-out wipes the key in Peek's frame too.
+  const waitsForSignIn = 'reason' in state && isRecoverable(state.reason)
+  useEffect(() => checkKeyWhileSignedOut(waitsForSignIn ? comeBack() : undefined), [waitsForSignIn])
   return <AuthShell state={state} onContinue={onContinue} />
 }

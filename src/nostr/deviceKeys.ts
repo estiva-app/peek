@@ -14,7 +14,7 @@
  * reported, and the hook its sign-in screen (`AuthGate`) reads.
  */
 import { useSyncExternalStore } from 'react'
-import { deviceKeys, frameTransport, type DeviceKeys, type FrameHost } from '@estiva-app/identity'
+import { deviceKeys, frameTransport, type ComeBack, type DeviceKeys, type FrameHost } from '@estiva-app/identity'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { waitingOn } from '@estiva-app/platform'
 import { ESTIVA_ID_ORIGIN, storedToken } from '@/auth/estivaId'
@@ -105,8 +105,11 @@ export const tapFrameUrl = (): string => keys().tapFrameUrl()
 /** Signed out from Peek: the key is expected to be gone, so a later lock is no loss. Only on that click. */
 export const forgetKeyAnswered = (): void => keys().forgetKeyAnswered()
 
-/** On Peek's sign-in screen: on Safari, a sign-out of Estiva ID also wipes the key in Peek's frame. Returns the cleanup. */
-export const checkKeyWhileSignedOut = (): (() => void) => keys().checkWhileSignedOut()
+/**
+ * On Peek's sign-in screen: with `back`, Peek goes back by itself once its person signs in again in any app (PEEKS-32).
+ * On Safari, a sign-out of Estiva ID also wipes the key in Peek's frame. Returns the cleanup.
+ */
+export const checkKeyWhileSignedOut = (back?: ComeBack): (() => void) => keys().checkWhileSignedOut(back)
 
 export const signOnDevice = (unsigned: UnsignedEvent, token: string, expectedPubkey?: string) =>
   keys().sign(unsigned, token, expectedPubkey)
