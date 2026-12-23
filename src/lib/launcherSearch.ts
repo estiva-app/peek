@@ -2,7 +2,6 @@
 export {
   type RelayFailureKind,
   snippetAround,
-  launcherMatch,
   isPrompt,
   matchPeople,
   type MessageSearchState,

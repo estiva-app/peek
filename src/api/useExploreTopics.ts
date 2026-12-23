@@ -3,7 +3,6 @@ import type { ForeignObject } from '@estiva-app/interop'
 import { topicActivityAsViewer, topicListsAsViewer } from '@/nostr/foreign'
 import { topicMembersAsViewer } from '@/nostr/topicMembers'
 import { filePath } from '@/lib/objectUrl'
-import { launcherMatch } from '@/lib/launcherSearch'
 import { useRelayViewer, workspaceKeys } from './foreign'
 import { useFolders } from './useFolderContents'
 import { readTopicsAgain, useTopicsColumn, useTopicTimes } from './useTopicsColumn'
@@ -108,16 +107,6 @@ async function readActive(viewer: Viewer, topics: readonly ForeignObject[], crea
   } catch (error) {
     console.warn('[nostr] topic activity read failed:', error)
   }
-}
-
-/**
- * A topic is found by the start of a word of its title, every word typed, as
- * search is everywhere (Ship's and Leaf's `findsTopic`).
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/search-matches-every-word-as-a-word-start.md
- */
-export function findsTopic(title: string, query: string): boolean {
-  // The launcher's one rule, so a quoted phrase or a minus word means the same here.
-  return launcherMatch(title, query)
 }
 
 const titleOf = (topic: ForeignObject) => topic.slots.title?.value ?? 'Untitled'
