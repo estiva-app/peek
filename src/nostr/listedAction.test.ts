@@ -342,7 +342,10 @@ describe('a listed creation', () => {
     madeWithText(await newDocument())
   })
 
-  it('a document with text whose app the workspace removed since the launcher offered it: nothing is made, though its manifest is still stored', async () => {
+  it.each([
+    ['whose app the workspace removed since the launcher offered it', true],
+    ['when the relay answers without the workspace’s list, so nothing says its app is added', false],
+  ])('a document with text %s: nothing is made, though its manifest is still stored', async (_case, listed) => {
     const other = event({
       kind: 31990,
       pubkey: 'ef'.repeat(32),
@@ -351,7 +354,11 @@ describe('a listed creation', () => {
     })
     const world = [leaf, other, channel(FOLDER), state(FOLDER, [])]
     const before = relayOver(world)
-    const after = relayOver([...world, event({ kind: 13534, pubkey: RELAY, tags: [['member', other.pubkey, 'app', 'service']] })])
+    const removed = relayOver([...world, event({ kind: 13534, pubkey: RELAY, tags: [['member', other.pubkey, 'app', 'service']] })])
+    const after = async (url: string, filters: Record<string, unknown>[]) => {
+      const answer = await removed(url, filters)
+      return { ...answer, events: answer.events.filter((e) => listed || e.kind !== 13534) }
+    }
     // Every read finds the app added but the last, of its whole manifest by its address: removed in between.
     const wholeManifest = (f: Record<string, unknown>) => (f.kinds as number[] | undefined)?.includes(31990) && 'authors' in f && !('limit' in f)
     queryRelay.mockImplementation((url: string, filters: Record<string, unknown>[]) => (filters.some(wholeManifest) ? after : before)(url, filters))
