@@ -107,7 +107,7 @@ const files = referenceFiles({
     rows: async (read) => {
       const v = viewerNow()
       if (!v) throw new Error('signed out')
-      return fileCandidatesAsViewer(read.topics,FILE_TIER.search, v.relayUrl, v.token)
+      return fileCandidatesAsViewer(read.topics, FILE_TIER.search, v.relayUrl, v.token)
     },
     subscribe(tell) {
       topicsListeners.add(tell)
