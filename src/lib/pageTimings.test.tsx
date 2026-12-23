@@ -7,7 +7,8 @@
  * here, which navigations in Peek start one, and what Peek adds to a load.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import indexHtml from '../../index.html?raw'
+import { savedScreenScript } from '@estiva-app/platform/saved-screen'
+import { SAVED_PAGE } from './savedPageNames'
 
 // The sign-in's own token handling is @estiva-app/identity's, tested there; here a signed-in QA-1.
 const leaving = new Set<() => void>()
@@ -119,16 +120,15 @@ describe('Peek page-open timings', () => {
 
   it('a saved picture still up after the live page drew holds the wait until it goes, as the person sees it', async () => {
     // The picture exactly as index.html draws it, before the app starts.
-    localStorage.setItem('peek.estivaId.token', JSON.stringify({ pubkey: 'qa1' }))
+    localStorage.setItem('peek.estivaId.token', JSON.stringify({ pubkey: 'qa1', refreshToken: 'rt' }))
     localStorage.setItem('peek-device-copy-owner', 'wss://relay|qa1')
     localStorage.setItem(
-      'peek-desk-picture',
+      `peek-screen-picture:${location.pathname}`,
       JSON.stringify({ owner: 'wss://relay|qa1', css: '/assets/app.css', html: '<main><h1>Saved desk</h1></main>' }),
     )
     document.head.innerHTML = '<link rel="stylesheet" href="/assets/app.css">'
     document.body.innerHTML = '<div id="root"></div>'
-    const script = [...indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].find((m) => m[1]?.includes('peek-picture'))
-    new Function(script?.[1] ?? 'throw new Error("index.html draws no picture")')()
+    new Function(savedScreenScript(SAVED_PAGE))()
     expect(document.getElementById('peek-picture')).not.toBeNull()
     await start()
     const root = document.getElementById('root') as HTMLElement
@@ -138,8 +138,8 @@ describe('Peek page-open timings', () => {
     root.innerHTML = `<main><h1>${PLANTED_TITLE}</h1></main>` // drawn under the picture
     await flush()
     vi.advanceTimersByTime(150)
-    const { revealLivePage } = await import('./pagePicture')
-    revealLivePage() // the picture goes 150 ms later, once the live page has settled
+    const { savedPage } = await import('./savedPage')
+    savedPage.reveal() // the picture goes 150 ms later, once the live page has settled
     await flush()
     vi.advanceTimersByTime(1000)
     await flush()

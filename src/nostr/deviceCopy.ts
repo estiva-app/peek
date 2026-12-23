@@ -38,7 +38,7 @@ import {
 } from '@estiva-app/platform'
 import { caughtUpAt, timesCopy } from './reopen'
 import type { SignedEvent } from '@estiva-app/protocol'
-import { clearPagePictures } from '@/lib/pagePicture'
+import { savedPage } from '@/lib/savedPage'
 import { clearRailMemory } from '@/lib/railMemory'
 import { cardShapes } from '@/lib/cardShapes'
 import { clearUnavailableCards } from '@/lib/unavailableCards'
@@ -78,7 +78,7 @@ const copy = createDeviceCopy({
   caughtUpAt,
   /** What else on this device names the person, removed when they sign out and before somebody else's copy is read. */
   forget: ({ signOut }) => {
-    clearPagePictures()
+    savedPage.clear()
     // Where the rail's items came back to was the last person's (Katerina, 17 November).
     clearRailMemory()
     clearUnavailableCards()

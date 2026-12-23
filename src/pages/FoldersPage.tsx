@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useLastSelection } from '@/lib/lastSelection'
-import { usePagePicture } from '@/lib/pagePicture'
+import { useSavedPage } from '@/lib/savedPage'
 import { IconTrash } from '@tabler/icons-react'
 import { EmptyState, IconButton, Panel, ArchivedNotice, SkeletonList } from '@estiva-app/ui'
 import { useStillLoading } from '@/lib/stillLoading'
@@ -52,8 +52,8 @@ export function FoldersPage({ chat = false }: { chat?: boolean } = {}) {
   useEffect(() => {
     setLastFoldersPath(`${location.pathname}${location.search}`)
   }, [location.pathname, location.search, setLastFoldersPath])
-  // A new tab or a reload showed the saved Topics until now; a plain Topics is kept for the next one (PEE-4).
-  usePagePicture('topics', folders !== null, !id && !location.search)
+  // A plain Topics is kept for the next tab (PEE-4).
+  useSavedPage(folders !== null && !id && !location.search)
   const { archiveFolder, dmForChannel, folderDeletable, deleteFolder, resolveFolderProject } = useForeignObjects()
   const { showToast } = useToast()
   const people = useWorkspaceDirectory()

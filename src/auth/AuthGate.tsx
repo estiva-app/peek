@@ -4,7 +4,7 @@ import { hasRelay } from '@/api'
 import { useEstivaIdSession } from './useEstivaIdSession'
 import { AuthShell } from './shell/AuthShell'
 import { markEntered, useAuthShell } from './shell/useAuthShell'
-import { revealLivePage } from '@/lib/pagePicture'
+import { savedPage } from '@/lib/savedPage'
 import { checkKeyWhileSignedOut, keyOpensInFrame, tapFrameUrl, useLockedKeyUrl } from '@/nostr/deviceKeys'
 
 /**
@@ -74,7 +74,9 @@ const cardUrl = (locked: string) =>
 
 export function KeyGate({ children }: { children: ReactNode }) {
   const lockedUrl = useLockedKeyUrl()
-  useEffect(() => (lockedUrl ? revealLivePage() : undefined), [lockedUrl])
+  useEffect(() => (lockedUrl ? savedPage.reveal() : undefined), [lockedUrl])
+  // Desk and Topics are kept as they are seen, for the next tab, for the person who is signed in here.
+  useEffect(() => savedPage.keep(), [])
   const toCard = lockedUrl ? cardUrl(lockedUrl) : undefined
   // Chrome and Edge: one Continue card in this tab, which sends the person back here after the tap.
   useEffect(() => {
@@ -109,7 +111,7 @@ export function KeyGate({ children }: { children: ReactNode }) {
 function AuthShellHost() {
   const { state, onContinue } = useAuthShell()
   // A saved Desk a new tab showed must not stand over the sign-in screen.
-  useEffect(() => revealLivePage(), [])
+  useEffect(() => savedPage.reveal(), [])
   // Signed out: Safari's copy of the key in Peek's frame is wiped too.
   useEffect(() => checkKeyWhileSignedOut(), [])
   return <AuthShell state={state} onContinue={onContinue} />
