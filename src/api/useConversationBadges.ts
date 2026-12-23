@@ -4,6 +4,7 @@ import { KIND, type SignedEvent } from '@estiva-app/protocol'
 import { useForeignObjects, useMembership } from '@/api'
 import { heldToken, useSessionResumed } from '@/auth/heldSession'
 import { fileContext, isCommentOn, isReply, streamHasUnread, THREAD_RULE_FROM } from '@estiva-app/conversation'
+import { rootOf } from '@/nostr/channelStreams'
 import { PEEK_HORIZON_DAYS } from '@/nostr/readState'
 import { useReadFrontier } from '@/nostr/useReadStateSync'
 import { useChannelStreams, useHeldChannelEvents } from './useChannelStreams'
@@ -23,10 +24,6 @@ const HELD_BADGES_FRESH_MS = 5 * 60_000
 
 /** `hold`'s answers, by viewer and set. */
 const heldBadges = createListingCache<{ conversations: Record<string, ConversationMessage[]> }, true>()
-
-/** A held event's thread root: its `E`, else its first `e`, else itself — interop's `rootOf`. */
-const rootOf = (event: SignedEvent) =>
-  event.tags.find((t) => t[0] === 'E' && t[1])?.[1] ?? event.tags.find((t) => t[0] === 'e' && t[1])?.[1] ?? event.id
 
 /**
  * A comment's kind. Only `kind:1111`: a `kind:9` counts on a read only where

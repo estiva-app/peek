@@ -89,10 +89,10 @@ describe('a comment under Mentioned in', () => {
 
   it('a reply opens the thread its e names; a root opens itself', () => {
     const [reply, root] = rowsOf([
-      event('reply', { h: OTHER_H, A: OTHER, a: [THIS], created_at: 2, tags: [['e', 'parent-id']] }),
+      event('reply', { h: OTHER_H, A: OTHER, a: [THIS], created_at: 2, tags: [['e', 'd'.repeat(64)]] }),
       event('root', { h: OTHER_H, A: OTHER, a: [OTHER, THIS], created_at: 1 }),
     ])
-    expect(reply.threadId).toBe('parent-id')
+    expect(reply.threadId).toBe('d'.repeat(64))
     expect(root.threadId).toBe('root')
   })
 

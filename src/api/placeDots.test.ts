@@ -46,7 +46,8 @@ const lights = (messages: StreamMessage[], changes: SignedEvent[], opts: { readT
   })
 
 /** A conversation ME has read the start of, and a reply after it. */
-const thread = [said('root', T0 + 20), said('reply', T0 + 40, MIKY, 'root')]
+const ROOT = '1'.repeat(64)
+const thread = [said(ROOT, T0 + 20), said('reply', T0 + 40, MIKY, ROOT)]
 
 describe('a topic at Important — added by someone', () => {
   const changes = [added(T0 + 10)]
@@ -64,7 +65,7 @@ describe('a topic at Important — added by someone', () => {
   })
 
   it('lights for a reply in a conversation the viewer wrote in', () => {
-    expect(lights([...thread, said('mine', T0 + 25, ME, 'root')], changes, { readTo: T0 + 30 })).toBe(true)
+    expect(lights([...thread, said('mine', T0 + 25, ME, ROOT)], changes, { readTo: T0 + 30 })).toBe(true)
   })
 })
 

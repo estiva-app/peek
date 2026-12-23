@@ -144,6 +144,12 @@ describe('the conversation view reads top-level messages, and threads only when 
     await waitFor(() => expect(screen.getByText('Root').getAttribute('data-new-reply')).toBe('true'))
   })
 
+  it.each(['constructor', '__proto__'])('a link to a thread called %s still shows the conversation (SAPOCW-5)', async (thread) => {
+    relay.read.mockResolvedValue(conversation)
+    render(<View openThreadId={thread} />)
+    await waitFor(() => expect(screen.getByText('Root')).toBeInTheDocument())
+  })
+
   it('an open thread is marked up to its newest reply seen', async () => {
     relay.read.mockResolvedValue(conversation)
     render(<View openThreadId={root.id} />)
