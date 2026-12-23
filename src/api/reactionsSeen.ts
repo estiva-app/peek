@@ -4,7 +4,8 @@
  *
  * - **Resting on a row**: the card opens, and when it closes after being open, each conversation the card listed a
  *   reaction in is seen up to the newest reaction it listed. Never on opening, so a line does not change while it is
- *   read (the approved prototype: "Leaving the card after it was open clears the orange").
+ *   read (the approved prototype: "Leaving the card after it was open clears the orange"). A card open for less than
+ *   `CARD_SEEN_MS` was passed over, not read, and what it listed stays new (LFB-41).
  * - **On a touch screen**, which has no resting, opening the row sees what its card would have listed (the prototype's
  *   touch story).
  * - **Opening the conversation** that draws the reaction under your message sees it there (`useReactionsSeenOn`).
@@ -22,6 +23,9 @@ import { hasRelay } from './relayUrl'
 import { CARD_LINES, newestFirst, type RowNewsItem } from './rowNews'
 import { READ_DWELL_MS } from './unread'
 import { useReactionsToMe } from './useReactionsToMe'
+
+/** A card open for less than this was only passed over: nobody read a line in it. */
+export const CARD_SEEN_MS = 500
 
 /** Nothing open: the hook below asks for nothing. */
 const NO_PLACES: readonly string[] = []
@@ -113,6 +117,7 @@ export function useReactionsSeenOnClose(
   const latest = useRef(items)
   /** The reaction lines listed while the card is open; null while it is closed. */
   const listed = useRef<RowNewsItem[] | null>(null)
+  const openedAt = useRef(0)
   useEffect(() => {
     latest.current = items
     // Lines that came in while the card stayed open were listed too.
@@ -122,11 +127,12 @@ export function useReactionsSeenOnClose(
     (open: boolean) => {
       if (open) {
         listed.current = shownReactions(latest.current, drawn)
+        openedAt.current = Date.now()
         return
       }
       const lines = listed.current
       listed.current = null
-      if (lines?.length) seeReactions(lines)
+      if (lines?.length && Date.now() - openedAt.current >= CARD_SEEN_MS) seeReactions(lines)
     },
     [drawn],
   )
