@@ -5,6 +5,7 @@
  * `deleted` back to the empty value (the story `Project changes`, Peek's card).
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { encodeNaddr } from '@estiva-app/protocol'
@@ -65,7 +66,7 @@ const whoDeleted = signed({ kind: 0, created_at: 1_700_000_000, content: JSON.st
 let relay: WireRelay
 beforeEach(() => {
   relay = installWireRelay()
-  relay.seed(manifest, project, deleting, whoDeleted)
+  relay.seed(...withAddedApps([manifest]), project, deleting, whoDeleted)
 })
 afterAll(() => vi.unstubAllGlobals())
 

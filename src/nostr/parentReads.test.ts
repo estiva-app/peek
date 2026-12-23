@@ -4,6 +4,7 @@
  * Asserted on the filters that reach the relay.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 type Event = { id: string; kind: number; pubkey: string; created_at: number; tags: string[][]; content: string; sig: string }
 
@@ -21,7 +22,7 @@ const { queryRelay, events } = vi.hoisted(() => {
   const queryRelay = vi.fn(async (_url: string, filters: Record<string, unknown>[]) => {
     // The list read (SPEC §6.13): each file it names, with each field's current change.
     const { relayAnswer } = await import('@/test/listRead')
-    return { ok: true, events: relayAnswer(events, filters, matches) }
+    return { ok: true, events: relayAnswer(withAddedApps(events), filters, matches) }
   })
   return { queryRelay, events }
 })
