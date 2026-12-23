@@ -27,7 +27,9 @@ vi.mock('@/nostr/teams', async (importOriginal) => ({
   readTeamsFromCopy: () =>
     copyHolds.on ? new Promise<TeamsRead | null>((resolve, reject) => fromCopy.push({ resolve, reject })) : Promise.reject(new Error('not in the copy')),
 }))
-vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: '1'.repeat(64) }), useSessionResumed: () => 0 }))
+/** Who is signed in. */
+const session = vi.hoisted(() => ({ pubkey: '1'.repeat(64) }))
+vi.mock('@/auth/heldSession', () => ({ heldToken: () => ({ accessToken: 't', pubkey: session.pubkey }), useSessionResumed: () => 0 }))
 vi.mock('./relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
 /** The Folders the tab lists: one team unless a test makes another. */
 const listed = vi.hoisted(() => ({ folders: null as FolderSummary[] | null, failed: false, retrying: false }))
@@ -47,6 +49,7 @@ beforeEach(() => {
   reads.length = 0
   fromCopy.length = 0
   copyHolds.on = false
+  session.pubkey = ME
   listed.folders = null
   listed.failed = false
   listed.retrying = false
@@ -122,6 +125,21 @@ describe('a team just made (Katerina, 17 November: "the left column flickers a l
       }),
     )
     expect(hook.result.current.teams?.map((team) => team.id)).toEqual([TEAM, NEW])
+  })
+})
+
+describe('another person signs in on the same tab', () => {
+  it('and their first read fails: they are told so, and never drawn the teams the last person read', async () => {
+    const hook = renderHook(() => useTeams())
+    await act(async () => reads[0].resolve(rosterOf(ME)))
+    expect(hook.result.current.teams?.map((team) => team.name)).toEqual(['Steer'])
+
+    session.pubkey = '2'.repeat(64)
+    hook.rerender()
+    expect(reads).toHaveLength(2)
+    await act(async () => reads[1].reject(new Error('relay down')))
+    expect(hook.result.current.teams).toBeNull()
+    expect(hook.result.current.failed).toBe(true)
   })
 })
 

@@ -130,6 +130,9 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   </>
 )
 
+/** The card stays open this long. */
+const readFor = (ms: number) => vi.setSystemTime(Date.now() + ms)
+
 /** A row over the issue's conversation: its new reactions to you, and its card's open and close. */
 function useIssueRow() {
   const source = useReactionsToMe()
@@ -274,6 +277,7 @@ describe('seeing a reaction to you (ACT-7)', () => {
     expect(slots()).toHaveLength(0)
     expect(result.current.lines).toHaveLength(2)
 
+    readFor(2000)
     act(() => result.current.card.onPreviewOpenChange(false))
     await act(() => flushReadState())
     expect(slots()).toHaveLength(1)
@@ -285,6 +289,18 @@ describe('seeing a reaction to you (ACT-7)', () => {
     const later = signed({ ...reaction(KATERINA, mine, 0, '❤️'), created_at: NOW + 30 }, KATERINA)
     await act(async () => live(7)[0].onEvent(later))
     await waitFor(() => expect(result.current.lines.map((line) => line.id)).toEqual([later.id]))
+  })
+
+  it('a card open for only an instant, the pointer passing over the row, leaves its news new (LFB-41)', async () => {
+    relay.seed(mine, reaction(KATERINA, mine, 600))
+    const { result } = renderHook(() => useIssueRow(), { wrapper })
+    await waitFor(() => expect(result.current.lines).toHaveLength(1))
+    act(() => result.current.card.onPreviewOpenChange(true))
+    readFor(400)
+    act(() => result.current.card.onPreviewOpenChange(false))
+    await act(() => flushReadState())
+    expect(slots()).toHaveLength(0)
+    expect(result.current.lines).toHaveLength(1)
   })
 
   it('a card that never opened writes nothing when its row goes', async () => {
@@ -386,6 +402,7 @@ describe('your signal deleted by someone else lights its page’s row (HIGH-9)',
     expect(live(30852)[0].filters[0]).toMatchObject({ kinds: [1851, 30852], '#p': [ME], '#t': ['told'] })
 
     act(() => result.current.card.onPreviewOpenChange(true))
+    readFor(2000)
     act(() => result.current.card.onPreviewOpenChange(false))
     await act(() => flushReadState())
     expect(blobOf(slots().at(-1)!).contexts[`file:${SIGNAL}`]).toBe(katerinas.created_at)
