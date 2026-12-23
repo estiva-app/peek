@@ -148,23 +148,28 @@ export async function copyToCatchUp(relayUrl: string, pubkey: string, options?: 
   return copy.toCatchUp(relayUrl, pubkey, options)
 }
 
-/** Keep the relay's answer: what it sent, and what it no longer has. */
+/**
+ * Keep the relay's answer: what it sent, and what it no longer has.
+ * `askedAt` is when it was asked (`askClock`): an older answer never undoes a newer one.
+ */
 export function keepRelayAnswer(
   relayUrl: string,
   filters: Record<string, unknown>[],
   pubkey: string | undefined,
   events: SignedEvent[],
+  askedAt?: number,
 ): void {
   if (!pubkey) return
   copy.open(relayUrl, pubkey)
-  copy.keep(filters, events)
+  copy.keep(filters, events, askedAt)
 }
 
 /** Whether this is still the copy open: what was read for a person who has left is not kept in the next one's. */
 export const copyIsOpen = (snapshot: EventSnapshot): boolean => copy.isOpen(snapshot)
 
 /** Keep what a catch-up asked plainly, in the copy it is catching up: the package asks {@link copyIsOpen} first. */
-export const keepCaughtUp = (filters: Record<string, unknown>[], events: SignedEvent[]): void => copy.keep(filters, events)
+export const keepCaughtUp = (filters: Record<string, unknown>[], events: SignedEvent[], askedAt?: number): void =>
+  copy.keep(filters, events, askedAt)
 
 /**
  * The person's own plaintext for a ciphertext this tab's copy holds. A

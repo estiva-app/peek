@@ -58,7 +58,7 @@ import {
   type RelayAnswer,
 } from '@estiva-app/protocol'
 import { askNewestOfEach } from './newestOfEach'
-import { createCopyReads, kindsAsked, waitingOn, type CopyAsk, type CopyReads, type QueryLane, type SocketReader } from '@estiva-app/platform'
+import { askClock, createCopyReads, kindsAsked, waitingOn, type CopyAsk, type CopyReads, type QueryLane, type SocketReader } from '@estiva-app/platform'
 import { recordReadAnswered, recordReadFailure } from './freshness'
 import { bindLegacySign, signOnDevice } from './deviceKeys'
 import { NO_ANSWER, READ_ANSWER_TIMEOUT_MS } from './relayRead'
@@ -514,7 +514,8 @@ function sharedWhileAsked<T>(
   return entry.answer
 }
 
-type Answered = { ok: boolean; events: SignedEvent[]; reason?: string }
+/** `askedAt`: when a plain read was asked (`askClock`), so whoever joins it on its way knows how old its answer is. */
+type Answered = { ok: boolean; events: SignedEvent[]; reason?: string; askedAt?: number }
 const byIds = (filters: Record<string, unknown>[]) =>
   filters.every((filter) => Object.keys(filter).every((key) => key === 'ids'))
 const readsOnTheWay = new Map<string, Shared<Answered>>()
@@ -536,7 +537,7 @@ const makeCopyReads = (): CopyReads =>
     copy: {
       toCatchUp: (relayUrl, pubkey, options) => copyToCatchUp(relayUrl, pubkey, options),
       isOpen: (held) => copyIsOpen(held),
-      keep: (filters, events) => keepCaughtUp(filters, events),
+      keep: (filters, events, askedAt) => keepCaughtUp(filters, events, askedAt),
     },
     catchUp: copyCatchUp,
     caughtUpAt,
@@ -565,6 +566,7 @@ async function askOnce(
   lane: AskLane,
   laneNow: () => AskLane,
 ): Promise<Answered> {
+  const clock = askClock()
   let answered = socketReader && lane !== 'post' ? await socketReader(relayUrl, asking, pubkey, { lane }) : null
   // Answered over the socket: that ends a silent relay as an HTTP answer does (5cd7579f).
   if (answered) recordReadAnswered(answered.ok)
@@ -582,7 +584,7 @@ async function askOnce(
       release?.()
     }
   }
-  return answered
+  return { ...answered, askedAt: clock }
 }
 
 async function askRelay(
@@ -595,10 +597,12 @@ async function askRelay(
   const laneNow = typeof lane === 'function' ? lane : () => lane
   const asked = laneNow()
   const askedAt = Math.floor(Date.now() / 1000)
+  // The oldest of the plain reads this answer is made of: one joined on its way was asked before this.
+  let oldest = askClock()
   if (!socketReader && asked === 'ahead') return { ok: false, events: [], reason: 'ahead: no socket reader' }
   const click = asked !== 'ahead' && asked !== 'post'
   if (click) clickReads.open += 1
-  let answer: { ok: boolean; events: SignedEvent[]; reason?: string } | null
+  let answer: Answered | null
   let kept = false
   // A catch-up's own reads too: two catch-ups at once fetched the same 19 events by id, 37 KB twice (THE-19).
   const askIn = (lane: AskLane, laneNow: () => AskLane, asking: Record<string, unknown>[]) =>
@@ -612,7 +616,11 @@ async function askRelay(
       ...answer,
       events: [...answer.events],
     }))
-  const ask = (asking: Record<string, unknown>[]) => askIn(asked, laneNow, asking)
+  const ask = async (asking: Record<string, unknown>[]) => {
+    const answer = await askIn(asked, laneNow, asking)
+    oldest = Math.min(oldest, answer.askedAt ?? oldest)
+    return answer
+  }
   // The comparison after a quick answer is nobody's click, whatever the read was.
   const askCatchingUp: CopyAsk = async (asking, lane) => {
     if (lane !== 'ahead') return ask(asking)
@@ -648,11 +656,13 @@ async function askRelay(
   }
   // Every answer is also the copy a reload draws from, and its correction (PEE-2).
   if (answer.ok) {
-    if (!kept) keepRelayAnswer(relayUrl, filters, pubkey, answer.events)
+    if (!kept) keepRelayAnswer(relayUrl, filters, pubkey, answer.events, oldest)
   }
   // Why a read failed, for the report of the failure it becomes: the relay's prefix, never its sentence.
   else heardFailure(answer.reason ?? '')
-  return answer
+  // When it was asked is for the copy alone.
+  const { ok, events, reason } = answer
+  return reason === undefined ? { ok, events } : { ok, events, reason }
 }
 
 /**
