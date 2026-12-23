@@ -134,7 +134,7 @@ export const {
 /** The unsent messages kept here are this person's from now on, and anybody else's go, before Peek draws (LEAFO-12). */
 function draftsAreTheirs(pubkey: string | undefined): void {
   try {
-    if (pubkey) draftsBelongTo(window.localStorage, pubkey)
+    if (pubkey) draftsBelongTo(window.localStorage, pubkey, window.localStorage.getItem('peek-device-copy-owner'))
   } catch {
     // Blocked storage keeps no draft.
   }

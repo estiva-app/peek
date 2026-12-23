@@ -16,7 +16,9 @@ beforeEach(() => {
 })
 
 it('the signed-out page leaves no sign-in, no unsent words and no copy that could be read as theirs, and keeps the settings', async () => {
+  sessionStorage.setItem('what this tab had open', 'theirs')
   await forgetOnDevice()
+  expect(sessionStorage.length).toBe(0)
   expect(localStorage.getItem('peek.estivaId.token')).toBeNull()
   expect(createDraftStore(localStorage).read(place)).toBeUndefined()
   expect(localStorage.getItem('peek.kept-by-a-later-version')).toBeNull()
