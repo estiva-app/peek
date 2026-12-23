@@ -100,10 +100,14 @@ export function TeamsColumn({
   /** A team's +: Start a topic, that team chosen (Q-16). */
   onStartTopic?: (team: Team) => void
 }) {
-  const { teams, failed } = useTeams()
-  useReportFailure(failed ? 'not-loaded' : undefined)
+  const { teams, failed: teamsFailed } = useTeams()
+  const { topics, loading, failed: topicsFailed, missing, signedOut } = useTeamTopics()
+  // Said above the teams, which are drawn with their chats: without its topics a team would look empty (PEE-89).
+  const topicsMissing = topicsFailed || missing.length > 0
+  // The topics gave up before any team came: there is nothing to draw them above, so the column says it whole.
+  const failed = teamsFailed || (!teams && topicsFailed)
+  useReportFailure(failed || topicsMissing ? 'not-loaded' : undefined)
   const { unread: chatUnread, news: chatNews, tones: chatTones } = useTeamChatNews(teams, { reactions: true })
-  const { topics, loading, signedOut } = useTeamTopics()
   useStillLoading(!signedOut && !failed && (!teams || loading))
   const { markSpace } = usePeekActions()
   const { showToast } = useToast()
@@ -157,6 +161,7 @@ export function TeamsColumn({
   const membersTeam = membersOf && teams.find((team) => team.id === membersOf.id)
   return (
     <>
+      {topicsMissing && <EmptyState scope="rows" message="Couldn’t load all topics. Reload to try again." />}
       <TeamsColumnView
       teams={teams.filter((team) => !team.archived)}
       topics={topics}

@@ -21,6 +21,7 @@ import {
 } from '@estiva-app/ui'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
 import {
+  entryNames,
   formatActive,
   teamPlaces,
   useConversationBadges,
@@ -104,9 +105,10 @@ export function TeamPage({
   const { joinTeam, leaveTeam, followTeam } = usePeekActions()
   const { showToast } = useToast()
   const names = useMentionNames()
-  const { topics } = useTeamTopics()
+  const { topics, loading: topicsLoading, failed: topicsUnread, missing } = useTeamTopics()
+  const topicsFailed = topicsUnread || team.listed.some((entry) => missing.some((address) => entryNames(entry, address)))
   const { files, failed: filesFailed } = useTeamFiles(team.id)
-  useReportFailure(filesFailed ? 'not-loaded' : undefined)
+  useReportFailure(filesFailed || topicsFailed ? 'not-loaded' : undefined)
   const { menuFor, action, close } = useFolderActions()
   const [busy, setBusy] = useState(false)
   const [membersAsked, setMembers] = useState<'list' | 'add' | null>(null)
@@ -247,7 +249,7 @@ export function TeamPage({
     : undefined
   const rooms = [...(chatLine ? [chatLine] : []), ...spaces.map((topic) => placeLine(topic, false))]
   const initiatives = led.map((topic) => placeLine(topic, true))
-  const nothingShared = team.private && !team.isMember && rooms.length === 0 && initiatives.length === 0 && files?.length === 0
+  const nothingShared = !topicsLoading && !topicsFailed && team.private && !team.isMember && rooms.length === 0 && initiatives.length === 0 && files?.length === 0
   const [now] = useState(() => Date.now())
 
   return (
@@ -281,8 +283,16 @@ export function TeamPage({
           <EmptyState scope="rows" message="Nothing shared yet." />
         ) : (
           <section className="flex flex-col gap-1">
-            <SectionHeader title="Topics" count={rooms.length} hover="none" />
-            {rooms.length === 0 ? <EmptyState scope="rows" message="No topics yet." /> : <PlaceTable label={`${team.name}’s topics`} lines={rooms} now={now} />}
+            <SectionHeader title="Topics" {...(topicsLoading || topicsFailed ? {} : { count: rooms.length })} hover="none" />
+            {rooms.length > 0 && <PlaceTable label={`${team.name}’s topics`} lines={rooms} now={now} />}
+            {/* Its chat is drawn meanwhile; it is never said to have no topics for want of an answer (PEE-89). */}
+            {topicsFailed ? (
+              <EmptyState scope="rows" message="Couldn’t load its topics. Reload to try again." />
+            ) : topicsLoading ? (
+              <SkeletonList />
+            ) : (
+              rooms.length === 0 && <EmptyState scope="rows" message="No topics yet." />
+            )}
           </section>
         )}
         {initiatives.length > 0 && (

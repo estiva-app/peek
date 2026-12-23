@@ -17,6 +17,7 @@ import { validToken, type StoredToken } from '@/auth/estivaId'
 import { heldToken, useSessionResumed } from '@/auth/heldSession'
 import { queryRelay } from '@/nostr/bridge'
 import { readFromCopy } from '@/nostr/deviceCopy'
+import { waitingOutAway } from '@/nostr/relayAway'
 import {
   mentionablePeopleOf,
   profilesOf,
@@ -48,9 +49,14 @@ function settleWorkspace(failed: boolean) {
 
 function readWorkspace(relayUrl: string, token: StoredToken): Promise<SignedEvent[]> {
   if (workspaceCache && Date.now() - workspaceCache.at < 60_000) return Promise.resolve(workspaceCache.events)
-  workspaceInFlight ??= queryRelay(relayUrl, workspaceFilters(), token.accessToken, token.pubkey)
+  const ask = async () => {
+    const result = await queryRelay(relayUrl, workspaceFilters(), token.accessToken, token.pubkey)
+    if (!result.ok) throw new Error(result.reason ?? 'the server did not answer')
+    return result
+  }
+  // The first read waits out a relay that gives no answer, as a file's page does (PEE-99): DMs has nobody to draw without it.
+  workspaceInFlight ??= (workspaceCache || workspaceFailed ? ask() : waitingOutAway(ask))
     .then((result) => {
-      if (!result.ok) throw new Error(result.reason ?? 'the server did not answer')
       workspaceCache = { at: Date.now(), events: result.events }
       settleWorkspace(false)
       return result.events

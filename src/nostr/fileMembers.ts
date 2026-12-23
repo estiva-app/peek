@@ -13,6 +13,7 @@ import { KIND_CHANGE, membersOf, type Membership } from '@estiva-app/conversatio
 import { personOf } from './agentOwners'
 import { queryRelay } from './bridge'
 import { readFrom } from './readFrom'
+import { RelayReadError } from './relayRead'
 import type { RelaySeam } from './stars'
 
 const KIND_COMMENT = 1111
@@ -71,8 +72,10 @@ export async function fetchChangesNaming(
   from: 'copy' | Parameters<typeof queryRelay>[4] = 'click',
 ): Promise<SignedEvent[] | undefined> {
   const filters = [{ kinds: [KIND_CHANGE], '#a': files, '#p': [seam.pubkey] }]
-  const { ok, events } = await (from === 'copy'
+  const { ok, events, reason } = await (from === 'copy'
     ? readFrom('copy', seam.relayUrl, filters, seam.accessToken, seam.pubkey)
     : queryRelay(seam.relayUrl, filters, seam.accessToken, seam.pubkey, from))
+  // Thrown with what the relay said, so a first read can wait out a busy one (PEE-89).
+  if (!ok && from !== 'copy' && reason) throw new RelayReadError(reason)
   return ok ? events : undefined
 }

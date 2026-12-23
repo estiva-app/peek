@@ -68,6 +68,26 @@ describe('useMembershipSync', () => {
     expect([...result.current.muted]).toEqual([OTHER])
   })
 
+  it('waits out a relay that gives no answer on its first read, rather than until the next refresh (PEE-89)', async () => {
+    vi.useFakeTimers()
+    try {
+      const back = Date.now() + 19_000
+      const orAway = <T,>(answer: T) => async () => {
+        if (Date.now() < back) throw new TypeError('Failed to fetch')
+        return answer
+      }
+      relay.fetchMembership.mockImplementation(orAway(membershipRead([[FILE, { member: true, since: 5 }]])))
+      relay.fetchMutes.mockImplementation(orAway({ state: 'present', keys: [OTHER] }))
+      const { result } = renderHook(() => useMembershipSync(RELAY))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(18_000)))
+      expect(result.current.state).toBe('unknown')
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(result.current.state).toBe('known')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('stays unknown while a read does not answer', async () => {
     relay.fetchMembership.mockResolvedValue(undefined)
     const { result } = renderHook(() => useMembershipSync(RELAY))

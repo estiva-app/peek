@@ -26,7 +26,7 @@ const relay = vi.hoisted(() => ({
 }))
 vi.mock('./useTopicsColumn', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('./useTopicsColumn')),
-  useReadableTopics: () => ({ topics: relay.topics, loading: relay.loading, failed: false, signedOut: false }),
+  useReadableTopics: () => ({ topics: relay.topics, loading: relay.loading, failed: false, missing: [], signedOut: false }),
 }))
 // The teams' read, which hands every link and list its marks as it lands (`useTeams.marks.test.tsx` covers the real one).
 vi.mock('./useTeams', async () => {

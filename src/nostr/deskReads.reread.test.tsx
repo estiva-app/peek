@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { RelaySeam } from './openWork'
 
-type Answer = { state: 'unreachable' } | { state: 'absent' } | Error
+type Answer = { state: 'unreachable'; reason?: string } | { state: 'absent' } | Error
 const relayAnswers: Answer[] = []
 let relayReads = 0
 const answer = async (_seam: RelaySeam, source: 'copy' | 'relay' = 'relay') => {
@@ -73,6 +73,32 @@ describe.each([
     await act(async () => void window.dispatchEvent(new Event('focus')))
     await pass()
     expect(relayReads).toBe(3)
+  })
+
+  it.each([
+    ['gives no answer', new TypeError('Failed to fetch') as Answer],
+    ['says it is busy', { state: 'unreachable', reason: 'error: relay busy' } as Answer],
+  ])('a relay that %s is waited out on the first read, and never said (PEE-89)', async (_case, away) => {
+    relayAnswers.push(away, away, { state: 'absent' })
+    const { result } = renderHook(() => useSync('wss://relay.test'))
+    await pass()
+    expect(result.current).toMatchObject({ state: 'unknown', failed: false })
+    await pass(12_000)
+    expect(relayReads).toBe(3)
+    expect(result.current).toMatchObject({ state: 'absent', failed: false })
+  })
+
+  it('still away after half a minute it says so, and then asks once each refresh (PEE-89)', async () => {
+    for (let n = 0; n < 40; n++) relayAnswers.push(new TypeError('Failed to fetch'))
+    const { result } = renderHook(() => useSync('wss://relay.test'))
+    await pass(31_000)
+    expect(result.current.failed).toBe(true)
+    const asked = relayReads
+    await pass(REFRESH_INTERVAL_MS)
+    expect(relayReads).toBe(asked + 1)
+    await pass(REFRESH_INTERVAL_MS)
+    expect(relayReads).toBe(asked + 2)
+    expect(result.current.failed).toBe(true)
   })
 
   it('“Try again” asks at once, and is waiting rather than failed until the answer', async () => {

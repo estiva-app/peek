@@ -63,6 +63,7 @@ import {
   type FileComment,
   type FileThreads,
 } from '@/nostr/foreign'
+import { waitingOutAway } from '@/nostr/relayAway'
 import { relayFailureKind as relayFailureKindOf } from '@/nostr/relayRead'
 import { holdWhileChanging } from '@/nostr/writeWait'
 
@@ -335,7 +336,8 @@ export function useRouteWords(): RouteWords {
   useEffect(() => {
     const v = viewer()
     if (!v) return
-    routeWordsAsViewer(v.relayUrl, v.token).catch(() => {})
+    // Read once a load: every link stays the long `/o/` form for good without them, so an outage is waited out (PEE-89).
+    waitingOutAway(() => routeWordsAsViewer(v.relayUrl, v.token)).catch(() => {})
   }, [viewer])
   return useSyncExternalStore(subscribeRouteWords, currentRouteWords, currentRouteWords)
 }
@@ -1224,8 +1226,15 @@ export function useResolvedReferences(
      * never the open read with text. Held apart from the whole answer.
      */
     withoutText?: boolean
+    /**
+     * The first read of a screen's list (PEE-89). While `waits()`, it waits out a relay that gives no answer
+     * (`waitingOutAway`). A file whose read failed is left out, rather than `null` for "resolved to nothing", and
+     * `settled` hears whether one did; a new `round` asks again for what is not held.
+     */
+    first?: { waits: () => boolean; settled: (failed: boolean) => void; round: number }
   },
 ): Record<string, ForeignObject | null> {
+  const { waits, settled, round } = options?.first ?? {}
   const live = options?.live ?? false
   const archivedWith = options?.archivedWith ?? false
   const roots = options?.roots ?? false
@@ -1259,7 +1268,10 @@ export function useResolvedReferences(
       const held = heldObjects.peek(heldKey(pubkey, ref, archivedWith, roots, withoutText))
       return held?.value === undefined || Date.now() - held.at >= HELD_OBJECT_FRESH_MS
     })
-    if (!ask.length) return
+    if (!ask.length) {
+      if (refs.length) settled?.(false)
+      return
+    }
     let cancelled = false
     let answered = false
     /*
@@ -1285,9 +1297,12 @@ export function useResolvedReferences(
     */
     const keyOf = (ref: string) => heldKey(pubkey, ref, archivedWith, roots, withoutText)
     const unasked = ask.filter((ref) => !referencesInFlight.has(keyOf(ref)))
-    const read: Promise<Record<string, ForeignObject | null>> = unasked.length
-      ? resolveObjects(unasked, 'relay', readOptionsOf(archivedWith, withoutText))
-      : Promise.resolve({})
+    const askRelay = () => resolveObjects(unasked, 'relay', readOptionsOf(archivedWith, withoutText))
+    const read: Promise<Record<string, ForeignObject | null>> = !unasked.length
+      ? Promise.resolve({})
+      : unheld.length && waits?.()
+        ? waitingOutAway(askRelay)
+        : askRelay()
     for (const ref of unasked) {
       const key = keyOf(ref)
       const one = read.then((objects) => objects[ref] ?? null)
@@ -1306,30 +1321,33 @@ export function useResolvedReferences(
       }).catch(() => {})
     }
     let failed = false
+    const unanswered = new Set<string>()
     Promise.all(
       ask.map((ref) =>
         (referencesInFlight.get(keyOf(ref)) ?? read.then((objects) => objects[ref] ?? null)).then(
           (value) => [ref, value] as const,
           () => {
             failed = true
+            unanswered.add(ref)
             return [ref, null] as const
           },
         ),
       ),
     )
-      .then((entries) => Object.fromEntries(entries))
+      .then((entries) => Object.fromEntries(settled ? entries.filter(([ref]) => !unanswered.has(ref)) : entries))
       // One setState for the whole body rather than one per reference: a
       // message with four mentions should not lay out four times.
       .then((objects) => {
         if (cancelled) return
         answered = true
+        settled?.(failed)
         // A failed read is no answer: what the copy drew stays drawn (Open work's rows, offline or refused; aec00dfc).
         setObjects((prev) => (failed ? { ...objects, ...Object.fromEntries(Object.entries(prev).filter(([, value]) => value)) } : objects))
       })
     return () => {
       cancelled = true
     }
-  }, [key, resolveObjects, pubkey, archivedWith, roots, withoutText])
+  }, [key, resolveObjects, pubkey, archivedWith, roots, withoutText, waits, settled, round])
 
   /*
     A held object is asked again when its file changes (`followHeld`), so it is
