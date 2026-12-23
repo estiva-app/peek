@@ -60,10 +60,12 @@
  * kinds — which SPEC §7.3 has no way to rank. Copy the existing key in, or run
  * from the checkout that holds it.
  *
- * It takes a signer rather than reading a key file so that whichever identity
- * is granted can be handed in without editing this.
+ * **That key signs and publishes the manifest, and nothing else.** Every read
+ * here is QA-1's (`test-person.ts`): an app's own key may do no more than
+ * publish the app's description.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-apps-own-key-may-only-publish-its-description.md
  */
-import { KIND, Relay, addrToNaddr, signEvent, publicKeyFromSecret, toNostrSeconds } from '@estiva-app/protocol'
+import { KIND, Relay, addrToNaddr, secretKeySigner, signEvent, publicKeyFromSecret, toNostrSeconds } from '@estiva-app/protocol'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -74,6 +76,7 @@ import {
   resolveForeignObject,
   type QueryFn,
 } from '@estiva-app/interop'
+import { testPerson } from './test-person'
 
 const RELAY_URL = process.env.RELAY_URL ?? 'http://localhost:3000'
 const KEY_FILE = new URL('../.manifest-key', import.meta.url).pathname
@@ -295,12 +298,12 @@ async function main() {
   }
 
   const identity = manifestIdentity()
-  const signer = { pubkey: identity.pubkey, sign: async (e: UnsignedEvent) => signEvent(e, identity.secretKeyHex) }
-  const relay = new Relay(RELAY_URL, signer as never)
+  // Signed in before anything is published, so a run that cannot check the manifest does not send it.
+  const relay = new Relay(RELAY_URL, await testPerson(RELAY_URL))
   console.log(`manifest ${identity.pubkey.slice(0, 16)}…  (31990:<pubkey>:${MANIFEST_D_TAG})\n`)
 
   const event = buildManifest(identity.pubkey, Date.now(), APP_URL)
-  const published = await relay.publish(signEvent(event, identity.secretKeyHex))
+  const published = await new Relay(RELAY_URL, secretKeySigner(identity.secretKeyHex)).publish(signEvent(event, identity.secretKeyHex))
   check('the relay accepts kind:31990', published.ok, published.reason ?? '')
   if (!published.ok) process.exit(1)
 
