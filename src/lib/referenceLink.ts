@@ -98,6 +98,9 @@ export function referenceLink(
     }
   }
 
+  // No app the workspace added opens it (fb6e45f8): its page here, which says so. Never the host its link was written on.
+  if (object.unclaimed) return object.naddr ? { place: 'file', href: `/o/${object.naddr}` } : null
+
   return object.openUrl ? { place: 'app', href: object.openUrl } : null
 }
 

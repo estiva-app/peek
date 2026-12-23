@@ -21,7 +21,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { SignedEvent } from '@estiva-app/protocol'
-import { declaredKinds, filePath, rememberRouteWords, routeWordsOf } from '@/lib/objectUrl'
+import { fallbackKinds, filePath, rememberRouteWords, routeWordsOf } from '@/lib/objectUrl'
 
 const RELAY_URL = (process.env.RELAY_URL ?? 'https://estiva.estiva.app').replace(/\/+$/, '')
 const AGENT_DIR = process.env.ESTIVA_AGENT_DIR ?? join(homedir(), 'estiva-agent-main')
@@ -60,10 +60,10 @@ async function main() {
   console.log(`relay ${RELAY_URL}: ${manifests.length} manifests`)
   console.log('words  ', JSON.stringify(words.byWord))
   console.log('by kind', JSON.stringify(words.byKind))
-  console.log('fallback kinds', declaredKinds(words).join(', '))
+  console.log('fallback kinds', fallbackKinds(words).join(', '))
 
   const resolve = async (word: string, d: string) => {
-    const kinds = words.byWord[word] ?? declaredKinds(words)
+    const kinds = words.byWord[word] ?? fallbackKinds(words)
     const [found] = await relay.query([{ kinds: [...kinds], '#d': [d], limit: 1 }])
     const label = found ? `${found.kind}:${found.pubkey.slice(0, 8)}…:${d}  "${titleOf(found)}"` : 'nothing'
     console.log(`\n/${word}/…-${d}\n  kinds ${kinds.join(',')} → ${label}`)

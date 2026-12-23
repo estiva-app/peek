@@ -17,6 +17,11 @@ const NADDR = `nostr:${addrToNaddr(TOPIC, [])}`
 const EVENT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9011223344556677889900aabbccddeeff'
 const NEVENT = `nostr:${encodeNevent({ id: EVENT, relays: [], kind: 9 })}`
 
+// A page of an app the workspace removed, whose link the message still records.
+const REMOVED = `30842:${RELAY}:0212db6d-bcbf-40d0-890e-f4f056db2f5d`
+const REMOVED_NADDR = `nostr:${addrToNaddr(REMOVED, [])}`
+const REMOVED_URL = 'https://leaf.estiva.app/document/agenda-0212db6d-bcbf-40d0-890e-f4f056db2f5d'
+
 const asked: string[][] = []
 
 vi.mock('@/api', () => ({
@@ -26,13 +31,16 @@ vi.mock('@/api', () => ({
   TOPICS: [{ id: '7', title: 'Updates on the new office layout', isResolved: false }],
   APP_FILES: [],
   DOCUMENT_FILES: [],
-  useLinkResolver: () => () => undefined,
+  // Nothing the reader answers by itself: a link names the file the message records (interop's `knownIn`), or nothing.
+  useLinkResolver: (_urls: string[], recorded: readonly string[] = []) => (url: string) => recorded.find((address) => url.endsWith(address.split(':')[2]!)),
   useResolvedReferences: (refs: string[]) => {
     asked.push(refs)
     return Object.fromEntries(
       refs.map((ref) => [
         ref,
-        ref === NADDR
+        ref === REMOVED_NADDR
+          ? { ref: REMOVED, address: REMOVED, naddr: REMOVED_NADDR.slice(6), eventId: 'e'.repeat(64), kind: 30842, widget: 'card', noun: 'document', unclaimed: true, slots: { title: { value: 'Agenda' } }, meta: [], comments: [], actions: [], viaRecommendation: false }
+          : ref === NADDR
           ? { ref: TOPIC, eventId: 'e'.repeat(64), kind: 39000, widget: 'card', slots: { title: { value: 'Office layout (renamed)' } }, meta: [], comments: [], actions: [], viaRecommendation: true }
           : null,
       ]),
@@ -51,6 +59,18 @@ import { MessageBody } from './MessageBody'
 
 const show = (body: string) =>
   render(<MessageBody body={body} />).container
+
+describe('a link to a file whose app the workspace removed (fb6e45f8)', () => {
+  it('is still the file’s chip in a message that records the file, and opens its page in Peek', () => {
+    const c = render(<MessageBody body={`see ${REMOVED_URL} today`} recorded={[REMOVED]} />).container
+    expect(c.textContent).toContain('see Agenda today')
+    expect([...c.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([`/o/${REMOVED_NADDR.slice(6)}`])
+  })
+
+  it('is a plain address in a message that records no file', () => {
+    expect(show(`see ${REMOVED_URL} today`).textContent).toContain(REMOVED_URL)
+  })
+})
 
 describe('a topic or a message in a message body', () => {
   it('draws a topic address as the title the topic has now', () => {

@@ -87,6 +87,7 @@ export function TopicActivity({
             resolutionMessage={conv.resolutionMessage}
             urgentMentions={conv.urgentMentions}
             parts={conv.parts}
+            recorded={conv.nostrReferences}
             embeds={conv.embeds}
             ownFile={conv.ownFile}
             here={here}

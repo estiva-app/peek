@@ -95,10 +95,12 @@ export function restoreActionOf(file: Pick<ForeignObject, 'actions' | 'slots' | 
  * another Folder — a Folder lists addresses, whatever app owns them — and one
  * whose manifest declares a parent can also be put under another file. Whether
  * a Folder may be left or entered is the move's to answer (FOL-10), with a
- * reason, not the menu's.
+ * reason, not the menu's. A file no app here opens takes comments and nothing
+ * else (fb6e45f8): what moves an issue is its project, and that action left
+ * with its app.
  */
-export function canMove(file: Pick<ForeignObject, 'address' | 'naddr'> | null | undefined): boolean {
-  return !!file?.address && !!file.naddr
+export function canMove(file: Pick<ForeignObject, 'address' | 'naddr' | 'unclaimed'> | null | undefined): boolean {
+  return !!file?.address && !!file.naddr && !file.unclaimed
 }
 
 /** True when the file offers at least one control, so a menu is worth drawing. */

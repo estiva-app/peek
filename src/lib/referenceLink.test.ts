@@ -34,6 +34,12 @@ const object = (overrides: Partial<ForeignObject>): ForeignObject =>
   }) as ForeignObject
 
 describe('referenceLink', () => {
+  it('a file no app here opens leads to its page in Peek, never to a removed app’s site (fb6e45f8)', () => {
+    const address = `30851:${RELAY_KEY}:${UUID}`
+    const file = object({ kind: 30851, address, naddr: addrToNaddr(address, []), unclaimed: true, openUrl: 'https://ship.estiva.app/o/x' })
+    expect(referenceLink(`nostr:${file.naddr}`, file)).toEqual({ place: 'file', href: `/o/${file.naddr}` })
+  })
+
   it('a topic leads to the path the app owns for it, slug and all', () => {
     const link = referenceLink(
       TOPIC_URI,

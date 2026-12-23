@@ -67,6 +67,8 @@ interface ReplyCardProps {
   urgentMentions?: string[]
   /** The blocks of other objects the reply shows (SPEC §13.6.1, COM-2). */
   parts?: { address: string; block: string; anchor?: true }[]
+  /** The files the reply names, by its `a` tags: a removed app's link keeps its chip by them (fb6e45f8). */
+  recorded?: readonly string[]
   /** The cards its author asked for (SPEC §13.6.2). */
   embeds?: readonly Embed[]
   /** The file the comment is on (its `A` and `O`): a line that is only a link to it draws nothing (ONE-11). */
@@ -112,6 +114,7 @@ export function ReplyCard({
   onResolutionChange,
   urgentMentions,
   parts,
+  recorded,
   embeds,
   ownFile,
   nostrEventId,
@@ -239,6 +242,7 @@ export function ReplyCard({
         body={bodyState}
         urgentMentions={urgentMentions}
         parts={parts}
+        recorded={recorded}
         embeds={embeds}
         authorName={authorName}
         ownFile={ownFile}

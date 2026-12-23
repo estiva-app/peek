@@ -241,15 +241,17 @@ export function knownLinkTarget(url: string): string | undefined {
  * What each of these app links names, for a reader's `cardsIn` (SPEC §13.6.2):
  * a `LinkResolver` that answers from what has come back, and is replaced as
  * more does, so the message draws again. A link not answered yet names nothing.
+ * `recorded` is the files the message itself names (its `a` tags): a link whose
+ * app was removed still names its file by them (interop's `knownIn`, SPEC §7.7).
  */
-export function useLinkResolver(urls: readonly string[]): (url: string) => string | undefined {
+export function useLinkResolver(urls: readonly string[], recorded: readonly string[] = []): (url: string) => string | undefined {
   const key = urls.join('\n')
   const version = useSyncExternalStore(onLinksChanged, linksVersion)
   useEffect(() => {
     // Asked again on a change: a read that failed may be asked again, and a known link costs nothing.
     if (key) askLinks(key.split('\n')).catch(() => {})
   }, [key, version])
-  return (url: string) => knownCardValue(url)
+  return (url: string) => readerFor(heldToken())?.knownIn(recorded.map((address) => ['a', address]))(url)
 }
 
 /** At most this many of a preview's links are asked about: a preview is a line, and each link is a read. */

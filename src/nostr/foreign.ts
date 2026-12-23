@@ -21,7 +21,7 @@
  */
 import type { ReadLane } from '@estiva-app/platform'
 import type { StoredToken } from '@/auth/estivaId'
-import { declaredKinds, rememberRouteWords, routeWordsOf, type RouteWords } from '@/lib/objectUrl'
+import { fallbackKinds, rememberRouteWords, routeWordsOf, type RouteWords } from '@/lib/objectUrl'
 import { DELETED_FIELD } from '@/lib/fileControls'
 import { listsFile } from '@/lib/listing'
 import { isStartConversation, type CreatableKindRead } from '@/lib/liveAction'
@@ -56,8 +56,6 @@ import {
   SUMMARY_FIELD,
   KIND_BARE_FILE,
   KIND_NAMED_FILE,
-  HIGHLIGHT_TYPE,
-  ARTIFACT_TYPE,
   KIND_CHANNEL_METADATA,
   linkReader,
   urlPatternsOf,
@@ -396,7 +394,7 @@ export async function routeWordsAsViewer(relayUrl: string, token: StoredToken): 
  * author. This is the one `#d` query that recovers it, on the same footing as
  * the link reader's (`linkReaderAsViewer`): one `(kind, pubkey)` must hold the `d`
  * over the word's kinds, and two holders answer nothing. A word no manifest declares is resolved over every kind any of them
- * does (§7.7 rule 4) — and never as a bare `#d`, because a Folder's 39000 and
+ * does and every file kind (§7.7 rule 4) — and never as a bare `#d`, because a Folder's 39000 and
  * its 30890 share one uuid (§7.4's correction) and a bare `#d` could answer
  * with either. The `d` is returned as given rather than read back off the
  * event, so the address the page then resolves is the one the link named.
@@ -414,13 +412,24 @@ export async function fileAddressAsViewer(
 ): Promise<string | null> {
   const query = viewerQuery(relayUrl, token, lane)
   const words = routeWordsOf(await urlManifests(query))
-  const kinds = words.byWord[word.toLowerCase()] ?? declaredKinds(words)
-  // Asks for two: a `d` two authors (or two kinds) hold names nothing (§13.1, OPT-19), as the pasted-link readers
-  // below — `limit: 1` would open whichever answered first, so a member who published the same `(kind, d)` later
-  // could take the page a link opens (LTX-6 security review).
-  const found = await query([{ kinds: [...kinds], '#d': [identifier], limit: 2 }])
-  const holders = new Set(found.map((event) => `${event.kind}:${event.pubkey}`))
-  return holders.size === 1 ? `${[...holders][0]}:${identifier}` : null
+  const kinds = words.byWord[word.toLowerCase()] ?? fallbackKinds(words)
+  // Asks for one more than one author can hold: a `d` two authors hold names nothing (§13.1, OPT-19), as the
+  // pasted-link readers below — `limit: 1` would open whichever answered first, so a member who published the same
+  // `(kind, d)` later could take the page a link opens (LTX-6 security review).
+  return oneFileOf(await query([{ kinds: [...kinds], '#d': [identifier], limit: kinds.length + 1 }]), identifier, query)
+}
+
+/**
+ * The address of the one file these records of a `d` are, or null when they name no one file: two authors hold it, or
+ * kinds a file never changes between. One author's file that changed its form (a To-do that became an issue) holds its
+ * `d` under both kinds, and is what it is now (§6.15).
+ */
+async function oneFileOf(found: readonly SignedEvent[], d: string, read: QueryFn): Promise<string | null> {
+  const [first] = found
+  if (!first || found.some((held) => held.pubkey !== first.pubkey)) return null
+  if (found.every((held) => held.kind === first.kind)) return `${first.kind}:${first.pubkey}:${d}`
+  if (found.some((held) => !FILE_KINDS.includes(held.kind) || held.kind === PROJECT_KIND)) return null
+  return (await openFile(read, { kind: first.kind, pubkey: first.pubkey, d }, { text: false }))?.address ?? null
 }
 
 /**
@@ -1821,8 +1830,8 @@ export async function placeForReferenceAsViewer(
       rule 3). Of the named files (30852), a highlight is drawn here as every
       app draws it (THEJ-1), and an Artifact as a Leaf page is: its team, its
       threads and Open in Leaf, where the whole page is drawn (Miky, 16 Dec,
-      6d75ae75); any other named type resolves to nothing, so its page says
-      Peek cannot open it.
+      6d75ae75). Any other named type has its page too: its own app's reading,
+      or, when no app here opens it, its title and type (fb6e45f8).
       why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-app-shows-a-highlight-as-it-shows-a-conversation.md
       why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
 
@@ -1832,7 +1841,8 @@ export async function placeForReferenceAsViewer(
     if (PEEK_DRAWS.includes(pointer.kind) && pointer.identifier) {
       const opened = await openFile(viewerQuery(relayUrl, token), { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: false })
       const file = opened?.root
-      const drawn = file && PEEK_DRAWS.includes(file.kind) && (file.kind !== KIND_NAMED_FILE || file.tags.some((t) => t[0] === 'k' && (t[1] === HIGHLIGHT_TYPE || t[1] === ARTIFACT_TYPE)))
+      // A named file names its one type; with none, or two, it is malformed and no page can say what it is (SPEC §6.1).
+      const drawn = file && PEEK_DRAWS.includes(file.kind) && (file.kind !== KIND_NAMED_FILE || file.tags.filter((t) => t[0] === 'k' && t[1]).length === 1)
       const folder = drawn ? folderOf(file) : null
       return folder && opened ? { folder, file: opened.address } : null
     }
