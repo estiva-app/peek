@@ -14,7 +14,12 @@ interface Reply {
   error?: string
 }
 
-const signer = vi.hoisted(() => ({ signedIn: null as string | null, pages: new Set<(reply: Reply) => void>() }))
+const signer = vi.hoisted(() => ({
+  signedIn: null as string | null,
+  /** Whom it said is signed in, in order. */
+  said: [] as string[],
+  pages: new Set<(reply: Reply) => void>(),
+}))
 
 vi.mock('@estiva-app/identity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@estiva-app/identity')>()),
@@ -23,8 +28,10 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
     return {
       send: ({ id, method }: { id: string; method: string }) =>
         queueMicrotask(() => {
-          if (!signer.signedIn) deliver({ id, error: 'not_signed_in' })
-          else deliver({ id, result: method === 'connect' ? 'ack' : signer.signedIn })
+          if (!signer.signedIn) return deliver({ id, error: 'not_signed_in' })
+          if (method === 'connect') return deliver({ id, result: 'ack' })
+          signer.said.push(signer.signedIn)
+          deliver({ id, result: signer.signedIn })
         }),
       listen: (on: (reply: Reply) => void) => {
         deliver = on
@@ -53,6 +60,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   signer.signedIn = null
+  signer.said = []
   assign.mockClear()
   sessionStorage.clear()
   localStorage.clear()
@@ -70,21 +78,30 @@ const signInScreen = () =>
     </AuthGate>,
   )
 
-/** Somebody taps in another app: Estiva ID's signer says so, unasked. */
-const signsIn = (person: string) =>
+/** Long enough for the app to leave once it was answered: leaving takes one digest, made off this thread. */
+const settle = () =>
   act(async () => {
-    signer.signedIn = person
-    for (const deliver of [...signer.pages]) deliver({ result: 'signed_in' })
     await new Promise((resolve) => setImmediate(resolve))
     await crypto.subtle.digest('SHA-256', new Uint8Array(1024))
     await new Promise((resolve) => setImmediate(resolve))
   })
+
+/** Somebody taps in another app: Estiva ID's signer says so, unasked. */
+const signsIn = async (person: string) => {
+  signer.signedIn = person
+  act(() => {
+    for (const deliver of [...signer.pages]) deliver({ result: 'signed_in' })
+  })
+  await settle()
+}
 
 it('goes back to the topic it was on, asking nothing, once its own person signs in; not for somebody else', async () => {
   endSignInSignedOutOfEstivaId()
   signInScreen()
 
   await signsIn(BEN)
+  await vi.waitFor(() => expect(signer.said).toContain(BEN))
+  await settle()
   expect(assign).not.toHaveBeenCalled()
 
   await signsIn(ANA)
