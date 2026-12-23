@@ -27,10 +27,19 @@ vi.mock('./useTopicsColumn', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('./useTopicsColumn')),
   useReadableTopics: () => ({ topics: relay.topics, loading: false, failed: false, signedOut: false }),
 }))
-vi.mock('./useTeams', async () => ({
-  ...(await vi.importActual<Record<string, unknown>>('./useTeams')),
-  useTeams: () => ({ teams: relay.teams, failed: false, reload: async () => {} }),
-}))
+// The teams' read, which hands every link and list its marks as it lands (`useTeams.marks.test.tsx` covers the real one).
+vi.mock('./useTeams', async () => {
+  const { useEffect } = await import('react')
+  const { knowSpaces } = await import('@/lib/knownSpaces')
+  return {
+    ...(await vi.importActual<Record<string, unknown>>('./useTeams')),
+    useTeams: () => {
+      const teams = relay.teams as { listed: { address: string; space: boolean }[] }[] | null
+      useEffect(() => knowSpaces(new Set((teams ?? []).flatMap((team) => team.listed.flatMap((entry) => (entry.space ? [entry.address] : []))))), [teams])
+      return { teams, failed: false, reload: async () => {} }
+    },
+  }
+})
 vi.mock('@/nostr/foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/nostr/foreign')),
   fileCandidatesAsViewer: (files: unknown, tier: number) => relay.files(files, tier),
