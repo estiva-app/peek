@@ -7,7 +7,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { Team } from '@/api'
 
-const read = vi.hoisted(() => ({ topics: { failed: false, missing: [] as string[] } }))
+const read = vi.hoisted(() => ({ teamsRead: true, topics: { failed: false, missing: [] as string[] } }))
 const PK = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46'
 const ENGINEERING = {
   id: 'eng', name: 'Engineering', archived: false, company: false, private: false, admins: [], members: [],
@@ -16,7 +16,7 @@ const ENGINEERING = {
 
 vi.mock('@/api', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@/api')),
-  useTeams: () => ({ teams: [ENGINEERING], failed: false }),
+  useTeams: () => ({ teams: read.teamsRead ? [ENGINEERING] : null, failed: false }),
   useTeamTopics: () => ({ topics: new Map(), loading: false, signedOut: false, ...read.topics }),
   useTeamChatNews: () => ({ unread: {}, news: {}, tones: {} }),
   useConversationBadges: () => ({ unread: {}, news: {}, tones: {} }),
@@ -39,6 +39,14 @@ it.each([
   mount()
   expect(screen.getByRole('link', { name: 'Engineering' })).toBeInTheDocument()
   expect(screen.getByText(SAYS)).toBeInTheDocument()
+})
+
+it('no team has come yet when the topics give up: it says so, rather than loading on', () => {
+  read.teamsRead = false
+  read.topics = { failed: true, missing: [] }
+  mount()
+  expect(screen.getByText('Couldn’t load your teams. Reload to try again.')).toBeInTheDocument()
+  read.teamsRead = true
 })
 
 it('every topic read: nothing is said', () => {
