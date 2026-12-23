@@ -9,7 +9,7 @@ import { currentObservation, recordReadFailure, resetFreshnessForTests } from '.
 import type { ReconcileOutcome, SignedEvent } from '@estiva-app/protocol'
 import { LIST_RECONCILE_STANDS_MS, queryRelay, setSocketReader } from './bridge'
 import { copyLeftHolding as leaveCopy } from '@/test/copyOnDevice'
-import { copyToCatchUp, resetDeviceCopyForTest } from './deviceCopy'
+import { copyToCatchUp, readFromCopy, resetDeviceCopyForTest } from './deviceCopy'
 import { forgetRelayInfo } from './relayInfo'
 import { createPeekSocketReader as createSocketReader } from './socketRead'
 import { createFrameShaper, FRAMES_PER_WINDOW, resetSocketFrames } from './socketFrames'
@@ -81,6 +81,34 @@ afterEach(() => {
   forgetRelayInfo()
   vi.unstubAllGlobals()
   resetSocketFrames()
+})
+
+describe('an answer that arrives late does not bring back a file a newer one left out (LEAFO-11)', () => {
+  const list = (...files: string[]) => [{ kinds: [30850], '#d': files, fields: 'newest' }]
+  const file = (i: number, d: string): SignedEvent => ({ ...message(i), kind: 30850, tags: [['d', d]] })
+
+  it('the copy lists the file that is still there, and says nothing of the one that went', async () => {
+    const [plan, gone] = [file(1, 'plan'), file(2, 'gone')]
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const both = JSON.stringify(['plan', 'gone'])
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: { body?: string }) => {
+      if (!init?.body) return new Response(JSON.stringify({ supported_nips: [1, 11] }))
+      if (!init.body.includes(both)) return new Response('[]')
+      await held
+      return new Response(JSON.stringify([plan, gone]))
+    }))
+    await copyLeftHolding([{ kinds: [9], '#h': [ROOM] }], [message(1)])
+    await copyToCatchUp('https://relay', ME)
+
+    const late = queryRelay('https://relay', list('plan', 'gone'), 'token', ME)
+    await queryRelay('https://relay', list('gone'), 'token', ME)
+    release()
+    expect((await late).events).toHaveLength(2)
+
+    await vi.waitFor(async () => expect(await readFromCopy('https://relay', list('plan'), ME)).toEqual([plan]))
+    expect((await readFromCopy('https://relay', list('gone'), ME)) ?? []).toEqual([])
+  })
 })
 
 describe('reopening Peek asks the relay only for what changed (THE-6)', () => {

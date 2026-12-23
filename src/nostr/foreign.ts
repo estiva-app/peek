@@ -633,8 +633,10 @@ export async function resolveObjectFromCopy(
 
 /**
  * `[`'s search tier (PEE-21): the files whose current title holds `text`, as
- * this viewer can read them. Rejects on a refused read, which the search
- * answers as no hits for a while.
+ * this viewer can read them. Waits out the relay's per-minute limit, as every
+ * read a person asks for does (`viewerQuery`): refused and given up on, it left
+ * ⌘K with no file and no word why (PEE-129). Rejects on any other refusal,
+ * which the search answers as no hits for a while.
  */
 export async function searchFileReferencesAsViewer(text: string, relayUrl: string, token: StoredToken): Promise<ReferenceCandidate[]> {
   /*
@@ -645,7 +647,7 @@ export async function searchFileReferencesAsViewer(text: string, relayUrl: strin
   // `types`: highlights and Artifacts, each asked by its `#k`, as Leaf's ⌘K asks them (6d75ae75).
   const [searched, types] = await Promise.all([searchedKinds(), searchedNamedTypes()])
   const byFields = searched.length
-    ? { kinds: [...searched], types, query: (filters: Record<string, unknown>[]) => queryRelayWithMatches(relayUrl, filters, token.accessToken, token.pubkey) }
+    ? { kinds: [...searched], types, query: (filters: Record<string, unknown>[]) => waitingOut(() => queryRelayWithMatches(relayUrl, filters, token.accessToken, token.pubkey)) }
     : undefined
   return searchFileReferences(text, viewerQuery(relayUrl, token), { cache: manifests, ...(byFields ? { byFields } : {}) })
 }

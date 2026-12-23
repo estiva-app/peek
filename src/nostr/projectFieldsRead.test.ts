@@ -27,6 +27,7 @@ import {
   searchFileReferencesAsViewer,
 } from './foreign'
 import { forgetSearchedKinds } from './projectFields'
+import { relayBudget } from './relayBudget'
 import { relayTimes } from '@/test/listRead'
 
 const AUTHOR = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46'
@@ -171,6 +172,41 @@ describe('a team’s projects', () => {
     const asked = queryRelayWithMatches.mock.calls.flatMap(([, filters]) => filters as Record<string, unknown>[])
     const named = asked.find((f) => (f.kinds as number[] | undefined)?.includes(30852) && String(f.search).includes('zephyrquartz'))
     expect(named?.['#k']).toEqual(['osnova.highlight', 'osnova.artifact'])
+  })
+})
+
+describe('a search the relay refuses', () => {
+  const named = event(30850, [['d', B.split(':')[2]], ['name', 'Quarterly plan for the roof'], ['h', FOLDER]])
+  const found = { events: [named], matches: [{ a: B, match: { fields: ['title'] } }] }
+  const search = () => searchFileReferencesAsViewer('quarterly plan for the roof', 'https://relay.test', token)
+
+  beforeEach(() => {
+    relaySearchesProjects()
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    queryRelayWithMatches.mockReset()
+    queryRelayWithMatches.mockResolvedValue({ events: [], matches: [] })
+    relayBudget.reset()
+    vi.useRealTimers()
+  })
+
+  it('for the per-minute limit is asked again after the wait the relay names, and finds the file (PEE-129)', async () => {
+    queryRelayWithMatches.mockRejectedValueOnce(new Error('query failed: rate-limited: quota exceeded; retry in 8s')).mockResolvedValue(found)
+    let titles: string[] | undefined
+    const asked = search().then((rows) => (titles = rows.map((row) => row.title)))
+    asked.catch(() => undefined)
+
+    await vi.advanceTimersByTimeAsync(7_900)
+    expect(queryRelayWithMatches).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(titles).toEqual(['Quarterly plan for the roof'])
+  })
+
+  it('for any other reason fails at once', async () => {
+    queryRelayWithMatches.mockRejectedValue(new Error('query failed: restricted: not yours to read'))
+    await expect(search()).rejects.toThrow('restricted')
+    expect(queryRelayWithMatches).toHaveBeenCalledTimes(1)
   })
 })
 
