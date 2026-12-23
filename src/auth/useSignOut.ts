@@ -27,6 +27,10 @@
  */
 import { useCallback } from 'react'
 import { beginSignOut } from './estivaId'
+import { leaveSignOutNote } from '@estiva-app/identity'
+import { ESTIVA_ID_ORIGIN } from './sessionKey'
+import { forgetKept } from './forgetKept'
+import { forgetTyped } from './forgetTyped'
 import { clearDeviceCopy } from '@/nostr/deviceCopy'
 import { forgetKeyAnswered } from '@/nostr/deviceKeys'
 
@@ -37,6 +41,12 @@ export function useSignOut(): () => void {
   // waits at most a second, so a stuck IndexedDB never keeps anyone signed in.
   return useCallback(() => {
     forgetKeyAnswered()
-    void clearDeviceCopy().then(() => beginSignOut())
+    forgetTyped()
+    // First, so a tab closed during the clear has signed the person out all the same.
+    leaveSignOutNote(ESTIVA_ID_ORIGIN)
+    void clearDeviceCopy().then(() => {
+      forgetKept()
+      beginSignOut()
+    })
   }, [])
 }

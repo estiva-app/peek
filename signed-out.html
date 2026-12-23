@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Estiva ID reads this before it sends the tab here: an address without it is passed over. -->
+    <meta name="signed-out-page" content="1" />
+    <meta name="robots" content="noindex" />
+    <title>Signed out</title>
+    <!-- Sent back whatever happens to the script. -->
+    <meta http-equiv="refresh" content="1;url=https://id.estiva.app/logout/next" />
+    <script type="module" src="/src/auth/signedOutPage.ts"></script>
+  </head>
+  <body></body>
+</html>

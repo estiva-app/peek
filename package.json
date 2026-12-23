@@ -22,8 +22,8 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
-    "@estiva-app/conversation": "^0.65.0",
-    "@estiva-app/identity": "^0.13.1",
+    "@estiva-app/conversation": "^0.66.0",
+    "@estiva-app/identity": "^0.14.0",
     "@estiva-app/interop": "^0.148.0",
     "@estiva-app/launcher": "^0.5.1",
     "@estiva-app/platform": "^0.31.0",

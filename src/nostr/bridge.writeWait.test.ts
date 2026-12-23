@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+const signedOut = vi.hoisted(() => ({ startingOver: false }))
 vi.mock('@estiva-app/identity', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  isStartingOver: () => signedOut.startingOver,
   signViaEstivaId: vi.fn(async (event: object) => ({ ...event, id: 'auth', sig: 'sig' })),
 }))
 vi.mock('./deviceCopy', () => ({ keepRelayAnswer: vi.fn() }))
@@ -127,6 +129,18 @@ describe('leaving the page while a change waits out the limit (53433afe)', () =>
     await vi.advanceTimersByTimeAsync(20_000)
     await sent
     expect(leavingAsks()).toBe(false)
+  })
+
+  it('does not ask when the page goes because somebody signed out, where Cancel would keep it', async () => {
+    answers = [() => QUOTA(20)]
+    const sent = publishSigned('https://relay', event('m1'), 'token', ME)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(leavingAsks()).toBe(true)
+    signedOut.startingOver = true
+    onTestFinished(() => void (signedOut.startingOver = false))
+    expect(leavingAsks()).toBe(false)
+    await vi.advanceTimersByTimeAsync(20_000)
+    await sent
   })
 
   it('does not hold the person for Peek’s own read-state write waiting alone', async () => {

@@ -24,6 +24,9 @@
           if (location.search) return
           var page = path === '/' || path === '/app' || path === '/app/desk' ? 'desk' : path === '/app/teams' ? 'topics' : null
           if (!page) return
+          // Somebody signed out here since, and this app was not reached: main.tsx clears it (src/auth/forgetKept.ts).
+          var note = /(?:^|;\s*)estiva_signed_out=(\d+)/.exec(document.cookie)
+          if (note && note[1] !== localStorage.getItem('peek.estivaId.cleared-for')) return
           var session = JSON.parse(localStorage.getItem('peek.estivaId.token') || 'null')
           var picture = JSON.parse(localStorage.getItem('peek-' + page + '-picture') || 'null')
           if (!session || !session.pubkey || !picture || typeof picture.owner !== 'string') return

@@ -16,6 +16,8 @@
  * join or leave, a screener answer and a hidden DM are the person's clicks, and do hold them.
  */
 
+import { isStartingOver } from '@estiva-app/identity'
+
 /** Writes still waiting out the limit, the person's and Peek's own. */
 const waiting = new Set<Promise<unknown>>()
 
@@ -44,7 +46,8 @@ export function aChangeWaits(): boolean {
 }
 
 function warnWhileWaiting(event: Event): void {
-  if (!aChangeWaits()) return
+  // Not when the page goes because somebody signed out: Cancel would keep it.
+  if (!aChangeWaits() || isStartingOver()) return
   event.preventDefault()
   // Older browsers ask only when a value is set; the words are the browser's own.
   ;(event as BeforeUnloadEvent).returnValue = ''
