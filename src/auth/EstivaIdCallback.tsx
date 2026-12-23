@@ -26,7 +26,7 @@
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AuthShell } from './shell/AuthShell'
-import { GUARD_TTL_MS, reasonForCallbackError, readGuard } from '@estiva-app/identity'
+import { GUARD_TTL_MS, SignedInAsSomeoneElse, reasonForCallbackError, readGuard } from '@estiva-app/identity'
 import { completeSignIn, hasPendingSignIn, stashShellReason, takeReturnTo } from './estivaId'
 
 export function EstivaIdCallback() {
@@ -119,6 +119,12 @@ export function EstivaIdCallback() {
         navigate(returnTo || '/', { replace: true })
       })
       .catch((error: unknown) => {
+        if (error instanceof SignedInAsSomeoneElse) {
+          // Peek went back by itself and met another person: their click decides, on the page this one was on (PEEKS-32).
+          stashShellReason('session_expired')
+          navigate(returnTo || '/', { replace: true })
+          return
+        }
         /**
          * The reason is uniform; the message is not, and it is worth saying.
          *

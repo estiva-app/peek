@@ -25,6 +25,7 @@ import { createEstivaId } from '@estiva-app/identity'
 import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import type { StoredToken } from '@estiva-app/identity'
 import { waitingOn } from '@estiva-app/platform'
+import { forgetIfSignedOutSince } from './forgetKept'
 import { ESTIVA_ID_ORIGIN, KEY_PREFIX, SESSION_KEY } from './sessionKey'
 import { OWNER_KEY as DEVICE_COPY_OWNER_KEY, SIGNED_OUT as DEVICE_COPY_SIGNED_OUT } from '@/nostr/deviceCopy'
 
@@ -154,11 +155,17 @@ export const completeSignIn: typeof client.completeSignIn = async (search) => {
  * itself — Ship's routes live in the fragment and Peek's do not, so there is no
  * default the package could pick that is right for both. Peek's default is here.
  */
-export function beginSignIn(
-  returnTo = window.location.pathname + window.location.search,
-  options: { silent?: boolean } = {},
-): Promise<void> {
+export function beginSignIn(returnTo = here(), options: { silent?: boolean } = {}): Promise<void> {
   return client.beginSignIn(returnTo, options)
+}
+
+const here = () => window.location.pathname + window.location.search
+
+/** How the sign-in screen goes back by itself, to the page it stands on, once its person signs in again in any app (PEEKS-32). */
+export const comeBack = () => {
+  // A sign-out only its note told of clears first: then Peek waits for a click.
+  forgetIfSignedOutSince()
+  return client.comeBack(here)
 }
 
 /** True when this tab is holding a live Estiva ID token. */

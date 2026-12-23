@@ -82,6 +82,25 @@ describe('the Estiva ID callback', () => {
     expect(sessionStorage.getItem('peek.estivaId.shellReason')).toBe('exchange_failed')
   })
 
+  it('asks for the passkey on the topic it was on, and keeps nothing, when Peek went back by itself and met somebody else (PEEKS-32)', async () => {
+    sessionStorage.setItem('peek.estivaId.codeVerifier', 'v'.repeat(43))
+    sessionStorage.setItem('peek.estivaId.state', 'st4te')
+    sessionStorage.setItem('peek.estivaId.returnTo', '/topics/abc')
+    sessionStorage.setItem('peek.estivaId.returnAs', 'b'.repeat(64))
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ access_token: 'header.payload.sig', expires_in: 3600, pubkey: 'a'.repeat(64) }),
+    })) as unknown as typeof fetch
+
+    renderAt('?code=abc&state=st4te')
+
+    await waitFor(() => expect(screen.getByText('the app')).toBeInTheDocument())
+    expect(window.location.pathname).toBe('/topics/abc')
+    expect(sessionStorage.getItem('peek.estivaId.shellReason')).toBe('session_expired')
+    expect(localStorage.getItem('peek.estivaId.token')).toBeNull()
+  })
+
   it('boots the app when a code arrives in a tab that never asked for one', async () => {
     // The reported failure (PEEK-167): a fresh tab, a `?code=` offered back by
     // the omnibox from a previous visit, and no verifier because this tab never
