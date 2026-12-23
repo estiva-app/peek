@@ -5,6 +5,7 @@
  * What is sent then is drawn then, and is still there when that read, which began before it, lands.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { installWireRelay, ME, signed, type WireRelay } from '@/test/wireRelay'
 import { useFileConversation } from '@/api/useFileConversation'
@@ -118,7 +119,7 @@ const words = (hook: Mounted) => drawnIn(hook)?.roots.map((root) => root.body) ?
 
 /** The long room, its newest comments drawn and the whole read still out. */
 async function stillLoading() {
-  relay.seed(manifest, theRoom, ...LONG)
+  relay.seed(...withAddedApps([manifest]), theRoom, ...LONG)
   const land = relay.holdReads(wholeRead)
   const hook = mount(LONG)
   await waitFor(() => expect(words(hook)).toHaveLength(30))
@@ -190,8 +191,8 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
 
   it('is drawn over what the device kept, and stays when the relay’s answer lands', async () => {
     const short = LONG.slice(0, 3)
-    relay.seed(manifest, theRoom, ...short)
-    copy.events = [manifest, theRoom, ...short]
+    relay.seed(...withAddedApps([manifest]), theRoom, ...short)
+    copy.events = [...withAddedApps([manifest]), theRoom, ...short]
     const land = relay.holdReads(anyRead)
     const hook = mount(short)
     await waitFor(() => expect(words(hook)).toHaveLength(3))
@@ -206,8 +207,8 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
 
   it('stays over what the device kept when the first read fails, and nothing is sent twice', async () => {
     const short = LONG.slice(0, 3)
-    relay.seed(manifest, theRoom, ...short)
-    copy.events = [manifest, theRoom, ...short]
+    relay.seed(...withAddedApps([manifest]), theRoom, ...short)
+    copy.events = [...withAddedApps([manifest]), theRoom, ...short]
     const land = relay.holdReads(anyRead)
     const hook = mount(short)
     await waitFor(() => expect(words(hook)).toHaveLength(3))
@@ -225,7 +226,7 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
   })
 
   it('a message sent over the placeholder is drawn at once, more still coming, and is there with the first page', async () => {
-    relay.seed(manifest, theRoom, ...LONG)
+    relay.seed(...withAddedApps([manifest]), theRoom, ...LONG)
     const landPage = relay.holdReads(anyRead)
     const hook = mount(LONG)
     await act(async () => {
@@ -244,7 +245,7 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
 
   it('a short room this device has no copy of: sent over its placeholder, drawn at once and once the room is read', async () => {
     const short = LONG.slice(0, 3)
-    relay.seed(manifest, theRoom, ...short)
+    relay.seed(...withAddedApps([manifest]), theRoom, ...short)
     const land = relay.holdReads(anyRead)
     const hook = mount(short)
     await act(async () => {
@@ -260,7 +261,7 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
 
   it('refused over the placeholder, is taken out and the placeholder is back', async () => {
     const short = LONG.slice(0, 3)
-    relay.seed(manifest, theRoom, ...short)
+    relay.seed(...withAddedApps([manifest]), theRoom, ...short)
     const land = relay.holdReads(anyRead)
     relay.refuse({ when: (event) => event.kind === 1111 })
     const hook = mount(short)
@@ -277,7 +278,7 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
   it('your own edit of a message drawn meanwhile shows its new words, and the whole read does not bring the old back', async () => {
     const mine = comment(41, ME)
     const roots = [...LONG, mine]
-    relay.seed(manifest, theRoom, ...roots)
+    relay.seed(...withAddedApps([manifest]), theRoom, ...roots)
     const land = relay.holdReads(wholeRead)
     const hook = mount(roots)
     await waitFor(() => expect(words(hook)).toContain('Message 41'))
@@ -314,7 +315,7 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
     const mine = comment(41, ME)
     relay.seed(mine)
     const roots = [...LONG, mine]
-    relay.seed(manifest, theRoom, ...LONG)
+    relay.seed(...withAddedApps([manifest]), theRoom, ...LONG)
     const land = relay.holdReads(wholeRead)
     const hook = mount(roots)
     await waitFor(() => expect(words(hook)).toContain('Message 41'))
@@ -329,8 +330,8 @@ describe('a message sent while the room is still being read (PEE-111)', () => {
 
   it('what the device kept is not drawn once the relay said the room is not yours, nor when it is opened again', async () => {
     const short = LONG.slice(0, 3)
-    relay.seed(manifest, theRoom, ...short)
-    copy.events = [manifest, theRoom, ...short]
+    relay.seed(...withAddedApps([manifest]), theRoom, ...short)
+    copy.events = [...withAddedApps([manifest]), theRoom, ...short]
     let answerCopy = () => {}
     copy.gate = new Promise((resolve) => (answerCopy = resolve))
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'relay_membership_required' }), { status: 403 }))

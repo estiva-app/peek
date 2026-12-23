@@ -8,6 +8,7 @@
  * calls would pass whatever the resolver underneath did.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 const { queryRelay, readFrom } = vi.hoisted(() => ({ queryRelay: vi.fn(), readFrom: vi.fn() }))
 vi.mock('./bridge', () => ({ queryRelay, publishSigned: vi.fn(), signViaEstivaId: vi.fn() }))
@@ -52,7 +53,7 @@ const events = [
 ]
 
 /** The relay, matching each filter as buzz does, files by the list read. */
-const answer = (filters: Record<string, unknown>[]): SignedEvent[] => relayAnswer(events, filters)
+const answer = (filters: Record<string, unknown>[]): SignedEvent[] => relayAnswer(withAddedApps(events), filters)
 
 beforeEach(() => {
   forgetUrlShapes()

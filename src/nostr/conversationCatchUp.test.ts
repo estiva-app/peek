@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { createConversationStore, matchesFilter } from '@/platform/conversationStore'
 import type { FileConversation } from './fileConversation'
@@ -33,7 +34,7 @@ function fakeRelay(events: SignedEvent[]) {
   const query = async (filters: Record<string, unknown>[]) => {
     asked.push(filters)
     const answer = new Map<string, SignedEvent>()
-    for (const filter of filters) for (const e of events) if (matchesFilter(e, filter)) answer.set(e.id, e)
+    for (const filter of filters) for (const e of withAddedApps(events)) if (matchesFilter(e, filter)) answer.set(e.id, e)
     return [...answer.values()]
   }
   return { events, asked, query }

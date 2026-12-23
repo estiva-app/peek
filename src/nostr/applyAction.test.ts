@@ -14,6 +14,7 @@
  * on them failed from here, not only creation.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 /*
   `vi.hoisted`, because `vi.mock` is lifted above every declaration in the file:
@@ -87,7 +88,7 @@ const manifest = event({
 function relayOver(world: ReturnType<typeof event>[]) {
   return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({
     ok: true as const,
-    events: world.filter((e) =>
+    events: withAddedApps(world).filter((e) =>
       filters.some((f) => {
         if (f.kinds && !(f.kinds as number[]).includes(e.kind)) return false
         if (f.authors && !(f.authors as string[]).includes(e.pubkey)) return false

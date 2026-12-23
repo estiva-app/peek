@@ -10,6 +10,7 @@
  * and Ship's record channels drop out of it.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { FOLDER_ACTIONS_ADDRESS } from '@estiva-app/interop'
 
 const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
@@ -192,7 +193,7 @@ function relayOver(world: TestEvent[], refuse?: (f: Record<string, unknown>) => 
   return async (_url: string, filters: Record<string, unknown>[]) =>
     refuse && filters.some(refuse)
       ? { ok: false as const, reason: 'restricted: not allowed' }
-      : { ok: true as const, events: world.filter((e) => filters.some((f) => matches(e, f))) }
+      : { ok: true as const, events: withAddedApps(world).filter((e) => filters.some((f) => matches(e, f))) }
 }
 
 const world = (peek: TestEvent) => [peek, ship, leaf, ...folder, record, untaggedDm, untaggedRoster, namelessDm, othersDm, groupDm, dm, archivedDm, ...profiles]

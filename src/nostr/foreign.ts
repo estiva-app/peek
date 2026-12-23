@@ -75,6 +75,8 @@ import {
   resolveForeignObjects,
   resolveManifest,
   readAllManifests,
+  ADDED_APPS_FILTER,
+  fromAddedApps,
   projectEvents,
   resolveActingManifest,
   resolveParents,
@@ -2449,8 +2451,8 @@ export async function applyActionAsViewer(
       // A newer manifest by another key for this kind is not the one that offered the creation: read that one by its
       // address instead, so a planted manifest cannot stop every document with text (KIN-9).
       const [, author, d] = resolved.address.split(':')
-      const events = await query([{ kinds: [31990], authors: [author], '#d': [d] }]).catch(() => [])
-      const newest = events.filter((e) => e.pubkey === author).sort((a, b) => b.created_at - a.created_at)[0]
+      const events = await query([{ kinds: [31990], authors: [author], '#d': [d] }, ADDED_APPS_FILTER]).catch(() => [])
+      const newest = (fromAddedApps(events) ?? []).filter((e) => e.pubkey === author).sort((a, b) => b.created_at - a.created_at)[0]
       try {
         const whole = newest ? (JSON.parse(newest.content) as typeof resolved.manifest) : null
         if (whole) {

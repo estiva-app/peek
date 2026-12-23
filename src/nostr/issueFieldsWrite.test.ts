@@ -4,6 +4,7 @@
  * text as one change, and Restore follows the deleting change. Asserted on the signed events that reach the relay.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => {
   let signed = 0
@@ -104,7 +105,7 @@ function relayOver(events: TestEvent[]) {
   return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({
     ok: true as const,
     events: filters.flatMap((f) => {
-      if (f.fields !== 'newest') return events.filter((e) => matches(e, f))
+      if (f.fields !== 'newest') return withAddedApps(events).filter((e) => matches(e, f))
       return events.filter((e) => matches(e, f)).flatMap((root) => {
         const address = `${root.kind}:${root.pubkey}:${root.tags.find((t) => t[0] === 'd')?.[1]}`
         return [root, ...events.filter((e) => e.kind === 1851 && e.tags.some((t) => t[0] === 'a' && t[1] === address))]

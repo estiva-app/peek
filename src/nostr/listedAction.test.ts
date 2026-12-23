@@ -10,6 +10,7 @@
  * publishes them in order, and does not unlist a second time on its own.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 const { queryRelay, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
   queryRelay: vi.fn(),
@@ -108,7 +109,7 @@ const state = (id: string, addresses: string[], pubkey = RELAY) =>
 
 /** A relay answering from `world`: files by the list and open reads, the rest by a plain match. */
 function relayOver(world: TestEvent[]) {
-  return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({ ok: true as const, events: relayAnswer(world, filters) }))
+  return vi.fn(async (_url: string, filters: Record<string, unknown>[]) => ({ ok: true as const, events: relayAnswer(withAddedApps(world), filters) }))
 }
 
 const tag = (e: { tags: string[][] }, name: string) => e.tags.find((t) => t[0] === name)?.[1]
@@ -339,6 +340,32 @@ describe('a listed creation', () => {
     })
     queryRelay.mockImplementation(relayOver([leaf, other, channel(FOLDER), state(FOLDER, [])]))
     madeWithText(await newDocument())
+  })
+
+  it.each([
+    ['whose app the workspace removed since the launcher offered it', true],
+    ['when the relay answers without the workspace’s list, so nothing says its app is added', false],
+  ])('a document with text %s: nothing is made, though its manifest is still stored', async (_case, listed) => {
+    const other = event({
+      kind: 31990,
+      pubkey: 'ef'.repeat(32),
+      tags: [['d', 'other-app'], ['k', String(DOCUMENT)]],
+      content: JSON.stringify({ name: 'Other', projections: { [DOCUMENT]: { widget: 'card', slots: { title: { tag: 'title' } } } }, actions: [] }),
+    })
+    const world = [leaf, other, channel(FOLDER), state(FOLDER, [])]
+    const before = relayOver(world)
+    const removed = relayOver([...world, event({ kind: 13534, pubkey: RELAY, tags: [['member', other.pubkey, 'app', 'service']] })])
+    const after = async (url: string, filters: Record<string, unknown>[]) => {
+      const answer = await removed(url, filters)
+      return { ...answer, events: answer.events.filter((e) => listed || e.kind !== 13534) }
+    }
+    // Every read finds the app added but the last, of its whole manifest by its address: removed in between.
+    const wholeManifest = (f: Record<string, unknown>) => (f.kinds as number[] | undefined)?.includes(31990) && 'authors' in f && !('limit' in f)
+    queryRelay.mockImplementation((url: string, filters: Record<string, unknown>[]) => (filters.some(wholeManifest) ? after : before)(url, filters))
+    const result = await newDocument()
+
+    expect(result.ok).toBe(false)
+    expect(signViaEstivaId).not.toHaveBeenCalled()
   })
 
   it('into a Folder without state: the record alone', async () => {

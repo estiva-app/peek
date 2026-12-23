@@ -5,6 +5,7 @@
  * however many times something asks.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 const TOKEN = { accessToken: 't', pubkey: 'v'.repeat(64), expiresAt: Date.now() + 3_600_000 }
 vi.mock('@/api/relayUrl', () => ({ RELAY_URL: 'https://relay.test', hasRelay: true }))
@@ -47,7 +48,7 @@ beforeEach(() => {
   refuse = true
   queryRelay.mockReset()
   queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
-    if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: [manifest] }
+    if ((filters[0]?.kinds as number[] | undefined)?.includes(31990)) return { ok: true, events: withAddedApps([manifest]) }
     const d = (filters[0]?.['#d'] as string[] | undefined)?.[0]
     if (d === REFUSED) return refuse ? { ok: false, reason: 'restricted: not allowed' } : { ok: true, events: [issue(REFUSED)] }
     return { ok: true, events: d === FINE ? [issue(FINE)] : [] }

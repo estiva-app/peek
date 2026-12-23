@@ -17,6 +17,7 @@ const { queryRelay, queryRelayTimes, publishSigned, signViaEstivaId } = vi.hoist
 vi.mock('./bridge', () => ({ queryRelay, queryRelayTimes, publishSigned, signViaEstivaId }))
 
 import { applyActionAsViewer, deleteFileAsViewer, forgetUrlShapes, moveFileAsViewer, restoreFileAsViewer } from './foreign'
+import { withAddedApps } from '@/test/addedApps'
 import { parseBlockDocument, serializeBlockDocument } from '@estiva-app/protocol'
 import { relayTimes } from '@/test/listRead'
 
@@ -124,7 +125,7 @@ function relayOver(world: TestEvent[], { deletedHidden = false, byIdToo = [] as 
     ok: true as const,
     events: filters.flatMap((f) => {
       if (f.ids) return [...world, ...byIdToo].filter((e) => matches(e, f))
-      if (f.fields !== 'newest') return world.filter((e) => matches(e, f))
+      if (f.fields !== 'newest') return withAddedApps(world).filter((e) => matches(e, f))
       const roots = world.filter((e) => matches(e, f))
       return roots.flatMap((root) => {
         const address = `${root.kind}:${root.pubkey}:${root.tags.find((t) => t[0] === 'd')?.[1]}`

@@ -4,6 +4,7 @@
  * and `[` finding a project by a word in its current fields. Asserted on the filters that reach the relay.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 const { queryRelay, queryRelayTimes, queryRelayWithMatches, publishSigned, signViaEstivaId } = vi.hoisted(() => ({
   queryRelay: vi.fn(),
@@ -84,7 +85,7 @@ async function answerFrom(events: readonly ReturnType<typeof event>[], filters: 
       .filter((c) => c.kind === 1851 && c.tags.some((t) => t[0] === 'a' && t[1] === address) && c.tags.some((t) => t[0] === 'field' && t[1] === 'deleted'))
       .sort((x, y) => y.created_at - x.created_at)[0]
       ?.tags.find((t) => t[0] === 'value')?.[1] === 'true'
-  return { ok: true, events: events.filter((e) =>
+  return { ok: true, events: withAddedApps(events).filter((e) =>
     filters.some((f) => {
       if (f.fields === 'newest') {
         const aimedAt = e.kind === 1851 ? e.tags.find((t) => t[0] === 'a')?.[1] : addressOf(e)
