@@ -608,6 +608,8 @@ describe('FilePage opens a file by address, not against the listing', () => {
       // Outside the list that scrolls: a long conversation opens on its newest comment, which would leave the line above the view.
       expect(screen.getByText('No app here opens this file.').closest('[role="presentation"]')).toBeNull()
       expect(header().queryByText('Open')).toBeNull()
+      // Nothing moves, renames or deletes it: no app here says how.
+      expect(header().queryByRole('button', { name: /more|actions/i })).toBeNull()
       expect(screen.getByRole('textbox', { name: 'Peek composer' })).toBeTruthy()
     })
 

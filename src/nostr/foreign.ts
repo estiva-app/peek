@@ -413,12 +413,23 @@ export async function fileAddressAsViewer(
   const query = viewerQuery(relayUrl, token, lane)
   const words = routeWordsOf(await urlManifests(query))
   const kinds = words.byWord[word.toLowerCase()] ?? fallbackKinds(words)
-  // Asks for two: a `d` two authors (or two kinds) hold names nothing (§13.1, OPT-19), as the pasted-link readers
-  // below — `limit: 1` would open whichever answered first, so a member who published the same `(kind, d)` later
-  // could take the page a link opens (LTX-6 security review).
-  const found = await query([{ kinds: [...kinds], '#d': [identifier], limit: 2 }])
-  const holders = new Set(found.map((event) => `${event.kind}:${event.pubkey}`))
-  return holders.size === 1 ? `${[...holders][0]}:${identifier}` : null
+  // Asks for one more than one author can hold: a `d` two authors hold names nothing (§13.1, OPT-19), as the
+  // pasted-link readers below — `limit: 1` would open whichever answered first, so a member who published the same
+  // `(kind, d)` later could take the page a link opens (LTX-6 security review).
+  return oneFileOf(await query([{ kinds: [...kinds], '#d': [identifier], limit: kinds.length + 1 }]), identifier, query)
+}
+
+/**
+ * The address of the one file these records of a `d` are, or null when they name no one file: two authors hold it, or
+ * kinds a file never changes between. One author's file that changed its form (a To-do that became an issue) holds its
+ * `d` under both kinds, and is what it is now (§6.15).
+ */
+async function oneFileOf(found: readonly SignedEvent[], d: string, read: QueryFn): Promise<string | null> {
+  const [first] = found
+  if (!first || found.some((held) => held.pubkey !== first.pubkey)) return null
+  if (found.every((held) => held.kind === first.kind)) return `${first.kind}:${first.pubkey}:${d}`
+  if (found.some((held) => !FILE_KINDS.includes(held.kind) || held.kind === PROJECT_KIND)) return null
+  return (await openFile(read, { kind: first.kind, pubkey: first.pubkey, d }, { text: false }))?.address ?? null
 }
 
 /**

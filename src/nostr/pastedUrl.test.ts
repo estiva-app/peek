@@ -282,4 +282,19 @@ describe('fileAddressAsViewer', () => {
     })
     expect(await fileAddressAsViewer('issue', UUID, 'https://relay', TOKEN)).toBeNull()
   })
+
+  it('opens an issue that began as a To-do under a word nobody declares: one author’s file, as it is now (§6.15)', async () => {
+    const todo = { ...issue, id: 'e0', kind: 30852, created_at: 0 }
+    const hold = (events: (typeof issue)[]) =>
+      queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
+        const kinds = filters[0]?.kinds as number[]
+        if (kinds.includes(31990)) return { ok: true, events: withAddedApps([manifest, peekManifest, leafManifest]) }
+        return { ok: true, events: events.filter((event) => kinds.includes(event.kind)) }
+      })
+    hold([issue, todo])
+    expect(await fileAddressAsViewer('note', UUID, 'https://relay', TOKEN)).toBe(`30851:${AUTHOR}:${UUID}`)
+    // Somebody else's record of the same `d` still makes it nobody's.
+    hold([issue, { ...todo, pubkey: 'b'.repeat(64) }])
+    expect(await fileAddressAsViewer('note', UUID, 'https://relay', TOKEN)).toBeNull()
+  })
 })
