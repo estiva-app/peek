@@ -1828,7 +1828,8 @@ export async function placeForReferenceAsViewer(
     if (PEEK_DRAWS.includes(pointer.kind) && pointer.identifier) {
       const opened = await openFile(viewerQuery(relayUrl, token), { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: false })
       const file = opened?.root
-      const drawn = file && PEEK_DRAWS.includes(file.kind)
+      // A named file names its one type; with none, or two, it is malformed and no page can say what it is (SPEC §6.1).
+      const drawn = file && PEEK_DRAWS.includes(file.kind) && (file.kind !== KIND_NAMED_FILE || file.tags.filter((t) => t[0] === 'k' && t[1]).length === 1)
       const folder = drawn ? folderOf(file) : null
       return folder && opened ? { folder, file: opened.address } : null
     }

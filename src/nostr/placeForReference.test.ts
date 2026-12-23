@@ -164,15 +164,21 @@ describe('a bare file opens beside the Folder it lives in', () => {
   */
   /*
     THEJ-1 (Miky, 30 November): every app shows a highlight, as it shows a conversation, so a Journal entry's link
-    opens here — the Desk's Open on a mention under one goes through this. Any other named type is still not Peek's.
+    opens here — the Desk's Open on a mention under one goes through this. A type no app here opens has its plain page
+    (fb6e45f8); a file that names no type, or two, is malformed and has none.
   */
-  it('a Journal entry opens in Peek; another named type is still nothing Peek can open', async () => {
+  it('a Journal entry opens in Peek, and so does a type no app here opens; a file naming no one type does not', async () => {
     const address = `30852:${AUTHOR}:${FILE_D}`
     const named = (k: string) => ({ ...bareFile([['d', FILE_D], ['k', k], ['h', FOLDER]]), kind: 30852 })
     queryRelay.mockResolvedValueOnce({ ok: true, events: [named('osnova.highlight')] })
     expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toEqual({ folder: FOLDER, file: address })
     queryRelay.mockResolvedValueOnce({ ok: true, events: [named('acme.invoice')] })
-    expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toBeNull()
+    expect(await resolve(`nostr:${addrToNaddr(address, [])}`)).toEqual({ folder: FOLDER, file: address })
+    for (const types of [[], [['k', 'acme.invoice'], ['k', 'acme.receipt']]]) {
+      const malformed = { ...bareFile([['d', FILE_D], ...types, ['h', FOLDER]]), kind: 30852 }
+      queryRelay.mockResolvedValueOnce({ ok: true, events: [malformed] })
+      expect(await resolve(`nostr:${addrToNaddr(address, [])}`), `${types.length} type names`).toBeNull()
+    }
   })
 
   // 6d75ae75 (Miky, 16 December): an Artifact opens as a Leaf page does, Peek's page with Open in Leaf, never "cannot open".
