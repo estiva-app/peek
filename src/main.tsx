@@ -11,7 +11,7 @@ import { warmDeviceCopy } from './nostr/deviceCopy'
 import { keepCommentBoxWarm } from '@estiva-app/ui/editor'
 import { BOX_EXTENSIONS } from './components/ui/ConversationBox'
 import { BoxReference } from './components/ui/BoxReference'
-import { watchPagePicture } from './lib/pagePicture'
+import { dropOldSavedPages, savedPage } from './lib/savedPage'
 import { LastSelectionProvider } from './lib/lastSelection'
 import { ToastProvider } from './lib/toast'
 import { PeekSetup } from './lib/PeekSetup'
@@ -43,8 +43,9 @@ startPageTimings()
 warmDeviceCopy(RELAY_URL, storedToken()?.pubkey)
 // The next comment box's editor, built while the page is idle (4ef41d41), with the box's own extensions and chip.
 keepCommentBoxWarm({ extensions: BOX_EXTENSIONS, referenceView: BoxReference })
-// The saved Desk index.html may have shown: it goes when anything but Desk draws (Desk replaces it itself).
-watchPagePicture()
+// The page as it was last seen, if index.html showed it, gives way to the live one once that has drawn.
+savedPage.watch()
+dropOldSavedPages()
 
 createRoot(document.getElementById('root')!).render(
   /* A page opens in one go, not as a transition (4ef41d41). React Router 7

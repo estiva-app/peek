@@ -59,6 +59,8 @@ export function ScreenerItem({ item, onOpen, onLater, onDismiss, onRead, preview
       hover={onRead ? 'fill' : 'none'}
       hovered={menuOpen}
       onPress={onRead ? () => onRead(item.id) : undefined}
+      // What a press opens, so one made on Desk as last seen opens the same item once the live Desk is there (savedPage.ts).
+      data-opens={onRead ? item.id : undefined}
       className="flex flex-col p-2"
     >
       {/* Who wrote, and when: the name truncates, the time stays. */}

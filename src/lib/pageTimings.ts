@@ -51,7 +51,7 @@ export const pageTimer = createPageTimer({
   screen,
   screens: SCREENS,
   page: browserPage(window),
-  // Set by index.html's inline script when it drew the saved Desk or Topics (pagePicture.ts).
+  // Set by index.html's inline script when it drew the saved Desk or Topics (savedPage.ts).
   picture: () => window.__peekPicture?.shownAt,
   // When the copy on the device had been read, so the tally can say how long reading it took on a page load.
   steps: () => ({ copy: performance.getEntriesByName('peek-copy-ready')[0]?.startTime }),

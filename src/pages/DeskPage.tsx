@@ -6,7 +6,7 @@ import { fileThreadPath } from '@/lib/objectUrl'
 import { showConversationItemWhenDrawn } from '@/lib/messageAnchor'
 import { useToast } from '@/lib/toast'
 import { laterToastLabel } from '@/lib/laterTimes'
-import { usePagePicture } from '@/lib/pagePicture'
+import { useSavedPage } from '@/lib/savedPage'
 import { IconCheck, IconHash, IconSortDescending, IconX } from '@tabler/icons-react'
 import { KIND_BARE_FILE, isArchived } from '@estiva-app/interop'
 import { Chip, CollapsibleSection, EmptyState, KindIcon, MenuItem, NavItem, SkeletonList, SkeletonRow, type UnreadDotTone } from '@estiva-app/ui'
@@ -524,8 +524,8 @@ export function DeskPage() {
     openDmThread(pending.root)
   }, [rowClicks, selected, openDmThread])
 
-  // A new tab showed the saved Desk until now; a plain Desk is kept for the next one.
-  usePagePicture('desk', !(deskLoading || starredLoading), !openAddress && !selected)
+  // A plain Desk is kept for the next tab, never one that could not load.
+  useSavedPage(!(deskLoading || starredLoading || retryDesk || starredFailed) && !openAddress && !selected)
   // Once Desk has drawn, what is opened next from it loads in the background (PEE-5).
   useLoadAhead(!(deskLoading || starredLoading))
 

@@ -1,8 +1,10 @@
 import { defineConfig } from 'vitest/config'
+import { savedScreenScript } from '@estiva-app/platform/saved-screen'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { execSync } from 'node:child_process'
+import { SAVED_PAGE } from './src/lib/savedPageNames'
 
 /**
  * The commit a bundle is built from, for its error reports (PROD-2): CI's
@@ -38,6 +40,14 @@ function versionFile(): Plugin {
   }
 }
 
+/** The script that shows Desk or Topics as last seen, before the app has loaded (`src/lib/savedPage.ts`). */
+function savedPageInPage(): Plugin {
+  return {
+    name: 'saved-page',
+    transformIndexHtml: () => [{ tag: 'script', children: savedScreenScript(SAVED_PAGE), injectTo: 'body' }],
+  }
+}
+
 /**
  * `react` is deduped because @estiva-app/ui declares it a peer: two copies in
  * one tree is the "invalid hook call" crash, and it appears at runtime rather
@@ -50,7 +60,7 @@ function versionFile(): Plugin {
  */
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), versionFile()],
+  plugins: [react(), versionFile(), savedPageInPage()],
   define: {
     'import.meta.env.VITE_PEEK_RELEASE': JSON.stringify(RELEASE),
   },
