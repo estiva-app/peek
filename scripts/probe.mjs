@@ -17,8 +17,9 @@
  * <path>` reopens Peek in a new tab of the same browser (probe-first-load.mjs).
  *
  * An app that keeps its own page on the device (Leaf) runs the version it kept, not the one the server has: the report
- * names the `version` a tab runs, `--tab` waits until the first tab's version is kept, and `PROBE_VERSION=<commit>`
- * reloads the first tab until it runs that one, and fails when it does not within a minute.
+ * names the `version` each tab runs, and a reopen (`--tab`, `--back`) waits until the version of the tab before it is
+ * kept, and fails when it is not. `PROBE_VERSION=leaf=<commit>` starts once the server has that version, a minute at
+ * most, and fails when a tab of that app runs another.
  *
  * `PROBE_SERVE=<dist dir>` runs an unmerged build at the real origin: the
  * probe's browser answers `--base`'s files from the local build, so sign-in,
@@ -426,6 +427,7 @@ try {
     (route) => (idDown && !route.request().isNavigationRequest() ? route.abort('internetdisconnected') : route.fallback()),
   )
   await profiled(page)
+  await wantedServed()
   await page.goto(new URL(options.url, options.base).href)
   report.signedIn = await signedIn(page)
   report.url = page.url()
@@ -441,15 +443,7 @@ try {
     throw new Error(`not signed in; ended on ${report.url}`)
   }
 
-  if (process.env.PROBE_VERSION) {
-    const until = Date.now() + 60_000
-    while (!(await versionOf(page))?.startsWith(process.env.PROBE_VERSION)) {
-      if (Date.now() > until) throw new Error(`the tab runs ${(await versionOf(page)) ?? 'a build that names no version'}, not ${process.env.PROBE_VERSION}`)
-      await page.waitForTimeout(3000)
-      await page.reload()
-      await signedIn(page)
-    }
-  }
+  await noteVersion(page, report)
 
   for (const [step, value] of steps) {
     const entry = { [step]: value, ...(profileOf.has(page) ? { profile: profileOf.get(page) } : {}) }
@@ -467,6 +461,7 @@ try {
       // copy of this tab's sessionStorage, as a window the person opens does. Its first page is not in `documents`:
       // that request is issued before its frame exists.
       if (step === 'tab' || step === 'also' || step === 'window') {
+        const from = new URL(page.url()).origin
         // With the files served from a local build the browser keeps no page: every tab is that build's.
         if (step === 'tab' && !process.env.PROBE_SERVE) entry.kept = await keptVersion(page)
         if (step === 'tab') servedAfterTab()
@@ -484,8 +479,9 @@ try {
         // Copied when the tab is signed in: what it loaded on the way in, not what a later step makes it load.
         entry.documents = [...documents]
         if (!entry.result) throw new Error(`not signed in; ended on ${page.url()}`)
-        entry.version = await versionOf(page)
-        if (entry.kept && entry.version !== entry.kept) throw new Error(`the new tab runs ${entry.version}, not the kept ${entry.kept}: a release landed, run again`)
+        await noteVersion(page, entry)
+        // Another app's page, or one that is not the app, names no version to compare.
+        if (entry.kept && entry.version && new URL(page.url()).origin === from && entry.version !== entry.kept) throw new Error(`the new tab runs ${entry.version}, not the kept ${entry.kept}: a release landed, run again`)
       } else if (step === 'follow') {
         // --follow <expr>: run <expr> in the page — a click on a link that opens a new tab, like Peek's "Open ↗" —
         // and act in the tab it opens from then on, whatever its origin. Not checked for a sign-in: the other app's
@@ -496,6 +492,7 @@ try {
         watchErrors(page)
         await page.waitForLoadState('domcontentloaded')
         entry.result = page.url()
+        await noteVersion(page, entry)
       } else if (step === 'reload') {
         // --reload <any>: the browser's reload of this tab, as a person presses it — same tab, same sessionStorage,
         // and every page's --init script again. Signed in again before the next step, like --tab.
@@ -503,10 +500,12 @@ try {
         await page.reload()
         entry.result = await signedIn(page, page.url())
         if (!entry.result) throw new Error(`not signed in after the reload; ended on ${page.url()}`)
+        await noteVersion(page, entry)
       } else if (step === 'back') {
         // --back <any>: close this tab and act again in the tab that opened it with --follow, which stayed open all
         // along — a person closing the Leaf tab and clicking "Open ↗" in Peek again, with no second Peek tab reading.
         if (!opener || opener.isClosed()) throw new Error('--back needs a tab opened with --follow, its opener still open')
+        if (!process.env.PROBE_SERVE) entry.kept = await keptVersion(page)
         servedAfterTab()
         await page.close()
         page = opener
@@ -527,6 +526,8 @@ try {
     }
   }
   report.url = page.url()
+  // A tab opened by --follow may have been on its way through Estiva ID when it was first looked at.
+  await noteVersion(page, report)
 } catch (error) {
   report.failure = String(error.message ?? error).split('\n')[0]
 } finally {
@@ -686,24 +687,53 @@ function versionOf(page) {
   return page.evaluate(() => document.querySelector('meta[name=app-version]')?.content ?? null).catch(() => null)
 }
 
+/** `PROBE_VERSION`'s app and commit, or nothing. */
+function wantedVersion() {
+  if (!process.env.PROBE_VERSION) return null
+  const [app, commit] = process.env.PROBE_VERSION.split('=')
+  if (!app || !/^[0-9a-f]{7,40}$/.test(commit ?? '')) throw new Error('PROBE_VERSION is <app>=<commit>, such as leaf=7ed1416')
+  return { origin: `https://${app}.estiva.app`, commit }
+}
+
+/** Waits until the server has the wanted version: a run's browser keeps nothing yet, so its first tab opens on that one. */
+async function wantedServed() {
+  const wanted = wantedVersion()
+  if (!wanted) return
+  let served
+  for (const until = Date.now() + 60_000; Date.now() < until; await new Promise((done) => setTimeout(done, 3000))) {
+    served = await fetch(`${wanted.origin}/version.json`, { cache: 'no-store' }).then((r) => r.json()).then((j) => j.commit, () => null)
+    if (served?.startsWith(wanted.commit)) return
+  }
+  throw new Error(`${wanted.origin} serves ${served ?? 'no version'}, not ${wanted.commit}`)
+}
+
+/** Writes the version a tab runs into `entry`, and fails when it is not the one the run was asked to check. */
+async function noteVersion(page, entry) {
+  const version = await versionOf(page)
+  if (version) entry.version = version
+  const wanted = wantedVersion()
+  if (version && wanted && new URL(page.url()).origin === wanted.origin && !version.startsWith(wanted.commit)) throw new Error(`the tab runs ${version}, not ${wanted.commit}`)
+}
+
 /**
  * The version the device keeps, once it is the one this tab runs: only then does the next tab open from it, as a person's
- * does. `null` for an app that keeps no page, `false` when it was not kept within 20 s.
+ * does. `null` for an app that keeps no page; fails when it was not kept within 20 s, since a reopen would then be timed
+ * from the server.
  */
-function keptVersion(page) {
-  return page
-    .evaluate(async () => {
-      const version = document.querySelector('meta[name=app-version]')?.content
-      if (!version) return null
-      for (const until = Date.now() + 20_000; Date.now() < until; await new Promise((done) => setTimeout(done, 100))) {
-        const worker = await navigator.serviceWorker.getRegistration()
-        if (worker?.active?.state !== 'activated' || worker.installing || worker.waiting) continue
-        const set = (await caches.keys()).find((name) => name.startsWith(`kept-page:${version.slice(0, 12)}-`))
-        if (set && (await (await caches.open(set)).match('/index.html'))) return version
-      }
-      return false
-    })
-    .catch(() => null)
+async function keptVersion(page) {
+  const version = await versionOf(page)
+  if (!version) return null
+  const kept = await page.evaluate(async (name) => {
+    for (const until = Date.now() + 20_000; Date.now() < until; await new Promise((done) => setTimeout(done, 100))) {
+      const worker = await navigator.serviceWorker.getRegistration()
+      if (worker?.active?.state !== 'activated' || worker.installing || worker.waiting) continue
+      const set = (await caches.keys()).find((key) => key.startsWith(name))
+      if (set && (await (await caches.open(set)).match('/index.html'))) return true
+    }
+    return false
+  }, `kept-page:${version.slice(0, 12)}-`)
+  if (!kept) throw new Error(`the device did not keep ${version} within 20 s: the next tab would open from the server`)
+  return version
 }
 
 /** `path` may be another app's address (app-speed --with-peek opens Peek beside Ship): signed in at its own origin. */
