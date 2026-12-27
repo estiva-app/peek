@@ -442,6 +442,8 @@
       // When this document began, on the wall clock: places a freeze in a CPU profile (app-speed-freeze.mjs).
       began: sp.origin,
       // The app's own bundle: tells a run on the old build from one on the new.
+      // What this tab runs: an app that keeps its page on the device may run the version before the server's.
+      version: document.querySelector('meta[name=app-version]')?.content ?? null,
       build: [...document.querySelectorAll('script[type=module][src]')].map((s) => new URL(s.src).pathname).find((p) => /assets\//.test(p)) ?? null,
       at: now(),
       texts: awaited().map(key),
