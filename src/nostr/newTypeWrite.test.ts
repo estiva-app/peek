@@ -14,7 +14,7 @@ const { queryRelay, queryRelayTimes, publishSigned, signViaEstivaId } = vi.hoist
 
 vi.mock('./bridge', () => ({ queryRelay, queryRelayTimes, publishSigned, signViaEstivaId }))
 
-import { applyActionAsViewer, cardActionAsViewer, forgetUrlShapes, replyToCommentAsViewer } from './foreign'
+import { applyActionAsViewer, cardActionAsViewer, deleteFileAsViewer, forgetUrlShapes, replyToCommentAsViewer } from './foreign'
 
 const APP = '7'.repeat(64)
 const AUTHOR = 'b'.repeat(64)
@@ -86,6 +86,30 @@ describe('changing a file of a type Peek was not built for', () => {
   it('names the person picked, so they become a member and are told', async () => {
     expect(await cardActionAsViewer({ naddr: ADDRESS, actionId: 'set-owner', value: QA1 }, 'https://relay.test', token)).toMatchObject({ ok: true })
     expect(sent()[0]!.tags.filter((t) => ['K', 'field', 'value', 'p'].includes(t[0]!))).toEqual([['K', 'acme.customer'], ['field', 'owner'], ['value', QA1], ['p', QA1]])
+  })
+
+  /** The CRM also offers these, and the customer already has `more`. */
+  const with_ = (actions: object[], more: TestEvent[] = []) => {
+    const crm = { ...manifest, content: JSON.stringify({ ...JSON.parse(manifest.content), vocabularies: { deleted: [{ value: 'true', label: 'Deleted' }, { value: '', label: 'Not deleted' }] }, actions }) }
+    const all = [added, crm, root, staged, ...more]
+    queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => ({
+      ok: true as const,
+      events: filters.flatMap((f) => (f.fields === 'newest' ? [root, staged, ...more] : all.filter((e) => matches(e, f)))),
+    }))
+  }
+
+  it('is deleted as its app offers it, saying the file’s type', async () => {
+    with_([change('delete', 'deleted', { type: 'string', enum: 'deleted' })])
+    expect(await deleteFileAsViewer({ naddr: ADDRESS, actionId: 'delete' } as never, 'https://relay.test', token)).toMatchObject({ ok: true })
+    expect(sent()).toHaveLength(1)
+    expect(sent()[0]!.tags).toEqual(expect.arrayContaining([['K', 'acme.customer'], ['field', 'deleted'], ['value', 'true'], ['prev', root.id]]))
+  })
+
+  it('has its text changed after the text it holds, not after its first record', async () => {
+    const text = event({ kind: 1851, tags: [['a', ADDRESS], ['O', D], ['K', 'acme.customer'], ['field', 'description'], ['value', 'Old'], ['h', TEAM], ['prev', root.id]] })
+    with_([change('describe', 'description', { type: 'string' })], [text])
+    expect(await applyActionAsViewer({ naddr: ADDRESS, actionId: 'describe', value: 'New' }, 'https://relay.test', token)).toMatchObject({ ok: true })
+    expect(sent()[0]!.tags).toEqual(expect.arrayContaining([['value', 'New'], ['prev', text.id]]))
   })
 
   it('takes a comment, though its app offers none', async () => {
