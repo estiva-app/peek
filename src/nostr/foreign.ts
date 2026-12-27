@@ -60,6 +60,7 @@ import {
   linkReader,
   urlPatternsOf,
   blockUrlOf,
+  actionAppliesTo,
   buildActionEvents,
   KIND_FOLDER_STATE,
   folderOf,
@@ -2221,13 +2222,26 @@ export async function applyActionAsViewer(
   const address = pointerToAddress(pointer)
   const query = viewerQuery(relayUrl, token)
 
+  const open = async (field?: string) =>
+    openFile(query, { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: field === TEXT_FIELD })
+  const readRoot = async () => (await query([{ kinds: [pointer.kind], authors: [pointer.pubkey], '#d': [pointer.identifier], limit: 1 }]))[0]
+  /*
+    A file of an app's own type (SPEC §6.1): its first record says the type, and the type picks the app, so the record
+    is read before the manifest. The open read also holds what the change follows, so it is not asked for again below.
+    A comment is the same on every file and needs neither.
+  */
+  const byType = pointer.kind === KIND_NAMED_FILE && args.actionId !== 'comment'
+  const first = byType ? await open().catch(() => undefined) : undefined
+  const firstRoot = byType ? (first?.root ?? (await readRoot())) : undefined
+  if (byType && !firstRoot) return fail('That object is not readable from here — you may not have access to its team.')
+
   /*
     The declaring manifest, which is the object's own unless the action came
     from another app (MAN-8). interop answers with a borrowed manifest only when
     resolving the object would have offered the action from it, so naming an
     address cannot make Peek act with a manifest nobody offered.
   */
-  const resolved = await resolveActingManifest(pointer, args.declaredBy, query, manifests)
+  const resolved = await resolveActingManifest(pointer, args.declaredBy, query, manifests, namedTypeOf(firstRoot))
   if (!resolved) {
     return fail(
       args.declaredBy
@@ -2257,15 +2271,12 @@ export async function applyActionAsViewer(
   const changedField =
     declared?.emits.field && declared.emits.kind !== KIND.DELETION && typeof args.value === 'string' ? declared.emits.field : undefined
   const inOrderWrite = !!changedField && FILE_KINDS.includes(pointer.kind)
-  const open = async (field: string) =>
-    openFile(query, { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }, { text: field === TEXT_FIELD })
-  const opened = inOrderWrite && changedField ? await open(changedField).catch(() => undefined) : undefined
+  const opened =
+    inOrderWrite && changedField ? ((changedField === TEXT_FIELD ? undefined : first) ?? (await open(changedField).catch(() => undefined))) : undefined
 
   // The Folder has to come off the object itself: it is required on the event
   // about to be published, and asking the user for it would be absurd.
-  const [root] = opened
-    ? [opened.root]
-    : await query([{ kinds: [pointer.kind], authors: [pointer.pubkey], '#d': [pointer.identifier], limit: 1 }])
+  const root = opened?.root ?? firstRoot ?? (await readRoot())
   if (!root) {
     return fail('That object is not readable from here — you may not have access to its team.')
   }
@@ -2288,7 +2299,7 @@ export async function applyActionAsViewer(
   */
   const folder = folderOf(root)
   if (!folder) return fail('That object has no team, so there is nowhere to write.')
-  const namedType = pointer.kind === KIND_NAMED_FILE ? root.tags.find((t) => t[0] === 'k')?.[1] : undefined
+  const namedType = namedTypeOf(root)
 
   // `@me` lets the UI offer "assign to me" without the caller composing a
   // pubkey. It resolves against the signed-in viewer, which is the only
@@ -2446,7 +2457,7 @@ export async function applyActionAsViewer(
           candidate.emits.field === TEXT_FIELD &&
           // Only a file change (`kind:1851`): Peek signs nothing else as a new file's text, whatever a listing names.
           candidate.emits.kind === KIND_CHANGE &&
-          [candidate.appliesTo].flat().includes(String(fileKind)),
+          actionAppliesTo(candidate, { kind: fileKind }),
       )
     // A creation borrowed on a team (New project) comes with only itself (interop's resolveActingManifest), so its
     // text action is read from its app's whole manifest, and only from the same app that offered the creation.
@@ -2699,6 +2710,10 @@ export async function deleteFileAsViewer(
 /** A `kind:1851`: a change to one of a file's fields (SPEC §6.7). */
 const KIND_CHANGE = 1851
 
+/** The type a file named by its type says in its first record's `k` (SPEC §6.1), word for word; none for any other file. */
+const namedTypeOf = (root: Pick<SignedEvent, 'kind' | 'tags'> | undefined): string | undefined =>
+  root?.kind === KIND_NAMED_FILE ? root.tags.find((t) => t[0] === 'k')?.[1] : undefined
+
 /** What Peek calls a file of each base kind when it could not be read. */
 const FILE_NOUN: Record<number, string> = { [PROJECT_KIND]: 'project', [ISSUE_KIND]: 'issue', [TOPIC_KIND]: 'topic', [DOCUMENT_KIND]: 'page' }
 
@@ -2713,7 +2728,14 @@ async function declaredFieldOf(naddr: string, actionId: string, relayUrl: string
   } catch {
     return undefined
   }
-  const resolved = await resolveActingManifest(pointer, undefined, viewerQuery(relayUrl, token), manifests).catch(() => null)
+  const query = viewerQuery(relayUrl, token)
+  let type: string | undefined
+  if (pointer.kind === KIND_NAMED_FILE) {
+    const [root] = await query([{ kinds: [pointer.kind], authors: [pointer.pubkey], '#d': [pointer.identifier], limit: 1 }]).catch(() => [])
+    if (!root) return null
+    type = namedTypeOf(root)
+  }
+  const resolved = await resolveActingManifest(pointer, undefined, query, manifests, type).catch(() => null)
   if (!resolved) return null
   const declared = resolved.manifest.actions?.find((action) => action.id === actionId)
   if (!declared) return undefined
