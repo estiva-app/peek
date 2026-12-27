@@ -16,6 +16,10 @@
  * `--init <file>` runs a script in every page before the app's own, and `--tab
  * <path>` reopens Peek in a new tab of the same browser (probe-first-load.mjs).
  *
+ * An app that keeps its own page on the device (Leaf) runs the version it kept, not the one the server has: the report
+ * names the `version` a tab runs, `--tab` waits until the first tab's version is kept, and `PROBE_VERSION=<commit>`
+ * reloads the first tab until it runs that one, and fails when it does not within a minute.
+ *
  * `PROBE_SERVE=<dist dir>` runs an unmerged build at the real origin: the
  * probe's browser answers `--base`'s files from the local build, so sign-in,
  * the relay's CORS and NIP-98 behave as on production. Build it as the deploy
@@ -437,6 +441,16 @@ try {
     throw new Error(`not signed in; ended on ${report.url}`)
   }
 
+  if (process.env.PROBE_VERSION) {
+    const until = Date.now() + 60_000
+    while (!(await versionOf(page))?.startsWith(process.env.PROBE_VERSION)) {
+      if (Date.now() > until) throw new Error(`the tab runs ${(await versionOf(page)) ?? 'a build that names no version'}, not ${process.env.PROBE_VERSION}`)
+      await page.waitForTimeout(3000)
+      await page.reload()
+      await signedIn(page)
+    }
+  }
+
   for (const [step, value] of steps) {
     const entry = { [step]: value, ...(profileOf.has(page) ? { profile: profileOf.get(page) } : {}) }
     report.steps.push(entry)
@@ -453,6 +467,8 @@ try {
       // copy of this tab's sessionStorage, as a window the person opens does. Its first page is not in `documents`:
       // that request is issued before its frame exists.
       if (step === 'tab' || step === 'also' || step === 'window') {
+        // With the files served from a local build the browser keeps no page: every tab is that build's.
+        if (step === 'tab' && !process.env.PROBE_SERVE) entry.kept = await keptVersion(page)
         if (step === 'tab') servedAfterTab()
         const opened = step === 'window' ? context.waitForEvent('page') : null
         if (opened) await page.evaluate((path) => void window.open(path, '_blank', 'noopener,popup,width=1280,height=800'), value)
@@ -468,6 +484,8 @@ try {
         // Copied when the tab is signed in: what it loaded on the way in, not what a later step makes it load.
         entry.documents = [...documents]
         if (!entry.result) throw new Error(`not signed in; ended on ${page.url()}`)
+        entry.version = await versionOf(page)
+        if (entry.kept && entry.version !== entry.kept) throw new Error(`the new tab runs ${entry.version}, not the kept ${entry.kept}: a release landed, run again`)
       } else if (step === 'follow') {
         // --follow <expr>: run <expr> in the page — a click on a link that opens a new tab, like Peek's "Open ↗" —
         // and act in the tab it opens from then on, whatever its origin. Not checked for a sign-in: the other app's
@@ -663,6 +681,31 @@ function controls(page) {
  * `leaf.estiva-id`, so any `<app>.estiva-id` key in `localStorage` counts: it
  * is what `create-estiva-app` scaffolds, so the next app is covered too.
  */
+/** The version a tab says it runs; `null` for an app that does not say. */
+function versionOf(page) {
+  return page.evaluate(() => document.querySelector('meta[name=app-version]')?.content ?? null).catch(() => null)
+}
+
+/**
+ * The version the device keeps, once it is the one this tab runs: only then does the next tab open from it, as a person's
+ * does. `null` for an app that keeps no page, `false` when it was not kept within 20 s.
+ */
+function keptVersion(page) {
+  return page
+    .evaluate(async () => {
+      const version = document.querySelector('meta[name=app-version]')?.content
+      if (!version) return null
+      for (const until = Date.now() + 20_000; Date.now() < until; await new Promise((done) => setTimeout(done, 100))) {
+        const worker = await navigator.serviceWorker.getRegistration()
+        if (worker?.active?.state !== 'activated' || worker.installing || worker.waiting) continue
+        const set = (await caches.keys()).find((name) => name.startsWith(`kept-page:${version.slice(0, 12)}-`))
+        if (set && (await (await caches.open(set)).match('/index.html'))) return version
+      }
+      return false
+    })
+    .catch(() => null)
+}
+
 /** `path` may be another app's address (app-speed --with-peek opens Peek beside Ship): signed in at its own origin. */
 async function signedIn(page, path) {
   const base = new URL(path ?? options.base, options.base).origin
