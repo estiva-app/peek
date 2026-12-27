@@ -717,7 +717,9 @@ if (args.includes('--compare')) {
   if (legs.some((l) => l.startsWith('weekly') || l === 'peek' || l === 'leaf-move' || l.startsWith('leaf-from-peek-'))) {
     const texts = await weeklyTexts()
     console.error(`Weekly Plans: waiting for ${JSON.stringify(texts)}`)
-    awaitList.push(['^leaf\\.', '^/(document|f)/', texts])
+    // `/o/` too: Peek's link opens there, and the page keeps that address until the relay has answered, so its text drawn
+    // from the copy before then read as drawn 2 s late (LEAFO-6).
+    awaitList.push(['^leaf\\.', '^/(document|f|o)/', texts])
     // Peek's leg is the page's conversation, at /document/ since Peek redirects /topic/ there. Its title is also a
     // row in the topic list inside <main>, so wait for the first message instead. Not "Open in Leaf": that is the
     // Open button's label and tooltip, never text on screen, and the leg never reached ready waiting for it (TEA-5).
