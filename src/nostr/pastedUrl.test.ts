@@ -143,6 +143,19 @@ describe('what a pasted link names', () => {
     expect(await valueOf(`https://leaf.estiva.app/issue/x-${UUID}`)).toBe(`30851:${AUTHOR}:${UUID}`)
   })
 
+  it('names a new app’s file when its link shape names no kind and its type is a word (78a136db)', async () => {
+    const crm = { ...manifest, id: 'm5', tags: [['d', 'crm'], ['k', 'acme.customer'], ['web', 'https://crm.example/o/<bech32>', 'naddr'], ['urls', 'https://crm.example/customer/<slug>-<d>']] }
+    const customer = { ...issue, id: 'e6', kind: 30852, tags: [['d', UUID], ['k', 'acme.customer']] }
+    queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => {
+      const kinds = filters[0]?.kinds as number[] | undefined
+      // The live relay refuses a read that names no kind.
+      if (!kinds) return { ok: false, status: 400, error: 'restricted: a filter must name its kinds' }
+      if (kinds.includes(31990)) return { ok: true, events: withAddedApps([manifest, crm]) }
+      return { ok: true, events: kinds.includes(30852) ? [customer] : [] }
+    })
+    await expect(valueOf(`https://crm.example/customer/jane-${UUID}`)).resolves.toBe(`30852:${AUTHOR}:${UUID}`)
+  })
+
   it('names nothing when the object named does not exist, or for a block of a file the reader cannot read', async () => {
     const gone = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
     expect(await valueOf(`https://ship.estiva.app/issue/x-${gone}`)).toBeNull()
