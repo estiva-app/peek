@@ -2250,7 +2250,10 @@ export async function applyActionAsViewer(
     )
   }
 
-  const found = resolved.manifest.actions?.find((action) => action.id === args.actionId)
+  // An app that gives the id `comment` to another change does not take the comment away: the built one is written (SPEC §7.3).
+  const found = resolved.manifest.actions?.find(
+    (action) => action.id === args.actionId && (action.id !== 'comment' || action.emits.kind === KIND.COMMENT || !FILE_KINDS.includes(pointer.kind)),
+  )
   /*
     A Delete declared as a `kind:5` on a file (SPEC §7.3, §6.5): the relay refuses the `kind:5` on every file, and the
     delete is the file's `deleted` change, `true` to delete and empty to restore, after the change it follows. Read

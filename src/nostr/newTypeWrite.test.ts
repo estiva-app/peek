@@ -14,7 +14,7 @@ const { queryRelay, queryRelayTimes, publishSigned, signViaEstivaId } = vi.hoist
 
 vi.mock('./bridge', () => ({ queryRelay, queryRelayTimes, publishSigned, signViaEstivaId }))
 
-import { applyActionAsViewer, cardActionAsViewer, forgetUrlShapes } from './foreign'
+import { applyActionAsViewer, cardActionAsViewer, forgetUrlShapes, replyToCommentAsViewer } from './foreign'
 
 const APP = '7'.repeat(64)
 const AUTHOR = 'b'.repeat(64)
@@ -93,6 +93,30 @@ describe('changing a file of a type Peek was not built for', () => {
     const [comment] = sent()
     expect(comment!.kind).toBe(1111)
     expect(comment!.tags).toEqual(expect.arrayContaining([['A', ADDRESS], ['a', ADDRESS], ['h', TEAM]]))
+  })
+
+  // SPEC §7.3: a comment is the protocol's own, so an app that gives its id to something else does not take it away.
+  it.each([
+    ['a field change', { kind: 1851, field: 'note' }],
+    ['a delete', { kind: 5 }],
+  ])('sends a reply on an issue whose app calls %s "comment"', async (_what, emits) => {
+    const at = `30851:${AUTHOR}:${D}`
+    const issue = event({ kind: 30851, tags: [['d', D], ['h', TEAM], ['title', 'Fix the door']] })
+    const tracker = event({
+      kind: 31990,
+      pubkey: APP,
+      tags: [['d', 'tracker'], ['k', '30851']],
+      content: JSON.stringify({ ...JSON.parse(manifest.content), projections: { 30851: { widget: ['card'], noun: 'issue', slots: { title: { fold: 'title' } } } }, actions: [{ ...change('comment', 'note', { type: 'string' }), appliesTo: '30851', emits }] }),
+    })
+    queryRelay.mockImplementation(async (_url: string, filters: Record<string, unknown>[]) => ({
+      ok: true as const,
+      events: filters.flatMap((f) => (f.fields === 'newest' ? [issue] : [added, tracker, issue].filter((e) => matches(e, f)))),
+    }))
+    const parent = { id: 'e'.repeat(64), kind: 1111, author: QA1 } as never
+    expect(await replyToCommentAsViewer({ reference: at, parent, body: 'On my way' }, 'https://relay.test', token)).toMatchObject({ ok: true })
+    expect(sent()).toHaveLength(1)
+    expect(sent()[0]).toMatchObject({ kind: 1111, content: 'On my way' })
+    expect(sent()[0]!.tags).toEqual(expect.arrayContaining([['A', at], ['e', 'e'.repeat(64)]].map((t) => expect.arrayContaining(t))))
   })
 
   it('writes nothing where its first record cannot be read', async () => {
