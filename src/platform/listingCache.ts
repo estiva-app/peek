@@ -70,7 +70,7 @@ export interface ListingCache<T, F> {
    * the next revalidate asks, also when a read already in flight answers first.
    */
   stale(): void
-  /** After {@link stale}, for a key something draws: ask once any read in flight is back. A fresh answer is not asked again. */
+  /** After {@link stale}, for a key something draws: ask once any read in flight is back. An answer read since is not asked again, however old. */
   renew(key: string, load: () => Promise<ListingLoad<T, F>>): Promise<void>
   subscribe(key: string, listener: () => void): () => void
   /**
@@ -158,10 +158,13 @@ export function createListingCache<T, F>(options: ListingCacheOptions = {}): Lis
       for (const [key, held] of [...entries]) if (held.value !== undefined) set(key, { ...held, at: 0 })
     },
     renew(key, load) {
+      const again = () => {
+        const held = entries.get(key)
+        // A first read that failed has its own retry, and an answer read since the change is only as old as its reader allows.
+        return held?.value !== undefined && held.at === 0 ? cache.revalidate(key, load) : Promise.resolve()
+      }
       const inflight = entries.get(key)?.inflight
-      if (!inflight) return cache.revalidate(key, load)
-      // A first read that failed has its own retry.
-      return inflight.then(() => (entries.get(key)?.value !== undefined ? cache.revalidate(key, load) : undefined))
+      return inflight ? inflight.then(again) : again()
     },
     subscribe(key, listener) {
       const set = listeners.get(key) ?? new Set()

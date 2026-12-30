@@ -121,6 +121,16 @@ describe('an app the workspace added', () => {
     expect(currentRouteWords().byWord.customer).toBeUndefined()
   })
 
+  it('is gone soon after the open when it was taken back while the tab was closed, which the first read cannot see', async () => {
+    const { result } = open()
+    await settle(100)
+    // Nothing is heard: the change is older than what the tab listens for.
+    relay.added = false
+    await settle(60_000)
+    expect(result.current.card).toBe('plain')
+    expect(currentRouteWords().byWord.customer).toBeUndefined()
+  })
+
   it('changes nothing: what is on screen is not read again', async () => {
     open({ listing: true })
     await settle(100)

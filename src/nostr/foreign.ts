@@ -358,6 +358,12 @@ function urlManifests(query: QueryFn): Promise<SignedEvent[]> {
 let follower: ManifestFollower | null = null
 
 /**
+ * The first read of a page load may be the copy on the device with what is newer, which cannot see a manifest that was
+ * taken back while the tab was closed. The same question asked again is compared in full, so it is, once the open is over.
+ */
+const RECHECK_MS = 30_000
+
+/**
  * Follow the workspace's apps for as long as the tab is open (ANE-4; SPEC §2.1, §7): an app that is added, removed or
  * publishes again is drawn as it is now, with no reload. One request on the tab's own connection, so an idle tab asks
  * nothing. `viewer` answers the newest token, or null while there is none.
@@ -386,7 +392,9 @@ export function followAppsAsViewer(relayUrl: string, viewer: () => StoredToken |
   follower?.stop()
   follower = mine
   manifestsRead?.then((found) => mine.heard(found)).catch(() => {})
+  const recheck = setTimeout(() => void mine.check(), RECHECK_MS)
   return () => {
+    clearTimeout(recheck)
     mine.stop()
     if (follower === mine) follower = null
   }
