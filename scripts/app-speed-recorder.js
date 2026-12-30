@@ -358,7 +358,19 @@
     // The whole screen: the page's texts and no placeholder a person can see anywhere, the sidebar's included (Miky,
     // 2 Dec: a Ship screen has reopened when the page and the sidebar are both there). Only visible ones: Leaf's sidebar
     // keeps skeleton rows for good inside its closed sections (hidden="until-found", 0 px tall), which nobody sees.
-    if (all && !('wholeScreen' in sp.marks) && ![...body.querySelectorAll(PLACEHOLDER)].some((el) => el.checkVisibility())) sp.marks.wholeScreen = now()
+    if (all && !('wholeScreen' in sp.marks)) {
+      const shown = [...body.querySelectorAll(PLACEHOLDER)].filter((el) => el.checkVisibility())
+      if (!shown.length) sp.marks.wholeScreen = now()
+      // What it still waits for, by the words just above each: the sidebar's rows are not in `placeholderWhere`.
+      const above = (el) => {
+        const words = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+        words.currentNode = el
+        while (words.previousNode()) if (words.currentNode.data.trim()) return words.currentNode.data.trim().slice(0, 40)
+        return '(top)'
+      }
+      const where = [...new Set(shown.map(above))].join(' · ')
+      if (where !== (sp.stillWaiting ??= []).at(-1)?.[1]) sp.stillWaiting.push([now(), where])
+    }
   }, 25)
 
   /*
@@ -468,6 +480,7 @@
       bounceMs: sp.moveAt === undefined ? Math.round(sp.origin - sp.first) : 0,
       ...(sp.moveAt === undefined ? {} : { moveAt: sp.moveAt, before: sp.before }),
       left,
+      stillWaiting: sp.stillWaiting?.slice(-6).map(([t, where]) => [sinceMove(t), where]),
       placeholders: sp.placeholders.map(([t, ...rest]) => [sinceMove(t), ...rest]),
       placeholderWhere: sp.placeholderWhere.map(([t, ...rest]) => [sinceMove(t), ...rest]),
       reads: reads.length,
