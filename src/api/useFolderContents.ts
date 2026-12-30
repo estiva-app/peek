@@ -17,6 +17,7 @@ import { recordReadFailure } from '@/nostr/freshness'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { createListingCache, type ListingLoad } from '@/platform/listingCache'
 import { useListing } from '@/platform/useListing'
+import { onAppsChanged } from '@/platform/appsChanged'
 import { listedNow, startedFilesIn, useStartedTopicsVersion } from './pendingTopics'
 import { watchTeamNames } from './liveTeamNames'
 
@@ -255,6 +256,17 @@ export function reloadFoldersOnScreen(): Promise<void> {
 }
 
 const ARCHIVED_KEY = 'archived:'
+
+// An app changed (ANE-4): what each Folder on screen lists is read again, in one load; the others when they are next drawn.
+onAppsChanged(() => {
+  folderContentsCache.stale()
+  archivedContentsCache.stale()
+  const read = folderLoad()
+  for (const [key, { load }] of onScreen)
+    void (key.startsWith(ARCHIVED_KEY)
+      ? archivedContentsCache.renew(key.slice(ARCHIVED_KEY.length), () => load(read))
+      : folderContentsCache.renew(key, () => load(read)))
+})
 
 /**
  * One Folder's files — or, with `archived`, what is archived in it (the

@@ -27,6 +27,7 @@ import {
   routeWordsAsViewer,
   commentedFileOf,
   creatableUnderAsViewer,
+  followAppsAsViewer,
   placeForReferenceAsViewer,
   dmForChannelAsViewer,
   type DmChannel,
@@ -85,6 +86,7 @@ import { KIND, pointerToAddress, readAbsence, referenceToPointer, urlRunsIn, typ
 import type { StoredToken } from '@/auth/estivaId'
 import { createListingCache, type ListingLoad } from '@/platform/listingCache'
 import { useListing } from '@/platform/useListing'
+import { onAppsChanged, useAppsVersion } from '@/platform/appsChanged'
 import { joinFolderWatch } from '@/nostr/useLiveFile'
 import { startTopicAsViewer, type StartTopicArgs } from './startTopic'
 import type {
@@ -342,6 +344,13 @@ export function useRouteWords(): RouteWords {
   return useSyncExternalStore(subscribeRouteWords, currentRouteWords, currentRouteWords)
 }
 
+/** Draw each app as the workspace has it now, while the tab is open (`followAppsAsViewer`, ANE-4). Once, at the app's root. */
+export function useFollowedApps(): void {
+  const viewer = useRelayViewer()
+  const pubkey = viewer()?.token.pubkey
+  useEffect(() => (RELAY_URL && pubkey ? followAppsAsViewer(RELAY_URL, () => viewer()?.token ?? null) : undefined), [viewer, pubkey])
+}
+
 /**
  * How long a message's widget is drawn from what this tab resolved before it
  * is asked again on mount (OPT-3). A widget never updated while it stayed on
@@ -355,6 +364,12 @@ const heldObjects = createListingCache<ForeignObject | null, true>({ freshMs: HE
 
 /** The references a listing's relay read is out for, by held key, until it answers (`useResolvedReferences`, EVE-8). */
 const referencesInFlight = new Map<string, Promise<ForeignObject | null>>()
+
+// An app changed (ANE-4): every card is read again by whatever draws it, now or when it is next drawn, and stays as it is until then.
+onAppsChanged(() => {
+  heldObjects.stale()
+  referencesInFlight.clear()
+})
 
 type HeldLoad = () => Promise<ListingLoad<ForeignObject | null, true>>
 
@@ -585,6 +600,11 @@ export function useHeldObject(reference: string | null): {
     void heldObjects.revalidate(key, load)
   }, [key, reference, viewer, load])
 
+  const apps = useAppsVersion()
+  useEffect(() => {
+    if (key && apps) void heldObjects.renew(key, load)
+  }, [apps, key, load])
+
   const folder = entry?.value && !entry.value.unreachable ? entry.value.folder : undefined
   const address = entry?.value?.address
   useEffect(() => (key ? followHeld(key, folder, address, load) : undefined), [key, folder, address, load])
@@ -595,15 +615,17 @@ export function useHeldObject(reference: string | null): {
     twice as long after each next one, up to a minute (`retryDelayMs`), so the
     card draws as soon as the relay answers (Katerina, 30 Oct). An answer, even
     one of nothing, is not asked again; reads from the same tick share one
-    request (`pooledResolve`).
+    request (`pooledResolve`). So is a card an app's change made stale, which
+    keeps what it draws meanwhile.
   */
   const failures = useRef<{ key: string | null; count: number }>({ key: null, count: 0 })
-  const failed = !!key && entry?.value === undefined && entry?.failure !== undefined && !entry.inflight
+  const failed =
+    !!key && !!entry && !entry.inflight && (entry.value === undefined ? entry.failure !== undefined : entry.at === 0 && !entry.seeded)
   useEffect(() => {
     if (!key) return
     if (failures.current.key !== key) failures.current = { key, count: 0 }
     if (!failed) {
-      if (entry?.value !== undefined) failures.current.count = 0
+      if (entry?.value !== undefined && entry.at !== 0) failures.current.count = 0
       return
     }
     failures.current.count += 1
@@ -1251,6 +1273,9 @@ export function useResolvedReferences(
     [roots, resolveWhole, viewer],
   )
   const [objects, setObjects] = useState<Record<string, ForeignObject | null>>({})
+  const apps = useAppsVersion()
+  const staleRetries = useRef(0)
+  const [retried, setRetried] = useState(0)
   // The identity of the array changes on every render; the list of references
   // in a message does not. Keying the effect on the contents rather than the
   // array is what stops it re-resolving for ever.
@@ -1268,6 +1293,12 @@ export function useResolvedReferences(
       const held = heldObjects.peek(heldKey(pubkey, ref, archivedWith, roots, withoutText))
       return held?.value === undefined || Date.now() - held.at >= HELD_OBJECT_FRESH_MS
     })
+    // Drawn as an app said it before it changed: a read that fails is tried again until each is drawn as it is now.
+    const outdated = ask.some((ref) => {
+      const held = heldObjects.peek(heldKey(pubkey, ref, archivedWith, roots, withoutText))
+      return held?.value !== undefined && held.at === 0 && !held.seeded
+    })
+    let retry: ReturnType<typeof setTimeout> | undefined
     if (!ask.length) {
       if (refs.length) settled?.(false)
       return
@@ -1310,6 +1341,8 @@ export function useResolvedReferences(
       // Held as soon as it answers, whether or not this list is still drawn: the next list then reads nothing for it.
       void one.then(
         (value) => {
+          // An app changed since it was asked: read before that, and asked again.
+          if (referencesInFlight.get(key) !== one) return
           if (value && pubkey) void heldObjects.read(key, async () => ({ ok: true, value }))
           // A list's seed (`seedRootsFromCopy`) of a file that is gone: the relay's word, not the copy's, from now on.
           else if (roots) heldObjects.reseed(key, undefined)
@@ -1341,13 +1374,16 @@ export function useResolvedReferences(
         if (cancelled) return
         answered = true
         settled?.(failed)
+        if (!failed) staleRetries.current = 0
+        else if (outdated) retry = setTimeout(() => setRetried((n) => n + 1), retryDelayMs((staleRetries.current += 1), undefined))
         // A failed read is no answer: what the copy drew stays drawn (Open work's rows, offline or refused; aec00dfc).
         setObjects((prev) => (failed ? { ...objects, ...Object.fromEntries(Object.entries(prev).filter(([, value]) => value)) } : objects))
       })
     return () => {
       cancelled = true
+      clearTimeout(retry)
     }
-  }, [key, resolveObjects, pubkey, archivedWith, roots, withoutText, waits, settled, round])
+  }, [key, resolveObjects, pubkey, archivedWith, roots, withoutText, waits, settled, round, apps, retried])
 
   /*
     A held object is asked again when its file changes (`followHeld`), so it is

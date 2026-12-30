@@ -74,6 +74,8 @@ import {
   resolveForeignObjects,
   resolveManifest,
   readAllManifests,
+  followManifests,
+  type ManifestFollower,
   ADDED_APPS_FILTER,
   fromAddedApps,
   projectEvents,
@@ -134,6 +136,8 @@ import {
   createFile,
   TEXT_FIELD,
 } from '@estiva-app/interop'
+import { sayAppsChanged } from '@/platform/appsChanged'
+import { getLiveClient } from './liveTopics'
 import { DOCUMENT_KIND, ISSUE_KIND, PROJECT_KIND, searchedKinds, searchedNamedTypes, TOPIC_KIND } from './projectFields'
 import { refusalReason, type ReferenceCandidate } from '@estiva-app/conversation'
 
@@ -275,15 +279,12 @@ const cachedPeople = (query: QueryFn): PeopleFn => profiles.viaRelay(query)
  * same row 2. Only the manifest is remembered: the object, its changes, its
  * comments and its children are what a refresh exists to notice.
  *
- * For an hour, not interop's five minutes (PER-11). Nothing in Peek clears
- * this when a manifest is republished — `forgetUrlShapes` is called only by
- * tests, and the live socket holds only events carrying a Folder's `h`, which
- * a global `kind:31990` never does — so the TTL is the only thing that
- * refreshes it. At five minutes it cost an idle Desk 12 of its 28 requests
+ * For an hour, not interop's five minutes (PER-11): a changed manifest is heard
+ * on the live socket and put here (`followAppsAsViewer`, ANE-4), so the age
+ * matters only to what is not a manifest. At five minutes it cost an idle Desk 12 of its 28 requests
  * every five minutes, measured on production after PER-10: the recommendation
  * and the manifest, for each of six apps, every window. At an hour that is the
- * same 12 once an hour. The price is that another app's republished manifest
- * can take an hour to reach an open tab; a reload picks it up at once.
+ * same 12 once an hour.
  */
 const manifests = createProjectionCache(60 * 60_000)
 
@@ -307,7 +308,8 @@ const manifests = createProjectionCache(60 * 60_000)
  * One query answers it for the whole ecosystem — `kind:31990` is global, so
  * this is the registry, and there is no service to keep alive (RFC 0.5 §7.5).
  * Kept because a conversation full of links would otherwise ask once per
- * link, and the answer changes only when somebody republishes a manifest.
+ * link, and the answer changes only when an app does, which the tab hears
+ * (`followAppsAsViewer`).
  */
 let manifestsRead: Promise<SignedEvent[]> | null = null
 
@@ -330,7 +332,11 @@ function urlManifests(query: QueryFn): Promise<SignedEvent[]> {
     // The same read answers which words Peek writes and routes (FOL-39, LIN-3);
     // `filePath` reads the registry in render, where it cannot await this. An
     // empty read is asked again (below), so it is not remembered as the words.
-    if (found.length > 0) rememberRouteWords(routeWordsOf(found))
+    // Nor is one that was still out when the apps changed: what was heard since is newer.
+    if (found.length > 0 && manifestsRead === read) {
+      rememberRouteWords(routeWordsOf(found))
+      follower?.heard(found)
+    }
     return found
   })
   manifestsRead = read
@@ -347,6 +353,43 @@ function urlManifests(query: QueryFn): Promise<SignedEvent[]> {
     },
   )
   return read
+}
+
+let follower: ManifestFollower | null = null
+
+/**
+ * Follow the workspace's apps for as long as the tab is open (ANE-4; SPEC §2.1, §7): an app that is added, removed or
+ * publishes again is drawn as it is now, with no reload. One request on the tab's own connection, so an idle tab asks
+ * nothing. `viewer` answers the newest token, or null while there is none.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-counts-only-once-the-workspace-adds-it.md
+ */
+export function followAppsAsViewer(relayUrl: string, viewer: () => StoredToken | null): () => void {
+  const client = getLiveClient(relayUrl)
+  if (!client) return () => {}
+  const mine = followManifests({
+    subscribe: (filters, onEvent, options) => client.relay.subscribe(filters, onEvent, options),
+    connected: () => client.state() === 'live',
+    query: async (filters) => {
+      const token = viewer()
+      if (!token) throw new Error('Signed out: the apps are read when there is a viewer again.')
+      return viewerQuery(relayUrl, token)(filters)
+    },
+    caches: [manifests],
+    changed: (now) => {
+      const found = [...now]
+      manifestsRead = Promise.resolve(found)
+      rememberRouteWords(routeWordsOf(found))
+      links?.reader.askAgain(found)
+      sayAppsChanged()
+    },
+  })
+  follower?.stop()
+  follower = mine
+  manifestsRead?.then((found) => mine.heard(found)).catch(() => {})
+  return () => {
+    mine.stop()
+    if (follower === mine) follower = null
+  }
 }
 
 async function urlShapes(query: QueryFn) {

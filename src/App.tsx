@@ -6,7 +6,7 @@ import { FoldersPage } from '@/pages/FoldersPage'
 import { TopicsPage } from '@/pages/TopicsPage'
 import { FilePage } from '@/pages/FilePage'
 import { ObjectPage } from './pages/ObjectPage'
-import { useRouteWords } from '@/api'
+import { useFollowedApps, useRouteWords } from '@/api'
 import { KeptLauncherProvider } from '@/lib/KeptLauncherProvider'
 
 /**
@@ -61,6 +61,7 @@ function App() {
   // Asked once, here, so a link is the short form from the first render after
   // the manifests answer — and the tree draws again when they do.
   useRouteWords()
+  useFollowedApps()
   return (
     // One launcher for the whole app, above the pages: each page draws its own frame, and what ⌘K holds must
     // outlive going from one to another (KIN-2).
