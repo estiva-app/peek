@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react'
 import { KIND, resolveCommentAnchor, resolvePart, type Block, type Quote } from '@estiva-app/protocol'
 import type { ForeignObject } from '@estiva-app/interop'
 import { heldToken } from '@/auth/heldSession'
+import { onAppsChanged } from '@/platform/appsChanged'
 import { readAbsence } from '@estiva-app/protocol'
 import { blockLinkAsViewer, resolveObjectAsViewer, viewerQuery } from '@/nostr/foreign'
 import { relayBudget } from '@/nostr/relayBudget'
@@ -33,8 +34,9 @@ export const PART_REFRESH_MS = 30_000
 /** A first read that failed is tried again this soon, rather than a whole interval later. */
 const FIRST_RETRY_MS = 3_000
 
-/** The Open link per address, title and block: it changes only on a rename, so it is built once. */
+/** The Open link per address, title and block: it changes only on a rename or when an app does (ANE-4), so it is built once. */
 const links = new Map<string, Promise<string | undefined>>()
+onAppsChanged(() => links.clear())
 
 /**
  * What a part draws. The five states of `resolvePart`, plus waiting — and, for

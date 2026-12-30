@@ -45,7 +45,7 @@ export interface ListingEntry<T, F> {
   value?: T
   /** Why the last read failed — only when there is no value to keep, or the value is a seed. */
   failure?: F
-  /** When `value` or `failure` was set; 0 while the first read is in flight. */
+  /** When `value` or `failure` was set; 0 while the first read is in flight, and for an answer made {@link ListingCache.stale}. */
   at: number
   /** The read in flight, shared by everyone who asks meanwhile. */
   inflight?: Promise<void>
@@ -65,6 +65,13 @@ export interface ListingCache<T, F> {
   read(key: string, load: () => Promise<ListingLoad<T, F>>): Promise<void>
   /** Ask unless the held answer is fresh or a read is in flight. */
   revalidate(key: string, load: () => Promise<ListingLoad<T, F>>): Promise<void>
+  /**
+   * What every answer was read with has changed (ANE-4: an app's manifest). Each is kept and drawn, and is never fresh:
+   * the next revalidate asks, also when a read already in flight answers first.
+   */
+  stale(): void
+  /** After {@link stale}, for a key something draws: ask once any read in flight is back. An answer read since is not asked again, however old. */
+  renew(key: string, load: () => Promise<ListingLoad<T, F>>): Promise<void>
   subscribe(key: string, listener: () => void): () => void
   /**
    * Draw `value` until a read answers (PEE-4): the copy on the device's answer,
@@ -93,6 +100,8 @@ export function createListingCache<T, F>(options: ListingCacheOptions = {}): Lis
   /* Bumped by `clear`, so a read that was in flight across it cannot write the
      old viewer's answer back. */
   let generation = 0
+  /* Bumped by `stale`: a read that was in flight across it asked before the change. */
+  let epoch = 0
 
   const set = (key: string, entry: ListingEntry<T, F>) => {
     entries.set(key, entry)
@@ -103,6 +112,7 @@ export function createListingCache<T, F>(options: ListingCacheOptions = {}): Lis
     const held = entries.get(key)
     if (held?.inflight) return held.inflight
     const started = generation
+    const askedIn = epoch
     const inflight = load()
       .catch((error: unknown) => {
         // A load is meant to classify its own failures; one that throws is a bug, not an answer.
@@ -112,7 +122,7 @@ export function createListingCache<T, F>(options: ListingCacheOptions = {}): Lis
       .then((answer) => {
         if (started !== generation) return
         const before = entries.get(key)
-        if (answer?.ok) set(key, { value: answer.value, at: now() })
+        if (answer?.ok) set(key, { value: answer.value, at: askedIn === epoch ? now() : 0 })
         // A seed is not an answer: the failure is kept beside it, for a reader that must not draw over a refusal.
         else if (before?.value !== undefined)
           set(key, { value: before.value, at: before.at, ...(before.seeded ? { seeded: true as const, failure: answer?.failure } : {}) })
@@ -142,6 +152,19 @@ export function createListingCache<T, F>(options: ListingCacheOptions = {}): Lis
       if (value !== undefined) return set(key, { ...held, value, at: 0, seeded: true })
       if (!held) return
       set(key, { at: held.at, ...(held.failure === undefined ? {} : { failure: held.failure }), ...(held.inflight ? { inflight: held.inflight } : {}) })
+    },
+    stale() {
+      epoch += 1
+      for (const [key, held] of [...entries]) if (held.value !== undefined) set(key, { ...held, at: 0 })
+    },
+    renew(key, load) {
+      const again = () => {
+        const held = entries.get(key)
+        // A first read that failed has its own retry, and an answer read since the change is only as old as its reader allows.
+        return held?.value !== undefined && held.at === 0 ? cache.revalidate(key, load) : Promise.resolve()
+      }
+      const inflight = entries.get(key)?.inflight
+      return inflight ? inflight.then(again) : again()
     },
     subscribe(key, listener) {
       const set = listeners.get(key) ?? new Set()

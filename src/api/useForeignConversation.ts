@@ -14,6 +14,7 @@ import { waitingOutAway } from '@/nostr/relayAway'
 import { useRefreshTriggers } from '@/lib/useRefreshTriggers'
 import { createListingCache, type ListingLoad } from '@/platform/listingCache'
 import { useListing } from '@/platform/useListing'
+import { onAppsChanged, useAppsVersion } from '@/platform/appsChanged'
 import { isConversationHeld } from './conversations'
 import { HELD_OBJECT_FRESH_MS } from './foreign'
 import { topicSettled } from './pendingTopics'
@@ -170,6 +171,12 @@ function useResolvedForeign(naddr: string | null | undefined): {
     void resolvedCache.revalidate(naddr, () => load(naddr))
   }, [naddr, load, resolveObjectFromDevice])
 
+  // An app changed (ANE-4). A read that fails keeps the page as it is, and the next refresh asks again.
+  const apps = useAppsVersion()
+  useEffect(() => {
+    if (naddr && apps) void resolvedCache.renew(naddr, () => load(naddr))
+  }, [apps, naddr, load])
+
   useRefreshTriggers(
     () => {
       if (naddr) void reload()
@@ -200,6 +207,7 @@ function useResolvedForeign(naddr: string | null | undefined): {
 
 /** Every reference this tab has resolved, by the reference asked (SID-2). */
 const resolvedCache = createListingCache<ForeignObject | null, RelayFailureKind>()
+onAppsChanged(() => resolvedCache.stale())
 
 /**
  * A file resolved as its page resolves it, on the `ahead` lane, before it is

@@ -3,7 +3,7 @@
  * asked clients to pause (COM-2 security review: per-card polling).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 
 const resolve = vi.hoisted(() => vi.fn())
 const paused = vi.hoisted(() => ({ ms: 0 }))
@@ -19,7 +19,8 @@ vi.mock('@/nostr/foreign', () => ({
 const blockLink = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<string | undefined>>(async () => undefined))
 
 import { blockUrlOf, urlPatternsOf } from '@estiva-app/interop'
-import { openLinkOf, usePart } from './part'
+import { sayAppsChanged } from '@/platform/appsChanged'
+import { openLinkOf, PART_REFRESH_MS, usePart } from './part'
 
 const D = 'b4ea696a-d4a2-4833-8f2a-6aa1e2f3c4d5'
 const ADDRESS = `30851:${'f'.repeat(64)}:${D}`
@@ -81,6 +82,28 @@ describe('Open in, when another member planted a manifest shape', () => {
     }
     const { container } = render(<Link />)
     await waitFor(() => expect(container.querySelector('[data-link]')?.textContent).toBe(OPEN))
+  })
+
+  it('goes to the block’s new address once its app publishes one, with no reload (ANE-4)', async () => {
+    vi.useFakeTimers()
+    try {
+      resolve.mockResolvedValue({ openUrl: OPEN, slots: { title: { value: 'Moved shape' }, body: { value: 'Hello', format: 'marker' } } })
+      blockLink.mockResolvedValue('https://ship.estiva.app/issue/x#block-p1')
+      function Link() {
+        const view = usePart({ address: ADDRESS, block: 'p1' })
+        return <span data-link>{'link' in view ? view.link : view.state}</span>
+      }
+      const { container } = render(<Link />)
+      const link = () => container.querySelector('[data-link]')?.textContent
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(link()).toBe('https://ship.estiva.app/issue/x#block-p1')
+      blockLink.mockResolvedValue('https://ship.estiva.app/work/x#block-p1')
+      sayAppsChanged()
+      await act(async () => { await vi.advanceTimersByTimeAsync(PART_REFRESH_MS) })
+      expect(link()).toBe('https://ship.estiva.app/work/x#block-p1')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

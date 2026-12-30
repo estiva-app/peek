@@ -111,6 +111,20 @@ describe('listingCache', () => {
     expect(cache.peek('b')?.value).toBe('from the relay')
   })
 
+  it('asks again for what was read before a change, and not for an answer read since, however old (ANE-4)', async () => {
+    let clock = 1_000_000
+    const cache = createListingCache<string, 'unreachable'>({ now: () => clock })
+    const load = vi.fn(async (): Promise<Load> => ({ ok: true, value: 'rows' }))
+    await cache.read('a', load)
+    cache.stale()
+    expect(cache.peek('a')?.value).toBe('rows')
+    await cache.renew('a', load)
+    expect(load).toHaveBeenCalledTimes(2)
+    clock += 60_000
+    await cache.renew('a', load)
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it('a read that fails after a seed keeps the seed, and says why beside it (PEE-4)', async () => {
     const cache = createListingCache<string, 'unreachable'>()
     cache.seed('a', 'from the copy')
