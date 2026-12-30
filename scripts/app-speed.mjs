@@ -5,6 +5,8 @@
  *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,peek-chat-reopen,peek-page-reopen,ship-*-reopen,leaf-home,leaf-{home,doc,topic,from-peek}-{reopen,reload},ship-move,desk-move,leaf-move] [--runs 5]
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
  *     [--squeeze <n>@<ms>]   (desk-reopen, and ship-*-reopen or leaf-*-reopen with --with-peek: spend n of the person's relay quota <ms> before the reopen, THE-15)
+ *     [--squeeze-leaf <n>@<ms>]   (leaf-*: spend n on Leaf's own socket as it signs in, again every 2 s for <ms>, LEAFO-7)
+ *     [--squeeze-for <ms>]   (with --squeeze: n again every 2 s for that long, so the reopen itself is refused, LEAFO-7)
  *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
  *     [--lived-in <pages>]   (ship-*-reopen: the copy grown by opening that many projects and issues first, as weeks of use do)
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
@@ -249,11 +251,19 @@ const CATCH_UPS = `JSON.stringify({ catchUps: typeof __catchUps === 'function' ?
 // <ms> later. A reopen that meets the quota on demand; the relay's 5 s window says how long its pause is: about
 // 5 s less the gap and the reopen's sign-in.
 const SQUEEZE = option('squeeze', undefined)
+const SQUEEZE_LEAF = (() => {
+  const asked = option('squeeze-leaf', undefined)
+  if (!asked) return ''
+  const [n, forMs = 0] = asked.split('@').map(Number)
+  if (!(n > 0) || !(forMs >= 0)) throw new Error('--squeeze-leaf <n>@<ms>, e.g. 50@12000')
+  return `window.__spSqueezeLeaf = ${JSON.stringify({ n, forMs })};\n`
+})()
 const SQUEEZE_NEXT = (() => {
   if (!SQUEEZE) return []
   const [n, gap = '0'] = SQUEEZE.split('@')
+  const forMs = Number(option('squeeze-for', '0'))
   if (!(Number(n) > 0) || !(Number(gap) >= 0)) throw new Error('--squeeze <n>@<ms>, e.g. 45@1500')
-  return ['--eval', `__spSqueezeNow(${Number(n)})`, ...(Number(gap) > 0 ? ['--wait', String(Number(gap))] : [])]
+  return ['--eval', `__spSqueezeNow(${Number(n)}, ${forMs})`, ...(Number(gap) > 0 ? ['--wait', String(Number(gap))] : [])]
 })()
 // desk-reopen and ship-*-reopen `--away <minutes>` (THE-6, SPD-6): the app is closed that long before the reopen, as
 // when someone comes back after an hour. The tab moves to the app's own /version.json, a page on the same origin that
@@ -751,7 +761,7 @@ if (args.includes('--compare')) {
   // (about 75 s as Miky).
   const pause = Number(option('pause', '0')) * 1000
   let legsRun = 0
-  writeFileSync(awaitFile, `window.__spAwait = ${JSON.stringify(awaitList)};\n${watch}${readFileSync(RECORDER, 'utf8')}`)
+  writeFileSync(awaitFile, `window.__spAwait = ${JSON.stringify(awaitList)};\n${SQUEEZE_LEAF}${watch}${readFileSync(RECORDER, 'utf8')}`)
   const keep = (n, reports) => {
     for (const r of reports) {
       ;(result.rows[r.label] ??= []).push(r)
