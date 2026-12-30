@@ -25,6 +25,7 @@
  * probe's browser answers `--base`'s files from the local build, so sign-in,
  * the relay's CORS and NIP-98 behave as on production. Build it as the deploy
  * does first: `VITE_RELAY_URL=https://estiva.estiva.app npm run build`.
+ * `PROBE_SERVE_AT=<origin>` serves it there instead of at `--base`: a Leaf build in a run that starts in Peek (LEAFO-7).
  *
  * `--hover <css>` puts the pointer over the first match, for a control drawn
  * only under it. `--drag "<from css> => <to css>"` drags the first match of one
@@ -221,7 +222,7 @@ try {
     // PROBE_SERVE_TAB=<dist dir>: from the first `--tab` on, the files come from this build instead — the first open
     // on the build before a deploy and the reopen on the deploy, in one browser (SPD-6: a copy moved on first load).
     if (process.env.PROBE_SERVE_TAB) servedAfterTab = () => (dist = process.env.PROBE_SERVE_TAB)
-    const origin = new URL(options.base).origin
+    const origin = new URL(process.env.PROBE_SERVE_AT ?? options.base).origin
     // A predicate, not a `${base}/**` glob: the glob misses `/?code=…`, and the
     // page then silently comes from production.
     await context.route(
