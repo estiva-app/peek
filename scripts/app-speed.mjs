@@ -4,7 +4,9 @@
  *
  *   node scripts/app-speed.mjs [--legs weekly,weekly-from-peek,ship-project,ship-issue,agent|ship-projects,ship-issues,ship-topics,ship-topic,peek,teams,topics,desk,desk-cmdk,peek-topic-all,peek-topic-important,page-topic,page-team,page-chat,page-dm,desk-reopen,peek-chat-reopen,peek-page-reopen,ship-*-reopen,leaf-home,leaf-{home,doc,topic,from-peek}-{reopen,reload},ship-move,desk-move,leaf-move] [--runs 5]
  *     [--json /tmp/before.json] [--agent <estiva-agent dir>] [--as miky --session <session.json>] [--reads]
- *     [--squeeze <n>@<ms>]   (desk-reopen: spend n of the person's relay quota <ms> before the reopen, THE-15)
+ *     [--squeeze <n>@<ms>]   (desk-reopen, and ship-*-reopen or leaf-*-reopen with --with-peek: spend n of the person's relay quota <ms> before the reopen, THE-15)
+ *     [--squeeze-leaf <n>@<ms>]   (leaf-*: spend n on Leaf's own socket as it signs in, again every 2 s for <ms>, LEAFO-7)
+ *     [--squeeze-for <ms>]   (with --squeeze: n again every 2 s for that long, so the reopen itself is refused, LEAFO-7)
  *     [--away <minutes>]     (desk-reopen, ship-*-reopen: the app closed that long before the reopen, THE-6, SPD-6)
  *     [--lived-in <pages>]   (ship-*-reopen: the copy grown by opening that many projects and issues first, as weeks of use do)
  *   `--as`/`--session`: the browser legs signed in as someone else than QA-1, with a delegated session (probe.mjs),
@@ -249,11 +251,19 @@ const CATCH_UPS = `JSON.stringify({ catchUps: typeof __catchUps === 'function' ?
 // <ms> later. A reopen that meets the quota on demand; the relay's 5 s window says how long its pause is: about
 // 5 s less the gap and the reopen's sign-in.
 const SQUEEZE = option('squeeze', undefined)
+const SQUEEZE_LEAF = (() => {
+  const asked = option('squeeze-leaf', undefined)
+  if (!asked) return ''
+  const [n, forMs = 0] = asked.split('@').map(Number)
+  if (!(n > 0) || !(forMs >= 0)) throw new Error('--squeeze-leaf <n>@<ms>, e.g. 50@12000')
+  return `window.__spSqueezeLeaf = ${JSON.stringify({ n, forMs })};\n`
+})()
 const SQUEEZE_NEXT = (() => {
   if (!SQUEEZE) return []
   const [n, gap = '0'] = SQUEEZE.split('@')
+  const forMs = Number(option('squeeze-for', '0'))
   if (!(Number(n) > 0) || !(Number(gap) >= 0)) throw new Error('--squeeze <n>@<ms>, e.g. 45@1500')
-  return ['--eval', `__spSqueezeNow(${Number(n)})`, ...(Number(gap) > 0 ? ['--wait', String(Number(gap))] : [])]
+  return ['--eval', `__spSqueezeNow(${Number(n)}, ${forMs})`, ...(Number(gap) > 0 ? ['--wait', String(Number(gap))] : [])]
 })()
 // desk-reopen and ship-*-reopen `--away <minutes>` (THE-6, SPD-6): the app is closed that long before the reopen, as
 // when someone comes back after an hour. The tab moves to the app's own /version.json, a page on the same origin that
@@ -293,10 +303,13 @@ const WITH_PEEK = args.includes('--with-peek')
 const PEEK_RELOADED = args.includes('--peek-reloaded')
 if (PEEK_RELOADED && !WITH_PEEK) throw new Error('--peek-reloaded needs --with-peek')
 // The squeeze is spent from a Peek tab: a Ship reopen has one only with --with-peek, and the Desk-beside-Ship leg none.
-if (SQUEEZE && LEGS_ASKED.some((leg) => /^ship-[a-z]+-reopen$/.test(leg)) && !WITH_PEEK) throw new Error('--squeeze on a ship-*-reopen leg needs --with-peek')
+if (SQUEEZE && LEGS_ASKED.some((leg) => /^(ship|leaf)-[a-z-]+-reopen$/.test(leg)) && !WITH_PEEK) throw new Error('--squeeze on a ship-*-reopen or leaf-*-reopen leg needs --with-peek')
 if (SQUEEZE && LEGS_ASKED.includes('desk-reopen-beside-ship')) throw new Error('--squeeze does not apply to desk-reopen-beside-ship')
 const PEEK_DESK = 'https://peek.estiva.app/app/desk'
 const PEEK_REFUSALS = `JSON.stringify({ peekRefusals: __sp.refusals.map((r) => ({ ...r, wall: __sp.origin + r.at })) })`
+// The Desk opened beside the app measured, before its reopen, and its refusals read after.
+const PEEK_BESIDE = WITH_PEEK ? ['--also', PEEK_DESK, ...settle(60000), ...wholeAll, ...(PEEK_RELOADED ? ['--tab', PEEK_DESK] : []), ...SQUEEZE_NEXT, '--switch', '-'] : []
+const PEEK_AFTER = WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []
 // ship-*-reopen `--lived-in <pages>`: the copy a person's browser holds after weeks of use, not the one a single open
 // fills. Miky's had grown to 15,177 events and 20 MB by reading issues and projects (8 Dec), where a fresh open fills
 // about 8,000, and its reading and folding is what made his new tabs slower than the kit's. Before the reopen, the
@@ -324,9 +337,9 @@ const LIVED_IN_NEXT = LIVED_IN
 const shipReopen = (leg, path) => [
   ...(LIVED_IN ? ['--refuse-kind', '30078'] : []),
   '--base', 'https://ship.estiva.app', '--url', path(), ...settle(60000), ...wholeAll, ...LIVED_IN_NEXT, '--wait', '5000',
-  ...(WITH_PEEK ? ['--also', PEEK_DESK, ...settle(60000), ...wholeAll, ...(PEEK_RELOADED ? ['--tab', PEEK_DESK] : []), ...SQUEEZE_NEXT, '--switch', '-'] : []),
+  ...PEEK_BESIDE,
   ...AWAY_NEXT, '--tab', path(), ...settle(60000), ...wholeAll, ...(LIVED_IN ? ['--eval', COPY_COUNT] : []), ...report(`${leg}-reopen`),
-  ...(WITH_PEEK ? ['--switch', '-', '--eval', PEEK_REFUSALS] : []),
+  ...PEEK_AFTER,
 ]
 /*
   `desk-reopen-beside-ship` (SPD-7): the other order. Ship's Topics and Peek's Desk opened as the same person, then
@@ -398,8 +411,8 @@ const LEAF_SCREENS = {
 }
 const leafAgain = (screen, way) => {
   const { first, tab } = LEAF_SCREENS[screen]
-  return [...first, ...settle(150000), ...wholeAll, '--wait', '5000',
-    ...(way === 'reopen' ? tab : ['--reload', '-']), ...settle(150000), ...wholeAll, ...report(`${screen}-${way}`)]
+  return [...first, ...settle(150000), ...wholeAll, '--wait', '5000', ...PEEK_BESIDE,
+    ...(way === 'reopen' ? tab : ['--reload', '-']), ...settle(150000), ...wholeAll, ...report(`${screen}-${way}`), ...PEEK_AFTER]
 }
 
 /*
@@ -741,12 +754,14 @@ if (args.includes('--compare')) {
   const awaitFile = join(scratch, 'recorder.js')
   // desk-reopen's extra recording (every socket frame's moment, the page's changes) stays off for the other legs.
   const watch = legs.some((l) => l.includes('-reopen') || l.endsWith('-reload')) ? 'window.__spWatch = true;\n' : ''
-  if (WITH_PEEK && !legs.every((l) => SHIP_SCREENS[l.replace(/-reopen$/, '')] && l.endsWith('-reopen'))) throw new Error('--with-peek measures the ship-*-reopen legs only')
+  // Not leaf-from-peek: its first tab is Peek's own, and `--also` beside it would be a second Peek.
+  const besidePeek = (l) => l.endsWith('-reopen') && l !== 'leaf-from-peek-reopen' && (SHIP_SCREENS[l.replace(/-reopen$/, '')] || LEAF_SCREENS[l.replace(/-reopen$/, '')])
+  if (WITH_PEEK && !legs.every(besidePeek)) throw new Error('--with-peek measures the ship-*-reopen legs, and leaf-home, leaf-doc and leaf-topic reopened')
   // `--pause <s>`: a rest before each browser leg but the first, so one leg's reads do not spend the next one's quota
   // (about 75 s as Miky).
   const pause = Number(option('pause', '0')) * 1000
   let legsRun = 0
-  writeFileSync(awaitFile, `window.__spAwait = ${JSON.stringify(awaitList)};\n${watch}${readFileSync(RECORDER, 'utf8')}`)
+  writeFileSync(awaitFile, `window.__spAwait = ${JSON.stringify(awaitList)};\n${SQUEEZE_LEAF}${watch}${readFileSync(RECORDER, 'utf8')}`)
   const keep = (n, reports) => {
     for (const r of reports) {
       ;(result.rows[r.label] ??= []).push(r)

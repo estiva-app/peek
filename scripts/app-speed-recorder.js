@@ -104,15 +104,21 @@
   } catch {}
   const SQUEEZE_SUB = 'sp-squeeze-'
   const relaySockets = []
-  window.__spSqueezeNow = (n) => {
-    const socket = relaySockets.filter((s) => s.__spAuthed && s.readyState === NativeWS.OPEN).pop()
+  // `forMs`: again every 2 s for that long, so the allowance stays spent past the relay's 5 s window (LEAFO-7).
+  window.__spSqueezeNow = (n, forMs = 0, own = undefined) => {
+    const socket = own ?? relaySockets.filter((s) => s.__spAuthed && s.readyState === NativeWS.OPEN).pop()
     if (!socket) return 'no signed-in relay socket'
     const squeeze = { n, sent: 0, answered: 0, refused: 0, wallAt: performance.timeOrigin + performance.now() }
     socket.__spSqueeze = squeeze
-    for (let i = 0; i < n; i++) {
-      NativeWS.prototype.send.call(socket, JSON.stringify(['REQ', `${SQUEEZE_SUB}${i}`, { kinds: [0], authors: ['0'.repeat(64)], limit: 1 }]))
-      squeeze.sent++
+    const spend = () => {
+      for (let i = 0; i < n && socket.readyState === NativeWS.OPEN; i++) {
+        NativeWS.prototype.send.call(socket, JSON.stringify(['REQ', `${SQUEEZE_SUB}${squeeze.sent}`, { kinds: [0], authors: ['0'.repeat(64)], limit: 1 }]))
+        squeeze.sent++
+      }
     }
+    spend()
+    const until = performance.now() + forMs
+    const again = forMs && setInterval(() => (performance.now() < until ? spend() : clearInterval(again)), 2000)
     const save = () => localStorage.setItem('sp.squeezed', JSON.stringify(squeeze))
     save()
     socket.__spSqueezeSave = save
@@ -154,7 +160,17 @@
           this.__spSqueezeSave?.()
           return
         }
-        if (toRelay && this.__spAuth && text.startsWith(`["OK","${this.__spAuth}",true`)) this.__spAuthed = true
+        if (toRelay && this.__spAuth && text.startsWith(`["OK","${this.__spAuth}",true`)) {
+          this.__spAuthed = true
+          // `--squeeze-leaf <n>@<ms>` (LEAFO-7): on every Leaf page load after the first, the allowance is spent on Leaf's
+          // own socket before Leaf's first question, and kept spent for <ms>: its catch-up is refused, whatever the
+          // relay's 5 s window was doing. Spent from another tab, it depends on where in the window the reopen falls.
+          const own = window.__spSqueezeLeaf
+          if (own && /^leaf\./.test(location.hostname)) {
+            if (localStorage.getItem('sp.leafSeen')) window.__spSqueezeNow(own.n, own.forMs, this)
+            localStorage.setItem('sp.leafSeen', '1')
+          }
+        }
         if (toRelay) {
           sp.socket.in += text.length
           sp.socket.lastIn = now()
@@ -179,7 +195,7 @@
           // A refused or closed question is over, not answered: the summary counts it as unanswered.
           if (sub && verb === 'CLOSED' && sub.done === null) sub.done = now(), (sub.closed = text.slice(0, 160))
         }
-        const type = /^\["(\w+)"/.exec(text)?.[1]
+        const type = /^\["([\w-]+)"/.exec(text)?.[1]
         // A refused comparison answers NEG-ERR, not CLOSED (SPD-7): counted as a refusal too.
         if (type === 'CLOSED' || type === 'NOTICE' || type === 'NEG-ERR' || (type === 'OK' && /^\["OK",[^,]+,false/.test(text))) {
           sp.ws.push({ at: now(), dir: 'in', type, body: text.slice(0, 200) })
@@ -342,7 +358,19 @@
     // The whole screen: the page's texts and no placeholder a person can see anywhere, the sidebar's included (Miky,
     // 2 Dec: a Ship screen has reopened when the page and the sidebar are both there). Only visible ones: Leaf's sidebar
     // keeps skeleton rows for good inside its closed sections (hidden="until-found", 0 px tall), which nobody sees.
-    if (all && !('wholeScreen' in sp.marks) && ![...body.querySelectorAll(PLACEHOLDER)].some((el) => el.checkVisibility())) sp.marks.wholeScreen = now()
+    if (all && !('wholeScreen' in sp.marks)) {
+      const shown = [...body.querySelectorAll(PLACEHOLDER)].filter((el) => el.checkVisibility())
+      if (!shown.length) sp.marks.wholeScreen = now()
+      // What it still waits for, by the words just above each: the sidebar's rows are not in `placeholderWhere`.
+      const above = (el) => {
+        const words = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+        words.currentNode = el
+        while (words.previousNode()) if (words.currentNode.data.trim()) return words.currentNode.data.trim().slice(0, 40)
+        return '(top)'
+      }
+      const where = [...new Set(shown.map(above))].join(' · ')
+      if (where !== (sp.stillWaiting ??= []).at(-1)?.[1]) sp.stillWaiting.push([now(), where])
+    }
   }, 25)
 
   /*
@@ -452,6 +480,7 @@
       bounceMs: sp.moveAt === undefined ? Math.round(sp.origin - sp.first) : 0,
       ...(sp.moveAt === undefined ? {} : { moveAt: sp.moveAt, before: sp.before }),
       left,
+      stillWaiting: sp.stillWaiting?.slice(-6).map(([t, where]) => [sinceMove(t), where]),
       placeholders: sp.placeholders.map(([t, ...rest]) => [sinceMove(t), ...rest]),
       placeholderWhere: sp.placeholderWhere.map(([t, ...rest]) => [sinceMove(t), ...rest]),
       reads: reads.length,
